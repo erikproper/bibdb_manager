@@ -731,9 +731,9 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 		}
 		if !toldAsking && actionsTab.Asking() {
 			toldAsking = true
-			out.send(serviceFrame{T: "info", D: "It waits for an answer in the web UI's Actions tab: " + s.web.URL() + "#actions\n"}) //nolint:errcheck
+			out.send(serviceFrame{T: "info", D: "It waits for an answer in the web UI's Dialogue tab: " + s.web.URL() + "#dialogue\n"}) //nolint:errcheck
 			if req.Interactive {
-				s.openActionsTab(out)
+				s.openWebTab(out, "dialogue")
 			}
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -812,14 +812,14 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 			return
 		}
 		routed = true
-		out.send(serviceFrame{T: "info", D: fmt.Sprintf("Started in the web UI's Actions tab (%s): answer its questions there; its output is in the Log tab.\n",
+		out.send(serviceFrame{T: "info", D: fmt.Sprintf("Started in the web UI (%s): its progress and report are in the Activity tab, its questions in the Dialogue tab.\n",
 			actionFromCommandLine[name])}) //nolint:errcheck
-		s.openActionsTab(out)
+		s.openWebTab(out, "activity")
 		out.send(serviceFrame{T: "exit"})                               //nolint:errcheck
 		return
 	}
 
-	job := newJob(jobTitle(req.Args), "command line")
+	job := newJob(jobTitle(req.Args), commandLineIn(req.Cwd))
 	s.mu.Lock()
 	s.job = job
 	s.mu.Unlock()
@@ -925,11 +925,12 @@ func (s *TService) runChildJob(req serviceFrame, dec *json.Decoder, out *frameSe
 	})
 }
 
-// openActionsTab has the command line open the Actions tab in the browser, when no
-// page of the web UI is open (Erik, 2026-11-25): an open one shows it by its light.
-func (s *TService) openActionsTab(out *frameSender) {
+// openWebTab has the command line open a tab of the web UI in the browser (the Dialogue
+// tab for a question, the Activity tab for a job), when no page of the web UI is open
+// (Erik, 2026-11-25): an open one shows it by its light.
+func (s *TService) openWebTab(out *frameSender, tab string) {
 	if !s.web.connected() {
-		out.send(serviceFrame{T: "open", D: s.web.URL() + "#actions"}) //nolint:errcheck
+		out.send(serviceFrame{T: "open", D: s.web.URL() + "#" + tab}) //nolint:errcheck
 	}
 }
 
@@ -947,9 +948,9 @@ func (s *TService) bringQuestionUp(job *TJob, out *frameSender) {
 		return
 	}
 	first := actionsTab.show(job)
-	out.send(serviceFrame{T: "info", D: "A question waits for your answer in the web UI's Actions tab: " + s.web.URL() + "#actions\n"}) //nolint:errcheck
+	out.send(serviceFrame{T: "info", D: "A question waits for your answer in the web UI's Dialogue tab: " + s.web.URL() + "#dialogue\n"}) //nolint:errcheck
 	if first {
-		s.openActionsTab(out)
+		s.openWebTab(out, "dialogue")
 	}
 }
 

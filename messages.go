@@ -241,7 +241,7 @@ func renderTable(m TMessage) string {
 	for _, r := range m.Rows {
 		line := fmt.Sprintf("  %-*s  %*s", lw, r.Label+":", vw, r.Value)
 		if r.Action != "" {
-			line += "  [Actions: " + r.Note + "]"
+			line += "  [Tasks: " + r.Note + "]"
 		} else if r.Note != "" {
 			line += "  " + r.Note
 		}

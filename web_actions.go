@@ -136,7 +136,7 @@ func (s *TService) runActionsJob(title string, cmds [][]string, own bool, done f
 	if own {
 		from = "service"
 	} else if len(dir) > 0 {
-		from = "command line"
+		from = commandLineIn(dir[0])
 	}
 	job := newJob(title, from)
 	s.job = job
@@ -152,7 +152,7 @@ func (s *TService) runActionsJob(title string, cmds [][]string, own bool, done f
 			} else {
 				actionsTab.start(title, job)
 			}
-			fmt.Fprintf(os.Stderr, "%s  job (Actions tab): %s\n", time.Now().Format(time.DateTime), strings.Join(append([]string{title + ":"}, args...), " "))
+			fmt.Fprintf(os.Stderr, "%s  job (web UI): %s\n", time.Now().Format(time.DateTime), strings.Join(append([]string{title + ":"}, args...), " "))
 			req := serviceFrame{T: "run", Args: append([]string{"-base", libraryBase()}, args...), Version: AppVersion, Base: libraryBase()}
 			flag.CommandLine.SetOutput(flagOutput{sio})
 			code = 2
@@ -319,6 +319,7 @@ func (w *TWebUI) handleActions(rw http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Action string   `json:"action"`
 		Given  []string `json:"given"` // the action's arguments
+		From   string   `json:"from"`  // "tasks": a button of the Tasks tab
 	}
 	json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) //nolint:errcheck
 	switch action {
@@ -340,6 +341,13 @@ func (w *TWebUI) handleActions(rw http.ResponseWriter, r *http.Request) {
 		if err := w.service.runActionsJob(title, [][]string{args}, false, nil); err != nil {
 			http.Error(rw, err.Error(), http.StatusConflict)
 			return
+		}
+		if req.From == "tasks" { // shown as its trigger in the Activity tab
+			w.service.mu.Lock()
+			if j := w.service.job; j != nil {
+				j.setFrom("Tasks tab")
+			}
+			w.service.mu.Unlock()
 		}
 		rw.WriteHeader(http.StatusAccepted)
 	default:

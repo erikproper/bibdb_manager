@@ -521,7 +521,7 @@ func (w *TWebUI) handleSelect(rw http.ResponseWriter, r *http.Request) {
 		before, _ := os.Stat(bibPath)
 		selected := s.info().Selected
 		s.mu.Lock()
-		s.message = "Saved; syncing " + s.File.Name + " (see the Log tab)…" // before the job: it may end at once
+		s.message = "Saved; syncing " + s.File.Name + " (see the Activity tab)…" // before the job: it may end at once
 		s.mu.Unlock()
 		if err := w.service.runWebJob([]string{"-sync", s.File.Name}, s.File.Dir, func(code int) {
 			msg := syncOutcome(code, s.File.Name, bibPath, before, selected)
@@ -749,7 +749,7 @@ func (s *TSelectSession) gitPush() (string, error) {
 func syncOutcome(code int, name, bibPath string, before os.FileInfo, selected int) string {
 	at := time.Now().Format("15:04:05")
 	if code != 0 {
-		return fmt.Sprintf("The sync of %s ended with code %d at %s; see the Log tab.", name, code, at)
+		return fmt.Sprintf("The sync of %s ended with code %d at %s; see the Activity tab.", name, code, at)
 	}
 	after, err := os.Stat(bibPath)
 	if err != nil {

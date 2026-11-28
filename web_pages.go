@@ -184,10 +184,21 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .qactions { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
 .qactions input { flex: 1; font: 14px ui-monospace, Menlo, monospace; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .actionscard { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; }
-.tabs button .waiting { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--warn); margin-left: 7px;
+.tabs button .waiting { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--busy); margin-left: 7px;
                         box-shadow: 0 0 0 2px rgba(255,255,255,.6); animation: ledpulse 1s ease-in-out infinite alternate; }
 .tabs button .waiting.idle { background: var(--ok); animation: none; } /* green: no question waiting */
 .logcard { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; }
+/* The Activity tab: what runs and its progress fixed at the top, the report scrolls below. */
+.acthead { flex: none; margin: 0 0 12px; }
+.actbody { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.actbody .logcard { flex: 3; min-width: 0; }
+.actside { flex: 1; min-width: 260px; max-width: 440px; overflow: auto; }
+.actside .card { margin: 0 0 12px; }
+.progress { position: relative; height: 18px; border-radius: 9px; background: var(--border); margin: 12px 0 4px; overflow: hidden; }
+.progress > div { height: 100%; width: 0; background: var(--primary); transition: width .4s; }
+.progress > span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 18px; color: var(--text); }
+.actstep { margin-top: 8px; }
+#actjobs td { font-size: 13px; vertical-align: top; }
 pre.log { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; }
 
 /* Pop-ups */
@@ -227,9 +238,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     <button data-tab="status">Status</button>
     <button data-tab="search">Search</button>
     <button data-tab="tables">Tables</button>
-    <button data-tab="actions">Actions<span class="waiting idle" title="No question waiting"></span></button>
+    <button data-tab="dialogue">Dialogue<span class="waiting idle" title="No question waiting"></span></button>
+    <button data-tab="tasks">Tasks</button>
+    <button data-tab="activity">Activity<span class="led" id="led" title=""></span></button>
     <button data-tab="stats">Statistics</button>
-    <button data-tab="log">Log<span class="led" id="led" title=""></span></button>
   </nav>
   <span class="conn" id="conn"></span>
   <span class="ver" title="bibdb_manager version">{{.Version}}</span>
@@ -241,7 +253,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
   <section class="panel" id="panel-tables" hidden><div class="narrow">
     <p class="muted" style="font-size:13px;margin:0 0 12px">Each table can have a tab of its own: choose the ones to show in the tab bar.</p>
     <div id="tablelist"><p class="muted">Loading…</p></div></div></section>
-  <section class="panel" id="panel-actions" hidden><div class="narrow">
+  <section class="panel" id="panel-tasks" hidden><div class="narrow">
     <div class="card"><h2>Checks</h2><div class="actbtns">
         <button class="plain" data-action="check" title="Check the library">Check</button>
         <button class="plain" data-action="fix_duplicates" title="Resolve title duplicates">Fix duplicates</button>
@@ -275,22 +287,38 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="plain" data-action="audit" title="Report mapping rows that never apply">Audit mappings</button>
         <button class="plain" data-action="push" title="Push the changes of this machine to the shared DB folder now">Push</button></div>
     </div>
+    <p class="muted" style="font-size:13px">A task runs in the Activity tab; its questions come in the Dialogue tab.</p>
+  </div></section>
+  <section class="panel" id="panel-dialogue" hidden><div class="narrow">
     <div class="card">
-      <div class="state"><span class="dot ok" id="dlgdot"></span><div><b id="dlgtitle">No job yet</b><br><span class="muted" id="dlgstate">Start one with an action above. Its output goes to the Log tab.</span></div>
+      <div class="state"><span class="dot ok" id="dlgdot"></span><div><b id="dlgtitle">No question</b><br><span class="muted" id="dlgstate">The questions of a task come here. Start one in the Tasks tab.</span></div>
         <span style="margin-left:auto"></span>
         <button class="action" id="dlgopen" hidden>Answer the question</button>
         <button class="action danger" id="dlgstop" hidden title="Stop the job, as Ctrl-C does">Stop</button></div>
     </div>
-    <div class="card" id="dlgstepcard" hidden><h2>Progress</h2>
-      <table class="list"><tr><td class="field">step</td><td id="dlgstep"></td></tr><tr><td class="field">item</td><td id="dlgsub"></td></tr>
-        <tr><td class="field">now</td><td id="dlgnow"></td></tr></table></div>
-    <div class="card" id="dlgoutcard" hidden><h2 id="dlgouttitle">Result</h2><div id="dlgout"></div></div>
     <div class="card" id="dlgnotescard" hidden><h2>Warnings</h2><div id="dlgnotes"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
   </div></section>
   <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div></div></section>
-  <section class="panel fill" id="panel-log" hidden><div class="card logcard"><h2>Log <span class="muted">(the service and its jobs)</span>
-      <button class="plain" id="logend">To the end</button></h2><pre class="log" id="log"></pre></div></section>
+  <section class="panel fill" id="panel-activity" hidden>
+    <div class="card acthead">
+      <div class="state"><span class="dot ok" id="actdot"></span><div><b id="acttitle">Nothing runs</b><br><span class="muted" id="actstate"></span></div>
+        <span style="margin-left:auto"></span>
+        <button class="action" id="actanswer" hidden title="The task waits for an answer, in the Dialogue tab">Answer the question</button>
+        <button class="action danger" id="actstop" hidden title="Stop the task, as Ctrl-C does">Stop</button></div>
+      <div class="progress" id="actbar" hidden><div id="actbarfill"></div><span id="actbartext"></span></div>
+      <table class="list actstep" id="actstep" hidden><tr><td class="field">step</td><td id="dlgstep"></td></tr><tr><td class="field">item</td><td id="dlgsub"></td></tr>
+        <tr><td class="field">now</td><td id="dlgnow"></td></tr></table>
+    </div>
+    <div class="actbody">
+      <div class="card logcard"><h2>Report <span class="muted">(the service and its tasks)</span>
+        <button class="plain" id="logend">To the end</button></h2><pre class="log" id="log"></pre></div>
+      <div class="actside">
+        <div class="card" id="dlgoutcard" hidden><h2 id="dlgouttitle">Result</h2><div id="dlgout"></div></div>
+        <div class="card"><h2>Tasks so far</h2><table class="list" id="actjobs"></table></div>
+      </div>
+    </div>
+  </section>
 </main>
 <template id="tabletpl">
   <div class="tablehelp thelp"></div>
@@ -345,11 +373,14 @@ function lost(e) {
 
 // ---- tabs: all panels stay in the page, so each keeps its state ----
 const onShow = {}, timers = {};
+// The tabs before v30.205 (Erik, 2026-11-28): Actions became Dialogue (its questions) and
+// Tasks (what can be run); Log became Activity.
+const oldTabNames = { actions: "dialogue", log: "activity" };
 let current = "";
 function showTab(name) {
-  if (name === "dialogue") name = "actions"; // its name before v30.167 (links, saved tabs)
+  name = oldTabNames[name] || name; // links and saved tabs from before v30.205
   if (!$("panel-" + name)) name = "search";
-  if (current === "actions" && name !== "actions" && qOpen) { qOpen = false; qShown = ""; closePopup(); } // back when the tab is shown again
+  if (current === "dialogue" && name !== "dialogue" && qOpen) { qOpen = false; qShown = ""; closePopup(); } // back when the tab is shown again
   else if (name !== current && $("overlay").classList.contains("open")) closePopup(); // a pop-up belongs to the tab it was opened on
   current = name;
   for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("active", b.dataset.tab === name);
@@ -374,7 +405,8 @@ function arrangeTabs() {
   const tables = all.filter((b) => /^tbl-/.test(b.dataset.tab)); // follow the Tables tab, in the order chosen there
   const rank = (b) => /^sel-/.test(b.dataset.tab) ? 0 : 1; // the Select tabs first, then the edit tabs
   linked.sort((a, b) => rank(a) - rank(b));
-  const order = load("taborder", []).map((n) => n === "dialogue" ? "actions" : n); // its name before v30.167
+  const order = load("taborder", []).map((n) => oldTabNames[n] || n);
+  if (order.includes("dialogue")) for (const n of ["activity", "tasks"]) if (!order.includes(n)) order.splice(order.indexOf("dialogue") + 1, 0, n); // new tabs after Dialogue
   fixed.sort((a, b) => {
     const ia = order.indexOf(a.dataset.tab), ib = order.indexOf(b.dataset.tab);
     return (ia < 0 ? 999 + fixed.indexOf(a) : ia) - (ib < 0 ? 999 + fixed.indexOf(b) : ib);
@@ -455,7 +487,7 @@ async function pdfChanged(key) {
 // downloadPDF downloads an entry's PDF from its url or eprint, as a job (step 25), staying
 // where the user is; the icon or pop-up follows when it is done.
 async function downloadPDF(key) {
-  await entryPDFJob("get_pdf", key, "Downloading the PDF of " + key + " …", "Downloaded the PDF of " + key + ".", "No PDF for " + key + ": see the Log tab.");
+  await entryPDFJob("get_pdf", key, "Downloading the PDF of " + key + " …", "Downloaded the PDF of " + key + ".", "No PDF for " + key + ": see the Activity tab.");
 }
 // entryPDFJob runs an entry's PDF job (download, title check) and follows it: a question it
 // asks (logged in? is it the entry's PDF?) opens in the Actions tab, after which the page
@@ -470,9 +502,9 @@ async function entryPDFJob(action, key, startText, okText, failText) {
   for (let i = 0; i < 1800; i++) { // a browser download (JSTOR) waits for the user
     await new Promise((res) => setTimeout(res, 1000));
     let d; try { d = await get("/api/actions", "json"); } catch (e) { return; }
-    if (d.asking && !back) { back = current; closePopup(); showTab("actions"); loadActions(); }
+    if (d.asking && !back) { back = current; closePopup(); showTab("dialogue"); loadActions(); }
     if (!d.running) {
-      if (back && back !== "actions") { if (qOpen) { qOpen = false; closePopup(); } showTab(back); }
+      if (back && back !== "dialogue") { if (qOpen) { qOpen = false; closePopup(); } showTab(back); }
       await pdfChanged(key);
       if (okText || failText) toast(d.code ? failText : okText);
       return;
@@ -503,21 +535,24 @@ window.addEventListener("dragover", (e) => { if (draggingFiles(e)) e.preventDefa
 window.addEventListener("drop", (e) => { if (draggingFiles(e)) e.preventDefault(); });
 
 // ---- the busy light: red while data is being changed or brought up to date ----
-let seenIndex = -1;
+let seenIndex = -1, wasAsking = false;
 async function pollState() {
   let st;
   try { st = await get("/api/state", "json"); } catch (e) { lost(e); $("led").className = "led"; $("led").style.background = "var(--muted)"; $("led").title = "no connection"; return; }
   $("led").style.background = "";
-  const tabBtn = document.querySelector('.tabs button[data-tab="actions"]');
-  // The Actions tab's light (amber): the current job waits for an answer, wherever
-  // it was started; or the library could not load without one.
+  const tabBtn = document.querySelector('.tabs button[data-tab="dialogue"]');
+  // The Dialogue tab's light (red, blinking): the current job waits for an answer,
+  // wherever it was started; or the library could not load without one.
   const waitTitle = st.asking ? "A question waits for your answer here"
     : (st.answer && !st.busy) ? "The library is not loaded: it needed an answer. Run Check here, or bib.manager in a terminal." : "";
   const dlgTitle = waitTitle || "No question waiting";
-  tabBtn.innerHTML = "Actions" + '<span class="' + (waitTitle ? "waiting" : "waiting idle") + '" title="' + esc(dlgTitle) + '"></span>';
+  tabBtn.innerHTML = "Dialogue" + '<span class="' + (waitTitle ? "waiting" : "waiting idle") + '" title="' + esc(dlgTitle) + '"></span>';
   tabBtn.title = dlgTitle;
-  // The Log tab's light: red while work is underway (a job, the library or the lists
-  // being brought up to date), green when idle and up to date.
+  // A new question while the Tasks or Activity tab is shown: to the Dialogue tab.
+  if (st.asking && !wasAsking && (current === "tasks" || current === "activity")) showTab("dialogue");
+  wasAsking = !!st.asking;
+  // The Activity tab's light: red, blinking, while work is underway (a job, the library or
+  // the lists being brought up to date), green when idle and up to date.
   const what = st.busy ? "Running: " + (st.job || "a job") : st.unloaded ? "Loading the library" : st.indexing ? "Bringing the lists up to date" : "";
   $("led").className = what ? "led busy" : "led";
   $("led").title = what || ("Idle, up to date" + (st.unpushed ? " (changes not pushed yet)" : ""));
@@ -538,20 +573,21 @@ setInterval(() => { if (!stopped) pollState(); }, 2000);
 // browser connects again by itself after an interruption.
 if (window.EventSource) new EventSource(BASE + "/api/live");
 
-// ---- The Actions tab: actions, warnings, and questions as pop-ups (the output goes to the Log tab) ----
+// ---- The Dialogue tab: the job's questions as pop-ups, its warnings and answers (its result
+// and output are in the Activity tab) ----
 let dlg = null, qOpen = false, qShown = ""; // qShown: the question the pop-up shows (its line and position)
 async function loadActions() {
   try { dlg = await get("/api/actions", "json"); } catch (e) { lost(e); return; }
   const d = dlg;
-  $("dlgtitle").textContent = d.title || "No job yet";
-  $("dlgstate").textContent = d.title ? (d.running ? (d.asking ? "Waits for your answer" : "Running since " + d.since) + " — its output is in the Log tab"
-                                                  : "Ended" + (d.code ? " with code " + d.code : "") + " — its output is in the Log tab")
-                                      : "Start one with an action above. Its output goes to the Log tab.";
+  $("dlgtitle").textContent = d.title || "No question";
+  $("dlgstate").textContent = d.title ? (d.running ? (d.asking ? "Waits for your answer" : "Running since " + d.since + ", no question now") + " — its progress is in the Activity tab"
+                                                  : "Ended" + (d.code ? " with code " + d.code : "") + " — its report is in the Activity tab")
+                                      : "The questions of a task come here. Start one in the Tasks tab.";
   $("dlgdot").className = "dot " + (d.asking ? "warn" : d.running ? "busy" : "ok");
   $("dlgstop").hidden = !d.running;
   $("dlgopen").hidden = !d.asking;
   const st = d.status || {};
-  $("dlgstepcard").hidden = !(d.running && (st.step || st.item || st.progress));
+  $("actstep").hidden = !(d.running && (st.step || st.item || st.progress));
   $("dlgstep").textContent = st.step || "—";
   $("dlgsub").textContent = st.item ? (st.of ? st.n + " of " + st.of + ": " : "") + st.item : "—";
   $("dlgnow").textContent = st.progress || "—";
@@ -573,7 +609,7 @@ async function loadActions() {
   // The question pop-up: opened while the tab is shown; a new question re-uses it; when the
   // job goes on without asking, it waits (Confirm greyed); when the job ends, it says so.
   const key = qKey(d);
-  if (current === "actions") {
+  if (current === "dialogue") {
     if (d.asking && (!qOpen || key !== qShown) && (qOpen || !$("overlay").classList.contains("open"))) openQuestion();
     else if (qOpen && !d.asking && !d.running) qEnded(d);
     else if (qOpen && !d.asking && qShown) { qShown = ""; qWaiting(); } // answered (in another tab, too): waits for the job
@@ -800,7 +836,7 @@ function qEnded(d) {
   const b = $("qconfirm");
   if ((b && b.dataset.ended) || $("qclose")) return; // said once (a choice question has no Confirm button)
   $("mbody").insertAdjacentHTML("beforeend", '<div class="qwarn" style="margin-top:12px">The job ended' + (d.code ? " with code " + d.code : "") +
-    '. Its output is in the Log tab.</div><div class="qactions"><button class="action" id="qclose">Close</button></div>');
+    '. Its report is in the Activity tab.</div><div class="qactions"><button class="action" id="qclose">Close</button></div>');
   if (b) { b.dataset.ended = "1"; b.textContent = "Done"; }
   $("qclose").onclick = () => { qOpen = false; closePopup(); };
 }
@@ -829,19 +865,55 @@ async function startAction(action, given) {
     if (!r.ok) { alert(await r.text()); return false; }
   } catch (e) { lost(e); return false; }
   closePopup();
-  showTab("actions");
+  showTab("activity");
   setTimeout(loadActions, 300);
   return true;
 }
 for (const b of document.querySelectorAll("[data-action]")) b.onclick = async () => {
   try {
-    const r = await fetch(BASE + "/api/actions/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: b.dataset.action }) });
+    const r = await fetch(BASE + "/api/actions/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: b.dataset.action, from: "tasks" }) });
     if (!r.ok) { alert(await r.text()); return; }
   } catch (e) { lost(e); }
+  showTab("activity");
   setTimeout(loadActions, 300);
 };
-onShow.actions = loadActions;
-every("actions", 1000, loadActions);
+onShow.dialogue = loadActions;
+every("dialogue", 1000, loadActions);
+
+// ---- The Activity tab: what runs (whatever started it) with its progress, fixed at the
+// top; the report (the service's log) scrolls below; the result and the tasks so far
+// beside it ----
+const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
+async function loadActivity() {
+  let list;
+  try { list = await get("/api/jobs", "json"); } catch (e) { lost(e); return; }
+  const run = list.find((j) => !j.ended), last = list[0];
+  const j = run || last;
+  const st = (j && j.status) || {};
+  $("acttitle").textContent = run ? run.title : last ? "Nothing runs. Last: " + last.title : "Nothing runs";
+  $("actstate").textContent = j ? (run ? (run.question ? "Waits for your answer (Dialogue tab)" : "Running") + " since " + new Date(run.started).toLocaleTimeString() + ", started from " + triggerOf(run)
+      : "Started from " + triggerOf(last) + " at " + new Date(last.started).toLocaleTimeString() + "; ended" + (last.exit ? " with code " + last.exit : "") + " at " + new Date(last.ended).toLocaleTimeString()) : "";
+  $("actdot").className = "dot " + (run ? (run.question ? "warn" : "busy") : "ok");
+  $("actstop").hidden = !run;
+  $("actstop").dataset.job = run ? run.job : "";
+  $("actanswer").hidden = !(run && run.question);
+  const of = run && st.of > 0 ? st.of : 0;
+  $("actbar").hidden = !of;
+  if (of) {
+    const pct = Math.min(100, Math.floor(100 * st.n / of));
+    $("actbarfill").style.width = pct + "%";
+    $("actbartext").textContent = pct + "% (" + st.n.toLocaleString() + " of " + of.toLocaleString() + ")";
+  }
+  $("actstep").hidden = !(run && (st.step || st.item || st.progress));
+  $("dlgstep").textContent = st.step || "—";
+  $("dlgsub").textContent = st.item ? (st.of ? st.n + " of " + st.of + ": " : "") + st.item : "—";
+  $("dlgnow").textContent = st.progress || "—";
+  $("actjobs").innerHTML = list.map((x) => '<tr><td class="year">' + esc(new Date(x.started).toLocaleTimeString()) + "</td><td>" + esc(x.title) +
+    '<br><span class="muted">' + esc(triggerOf(x)) + '</span></td><td class="key">' + (x.ended ? (x.exit ? "code " + x.exit : "done") : x.question ? "asks" : "runs") + "</td></tr>").join("");
+}
+$("actstop").onclick = async () => { const id = $("actstop").dataset.job; try { if (id) await fetch(BASE + "/api/job/" + id + "/stop", { method: "POST" }); } catch (e) {} setTimeout(loadActivity, 300); };
+$("actanswer").onclick = () => showTab("dialogue");
+every("activity", 1000, () => { loadActivity(); loadActions(); loadLog(); });
 
 // ---- status ----
 async function loadStatus() { try { $("status").innerHTML = await get("/frag/status"); } catch (e) { lost(e); } }
@@ -870,9 +942,8 @@ async function loadLog() {
   } catch (e) { lost(e); }
 }
 let logShown = false;
-onShow.log = async () => { await loadLog(); if (!logShown) { logShown = true; $("log").scrollTop = $("log").scrollHeight; } };
+onShow.activity = async () => { loadActivity(); loadActions(); await loadLog(); if (!logShown) { logShown = true; $("log").scrollTop = $("log").scrollHeight; } };
 $("logend").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
-every("log", 2000, loadLog);
 
 // ---- search: a BibDesk-like table, filtered, sorted and paged by the service ----
 // The Search tab and each Select tab are a SearchView; the column layout is shared.
@@ -1467,7 +1538,7 @@ class MergeView {
       '<button class="action" id="mgo">Merge into the kept one</button><button class="plain" id="mclose2">Close</button></div>' +
       '<div class="card" style="overflow:auto"><table class="compare">' + head + rows + "</table></div>" +
       '<p class="muted" style="font-size:13px">The others are merged into the one kept: the values chosen above, their other fields where it has none, their groups and PDFs; their keys stay as old keys' +
-      (this.kind === "authors" ? " (their ids and name forms go to the one kept)" : "") + ". Anything still differing comes up as a question in the Actions tab.</p>";
+      (this.kind === "authors" ? " (their ids and name forms go to the one kept)" : "") + ". Anything still differing comes up as a question in the Dialogue tab.</p>";
     for (const r of this.panel.querySelectorAll('input[type=radio][name^="c:"]')) r.onchange = () => { this.choices[r.name.slice(2)].pick = r.value; };
     for (const t of this.panel.querySelectorAll("textarea.medit")) t.oninput = () => {
       const c = this.choices[t.dataset.field]; c.edited = t.value; c.pick = "__edited";
@@ -1498,7 +1569,7 @@ class MergeView {
     } catch (e) { lost(e); return; }
     mergeTray[this.kind] = []; save("mergetray", mergeTray); showTray();
     this.close();
-    showTab("actions");
+    showTab("activity");
   }
   close() {
     const name = "merge-" + this.kind;
@@ -2003,9 +2074,9 @@ else showTab(location.hash.slice(1) || "search");
 {{define "entry"}}
 <div class="line"><button class="plain" data-edit="{{.Key}}" title="Edit this entry in an edit tab">Edit</button>
   <button class="plain" data-mark="entries" data-key="{{.Key}}" title="Collect it for a merge (the tray at the bottom)">Mark for merge</button>
-  <button class="plain" data-start="check_entry" data-given="{{given .Key}}" title="Run the checks on this entry (in the Actions tab)">Check</button>
+  <button class="plain" data-start="check_entry" data-given="{{given .Key}}" title="Run the checks on this entry (in the Activity tab)">Check</button>
   <span style="flex:1"></span>
-  <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Actions tab)">Delete</button></div>
+  <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
 {{if .Reference}}<div class="card ref">{{.Reference}}</div>{{else}}<p class="muted">The reference (HTML) shows once the library is loaded or the running job is done (the busy light is then green); open the entry again then.</p>{{end}}
 <div class="line"><span class="label">Groups</span>{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="muted">none</span>{{end}}</div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
@@ -2062,7 +2133,7 @@ else showTab(location.hash.slice(1) || "search");
       <div class="out">Changing it keeps the current name as another name form (an alias). A name that is another contributor's is refused: merge them instead (Mark for merge).</div></td></tr>
     <tr><td class="field">misspelt</td><td><div class="line" style="margin:0"><select class="edbad"><option value="{{.Name}}">{{.Name}}</option>{{range .Forms}}<option value="{{.}}">{{.}}</option>{{end}}</select>
       <input class="edgood" placeholder="the correct spelling" style="flex:1;font:13px ui-monospace, Menlo, monospace;padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text)"><button class="plain edcorrect">Correct everywhere</button></div>
-      <div class="out">Replaces a wrong spelling in every entry; unlike a changed name, it is not kept as a name form. Asks first, in the Actions tab.</div></td></tr>
+      <div class="out">Replaces a wrong spelling in every entry; unlike a changed name, it is not kept as a name form. Asks first, in the Dialogue tab.</div></td></tr>
     <tr><td class="field">ORCID</td><td>{{range $i, $o := .ORCIDs}}{{if $i}}, {{end}}<a href="https://orcid.org/{{$o}}" target="_blank" rel="noopener">{{$o}}</a>{{else}}<span class="muted">none</span>{{end}}
       <textarea class="edorcid" rows="1" placeholder="add an ORCID: 0000-0000-0000-0000" style="margin-top:6px"></textarea></td></tr>
     <tr><td class="field">DBLP</td><td>{{if .DBLP}}<a href="https://dblp.org/pid/{{.DBLP}}.html" target="_blank" rel="noopener">{{.DBLP}}</a>{{else}}<span class="muted">none</span>{{end}}</td></tr>

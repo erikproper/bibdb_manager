@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,7 +93,7 @@ type TJob struct {
 	mu       sync.Mutex
 	id       string
 	title    string
-	from     string // "web UI", "command line", "service"
+	from     string // "web UI", "Tasks tab", "command line in <folder>", "service"
 	started  time.Time
 	ended    time.Time
 	state    string
@@ -113,6 +114,27 @@ var (
 	jobCount      int
 	questionCount atomic.Int64
 )
+
+// setFrom names what started the job (its trigger in the Activity tab).
+func (j *TJob) setFrom(from string) {
+	j.mu.Lock()
+	j.from = from
+	j.mu.Unlock()
+}
+
+// commandLineIn is the trigger of a job from a command line in dir ("command line in
+// ~/Overleaf/paper").
+func commandLineIn(dir string) string {
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		if rest, ok := strings.CutPrefix(dir, home); ok {
+			dir = "~" + rest
+		}
+	}
+	if dir == "" {
+		return "command line"
+	}
+	return "command line in " + dir
+}
 
 // newJob registers a job.
 func newJob(title, from string) *TJob {
