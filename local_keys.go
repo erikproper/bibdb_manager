@@ -14,7 +14,9 @@ import (
 // project cites its own keys (feltus2021towards), which only its .keys file
 // links to the library key.
 func resolveUserKey(rawKey string) string {
-	key := Library.MapEntryKey(cleanKey(rawKey))
+	// A former key (old_keys) or any other known alias (key_aliases: a preferred alias,
+	// a paper's own key): Erik, 2026-11-28, -edit_entry did not find "Liu2024".
+	key := Library.entryKeyOf(cleanKey(rawKey))
 	if Library.EntryExists(key) {
 		return key
 	}

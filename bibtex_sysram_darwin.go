@@ -7,25 +7,25 @@
  * - bibtex_sysram
  *   - bibtex_sysram_darwin
  *
- * Provides systemTotalRAM() for macOS using hw.physmem via the syscall package.
+ * Provides systemTotalRAM() for macOS using hw.memsize.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
- * Version of: 04.05.2026
+ * Version of: 28.11.2026
  *
  */
 
 package main
 
-import "syscall"
+import "golang.org/x/sys/unix"
 
-// systemTotalRAM returns the physical RAM in bytes.
-// hw.physmem is a uint32 that saturates at UINT32_MAX (~4 GiB) on larger machines,
-// so the result is a lower bound — still sufficient for the cache threshold check.
+// systemTotalRAM returns the physical RAM in bytes (hw.memsize, 64 bits). It read
+// hw.physmem before, a uint32: 3.7 GB on a 16 GB Mac, so the service, holding more
+// than 2.6 GB after a large job, loaded without the entry cache (Erik, 2026-11-28).
 func systemTotalRAM() uint64 {
-	n, err := syscall.SysctlUint32("hw.physmem")
+	n, err := unix.SysctlUint64("hw.memsize")
 	if err != nil {
 		return 0
 	}
-	return uint64(n)
+	return n
 }

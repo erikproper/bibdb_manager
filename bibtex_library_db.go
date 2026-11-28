@@ -152,6 +152,11 @@ func foreignKeyViolationsFound(context string) bool {
 // If the machine is too constrained, entryCache stays nil and callers fall back
 // to per-query DB reads.
 func initEntryCache() {
+	// A cache from an earlier load is stale: drop it first, so a load without the
+	// cache reads the database (Erik, 2026-11-28: the service kept the previous
+	// load's cache when memory was short, and worked on the library as it was before
+	// an Update DBLP run in a child process; a merge of that run came back).
+	entryCache = nil
 	// Hand memory no longer in use back first (a DBLP import earlier in the run leaves
 	// gigabytes), and count only what is held: ms.Sys alone still includes the
 	// released memory, which made the run after an import go without the cache.

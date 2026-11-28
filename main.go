@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.202"
+const AppVersion = "30.204"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2170,7 +2170,7 @@ func doEditEntry(args []string) {
 	key := resolveUserKey(args[0])
 	if !Library.EntryExists(key) {
 		messagef("edit_entry: entry not found: %s\n", args[0])
-		return
+		endRun(1)
 	}
 	fields := make([]string, 0, len(edit.Set))
 	for f := range edit.Set {
