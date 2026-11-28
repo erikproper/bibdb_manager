@@ -326,13 +326,27 @@ func (r *TInteraction) QuestionsAnswered() int {
 // ResetQuestionFlag is a no-op retained for call-site compatibility; to be removed in 17.2 cleanup.
 func (r *TInteraction) ResetQuestionFlag() {}
 
+// noPersonToAnswer stops a run that reaches a question without a person to answer it
+// (stdin not a terminal: a script, an agent). It prints the question and why it stops,
+// and ends with exitUnanswered (Erik, 2026-11-28: such a run ended silently with exit 0,
+// so 13 merges did nothing and said nothing). The work done before stays, as after a
+// "q", except for a command that is all or nothing (discardOnQuit: a merge).
+func (r *TInteraction) noPersonToAnswer(question, warning string) {
+	r.quitRequested = true
+	if warning != "" {
+		messageln(strings.TrimRight(warning, "\n"))
+	}
+	messagef("Question: %s\n", question)
+	messageln("Not answered: no person to answer it (stdin is not a terminal). Stopped; run it at a terminal or in the web UI.")
+	quitNowWith(exitUnanswered)
+}
+
 // AskForInput prints prompt and returns the trimmed line the user types.
 // Typing "q" quits immediately (see quitNow) and never returns.
 // In non-TTY sessions, quits immediately (see quitNow) and never returns.
 func (r *TInteraction) AskForInput(prompt string) (string, error) {
 	if !isTTY {
-		r.quitRequested = true
-		quitNow()
+		r.noPersonToAnswer(prompt, "")
 		return "", nil
 	}
 	if v, ok := takeAnswerValue(); ok { // it came with the choice that leads here
@@ -505,8 +519,7 @@ func (r *TInteraction) WarningQuestionGrouped(question string, options TStringSe
 
 func (r *TInteraction) warningQuestionCore(about *TQuestion, question string, options TStringSet, warning string, grouped bool, context ...any) string {
 	if !isTTY {
-		r.quitRequested = true
-		quitNow()
+		r.noPersonToAnswer(question, sprintfIfArgs(warning, context...))
 		return "q"
 	}
 	r.questionsAnswered++
@@ -544,8 +557,7 @@ func (r *TInteraction) WarningQuestionOrdered(question string, ordered []string,
 // about the question (see WarningQuestionAbout).
 func (r *TInteraction) WarningQuestionOrderedAbout(about TQuestion, question string, ordered []string, warning string, context ...any) string {
 	if !isTTY {
-		r.quitRequested = true
-		quitNow()
+		r.noPersonToAnswer(question, sprintfIfArgs(warning, context...))
 		return "q"
 	}
 	valid := TStringSetNew()
@@ -645,8 +657,7 @@ func (r *TInteraction) ConfirmAction(prompt string) bool {
 // (see WarningQuestionAbout).
 func (r *TInteraction) ConfirmActionAbout(about TQuestion, prompt string) bool {
 	if !isTTY {
-		r.quitRequested = true
-		quitNow()
+		r.noPersonToAnswer(prompt, about.Warning)
 		return false
 	}
 	r.questionsAnswered++

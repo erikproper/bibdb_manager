@@ -77,6 +77,7 @@ func beginJob() {
 	displayCommandLaunched = false
 	activeTicker = nil
 	quitOnce = sync.Once{}
+	discardOnQuit = false
 
 	// Questions and messages.
 	Reporting.quitRequested = false

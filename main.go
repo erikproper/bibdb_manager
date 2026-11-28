@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.201"
+const AppVersion = "30.202"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -3233,6 +3233,14 @@ func doMergeEntries(args []string) {
 		if len(resolvedKeys) > 1 {
 			stderrPrintf("\nMerge: %s → %s\n", strings.Join(resolvedKeys[:len(resolvedKeys)-1], ", "), target)
 		}
+		// All or nothing: the merge's writes in one transaction, rolled back when it
+		// stops at a question (a "q", or no person to answer); see discardOnQuit. Only
+		// when it has the transaction to itself, so a rollback undoes the merge alone.
+		allOrNothing := activeTx == nil
+		if allOrNothing {
+			beginBibTransaction()
+			discardOnQuit = true
+		}
 		for i, alias := range resolvedKeys[:len(resolvedKeys)-1] {
 			if alias == target {
 				// Both keys resolve to the same canonical. Check for a ghost bib_entries
@@ -3249,6 +3257,10 @@ func doMergeEntries(args []string) {
 				continue
 			}
 			Library.MergeEntries(alias, target)
+		}
+		if allOrNothing {
+			discardOnQuit = false
+			commitBibTransaction()
 		}
 		doAllChecks(target)
 	}
@@ -4404,9 +4416,33 @@ func main() {
 // exits with code 0. Called when the user presses 'q' during interactive name
 // resolution so that changes made earlier in the run are not lost.
 func gracefulQuit() {
-	forceCommitBibTransaction()
+	gracefulQuitWith(0)
+}
+
+// exitUnanswered is the exit code of a run stopped at a question without a person to
+// answer it (noPersonToAnswer).
+const exitUnanswered = 3
+
+// discardOnQuit is set while an all-or-nothing command (a merge) has its writes in
+// one transaction: a quit then rolls them back instead of keeping them (Erik,
+// 2026-11-28: a merge stopped at a question had left its survivor half-changed).
+var discardOnQuit bool
+
+// gracefulQuit ends the run with code, keeping (or, with discardOnQuit, discarding)
+// the writes of the open transaction.
+func gracefulQuitWith(code int) {
+	if discardOnQuit {
+		discardOnQuit = false
+		rollbackBibTransaction()
+		messageln("Nothing written: the merge stopped before it was done.")
+		if inServiceJob {
+			endRun(code) // the service closes the write session and loads afresh
+		}
+	} else {
+		forceCommitBibTransaction()
+	}
 	saveJobWork()
-	endRun(0)
+	endRun(code)
 }
 
 // quitOnce guards quitNow so a second trigger (another Ctrl-C while the first is
@@ -4424,6 +4460,11 @@ var quitOnce sync.Once
 // anything else — that per-call-site propagation repeatedly proved leaky (see
 // PROJECT.md's 2026-08 quit-propagation incidents).
 func quitNow() {
+	quitNowWith(0)
+}
+
+// quitNowWith is quitNow ending with the given exit code.
+func quitNowWith(code int) {
 	quitOnce.Do(func() {
 		if !dbWriteSessionActive {
 			// Nothing has been written this run — either a read-only command
@@ -4434,8 +4475,8 @@ func quitNow() {
 			// possibly-uninitialised DB/Library state (the same nil pointer panic
 			// class reported 2026-07-30 from a Ctrl-C during a bare -render_as_tex).
 			// There is nothing to lose by exiting immediately.
-			endRun(0)
+			endRun(code)
 		}
-		gracefulQuit()
+		gracefulQuitWith(code)
 	})
 }
