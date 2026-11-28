@@ -24,6 +24,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -106,7 +108,13 @@ type TJob struct {
 	exit     int
 	reply    func(TAnswer) // gives an answer to the job
 	onAsk    func()        // the job asks something (a command line's job: bring it up)
+	log      *TWebLog      // its own part of the service log (the Activity tab's report)
 }
+
+// logJob is the job that the service log's lines belong to: the latest one. It stays
+// after the job ends, so its last lines (they reach the log through a pipe, a moment
+// later) still go to it; the next job takes over.
+var logJob atomic.Pointer[TJob]
 
 var (
 	jobsMu        sync.Mutex
@@ -136,12 +144,49 @@ func commandLineIn(dir string) string {
 	return "command line in " + dir
 }
 
+// reServiceLogLine is a line of the service's own bookkeeping in its log: a timestamped
+// line ("2026-11-28 23:08:21  job …", "… search index …"), what became of the loaded
+// library after a job, and a job's end ("[ended with code 0]"). A task's report in the
+// Activity tab leaves them out: its trigger, times and outcome are shown beside it.
+var reServiceLogLine = regexp.MustCompile(`^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d  |\[ended with code -?\d+\]$|  (library kept loaded|loading the library|library kept, \d+ entr|wrote \S+: loading afresh next time|job ended through endRun|the database changed since the last job|working database moved aside))`)
+
+// jobLogBookkeeping reports whether a line of the service log is its bookkeeping.
+func jobLogBookkeeping(line string) bool { return reServiceLogLine.MatchString(line) }
+
+// jobLogLines is a task's part of the service log without the bookkeeping, with no more
+// than one blank line in a row.
+func jobLogLines(lines []string) []string {
+	out := make([]string, 0, len(lines))
+	inBlock := false // a block that the Statistics tab shows (Erik, 2026-11-28), up to a blank line
+	for _, l := range lines {
+		if t := strings.TrimSpace(l); t == "Library statistics:" || t == "Homework:" {
+			inBlock = true
+			continue
+		}
+		if inBlock {
+			if strings.TrimSpace(l) == "" {
+				inBlock = false
+			}
+			continue
+		}
+		if jobLogBookkeeping(l) {
+			continue
+		}
+		if strings.TrimSpace(l) == "" && (len(out) == 0 || strings.TrimSpace(out[len(out)-1]) == "") {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 // newJob registers a job.
 func newJob(title, from string) *TJob {
 	jobsMu.Lock()
 	defer jobsMu.Unlock()
 	jobCount++
-	j := &TJob{id: fmt.Sprintf("j%d", jobCount), title: title, from: from, started: time.Now(), state: jobRunning}
+	j := &TJob{id: fmt.Sprintf("j%d", jobCount), title: title, from: from, started: time.Now(), state: jobRunning, log: &TWebLog{}}
+	logJob.Store(j)
 	jobs = append(jobs, j)
 	if len(jobs) > jobsRetained {
 		jobs = jobs[len(jobs)-jobsRetained:]
@@ -377,6 +422,19 @@ func (w *TWebUI) handleJob(rw http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && action == "":
 		writeJSON(rw, j.snapshot(true))
+	case r.Method == http.MethodGet && action == "log":
+		// The whole report, cleaned (a block left out may span two polls), when it changed
+		// since the poll that got "next" (and "current", the line being written).
+		since, _ := strconv.Atoi(r.URL.Query().Get("since"))
+		lines, next, current := j.log.since(0)
+		if jobLogBookkeeping(current) {
+			current = ""
+		}
+		if since == next && r.URL.Query().Get("current") == current {
+			writeJSON(rw, map[string]any{"unchanged": true, "next": next})
+			return
+		}
+		writeJSON(rw, map[string]any{"lines": jobLogLines(lines), "next": next, "current": current})
 	case r.Method == http.MethodPost && action == "answer":
 		var a TAnswer
 		if json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&a) != nil {

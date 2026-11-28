@@ -347,6 +347,32 @@ func (w *TWebUI) handlePrefs(rw http.ResponseWriter, r *http.Request) {
 
 // ---- statistics ----
 
+// THomeworkRow is a line of the Statistics tab's Homework card: what is left to do, and
+// the task that does it.
+type THomeworkRow struct {
+	Label, Action, Task string
+	Count               int
+	Known               bool // counted (a count that needs the loaded library is missing while it loads)
+}
+
+// homeworkRows is the Homework the load reports (reportHomework), from the counts the
+// service keeps for the task buttons (Erik, 2026-11-28: in the Statistics tab, not as
+// the result of the load in the Activity tab).
+func homeworkRows() []THomeworkRow {
+	counts := currentActionCounts()
+	var rows []THomeworkRow
+	for _, h := range []struct{ label, action string }{
+		{StatContributorsWithOrcidNotYetEnriched, "enrich"},
+		{StatLosingValuesPending, "triage"},
+		{StatEntriesWithUnresolvedDblpCandidates, "fix_candidates"},
+		{StatTitleGroupsWithUnresolvedDuplicates, "fix_duplicates"},
+	} {
+		n, ok := counts[h.action]
+		rows = append(rows, THomeworkRow{Label: h.label, Action: h.action, Task: webActions[h.action].Title, Count: n, Known: ok})
+	}
+	return rows
+}
+
 func (w *TWebUI) handleStats(rw http.ResponseWriter, r *http.Request) {
 	ro, err := openReadOnly()
 	if err != nil {
@@ -377,7 +403,7 @@ func (w *TWebUI) handleStats(rw http.ResponseWriter, r *http.Request) {
 			stats = append(stats, stat{q.label, n})
 		}
 	}
-	w.render(rw, "stats", map[string]any{"Stats": stats})
+	w.render(rw, "stats", map[string]any{"Stats": stats, "Homework": homeworkRows()})
 }
 
 // ---- search ----
@@ -1055,6 +1081,11 @@ var webLog = &TWebLog{}
 // write adds text: ANSI codes dropped, "\r" restarts the current line (a
 // progress line shows its latest state), "\n" ends it.
 func (l *TWebLog) write(s string) {
+	if l == webLog { // the latest job's own part of it
+		if j := logJob.Load(); j != nil && j.log != nil {
+			j.log.write(s)
+		}
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for _, r := range reANSIEscape.ReplaceAllString(s, "") {

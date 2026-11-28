@@ -199,6 +199,14 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .progress > span { position: absolute; inset: 0; text-align: center; font-size: 12px; line-height: 18px; color: var(--text); }
 .actstep { margin-top: 8px; }
 #actjobs td { font-size: 13px; vertical-align: top; }
+#actjobs tr[data-job] { cursor: pointer; }
+#actjobs tr.sel td { background: var(--hover); }
+.report { flex: 1; min-height: 0; overflow: auto; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+.report .rstep { font-weight: 600; margin-top: 6px; }
+.report .rwarn { color: var(--warn); }
+.report .rissue { font-weight: 600; }
+.report .ract { color: var(--muted); }
+.report .rblank { height: .6em; }
 pre.log { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; }
 
 /* Pop-ups */
@@ -296,10 +304,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="action" id="dlgopen" hidden>Answer the question</button>
         <button class="action danger" id="dlgstop" hidden title="Stop the job, as Ctrl-C does">Stop</button></div>
     </div>
-    <div class="card" id="dlgnotescard" hidden><h2>Warnings</h2><div id="dlgnotes"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
   </div></section>
-  <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div></div></section>
+  <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div>
+    <div class="card"><h2>Homework</h2><div id="homework"><p class="muted">Loading…</p></div></div></div></section>
   <section class="panel fill" id="panel-activity" hidden>
     <div class="card acthead">
       <div class="state"><span class="dot ok" id="actdot"></span><div><b id="acttitle">Nothing runs</b><br><span class="muted" id="actstate"></span></div>
@@ -311,11 +319,13 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <tr><td class="field">now</td><td id="dlgnow"></td></tr></table>
     </div>
     <div class="actbody">
-      <div class="card logcard"><h2>Report <span class="muted">(the service and its tasks)</span>
-        <button class="plain" id="logend">To the end</button></h2><pre class="log" id="log"></pre></div>
+      <div class="card logcard"><h2>Report
+        <button class="plain" id="logend">To the end</button> <button class="plain" id="actback" hidden title="Show the task that runs now, or the last one">Back to the current task</button></h2>
+        <div class="log report" id="log"></div></div>
       <div class="actside">
         <div class="card" id="dlgoutcard" hidden><h2 id="dlgouttitle">Result</h2><div id="dlgout"></div></div>
-        <div class="card"><h2>Tasks so far</h2><table class="list" id="actjobs"></table></div>
+        <div class="card" id="dlgnotescard" hidden><h2>Warnings</h2><div id="dlgnotes"></div></div>
+        <div class="card"><h2>Tasks so far <span class="muted" style="font-size:12px">(click one for its report)</span></h2><table class="list" id="actjobs"></table></div>
       </div>
     </div>
   </section>
@@ -579,30 +589,12 @@ let dlg = null, qOpen = false, qShown = ""; // qShown: the question the pop-up s
 async function loadActions() {
   try { dlg = await get("/api/actions", "json"); } catch (e) { lost(e); return; }
   const d = dlg;
-  $("dlgtitle").textContent = d.title || "No question";
-  $("dlgstate").textContent = d.title ? (d.running ? (d.asking ? "Waits for your answer" : "Running since " + d.since + ", no question now") + " — its progress is in the Activity tab"
-                                                  : "Ended" + (d.code ? " with code " + d.code : "") + " — its report is in the Activity tab")
-                                      : "The questions of a task come here. Start one in the Tasks tab.";
-  $("dlgdot").className = "dot " + (d.asking ? "warn" : d.running ? "busy" : "ok");
-  $("dlgstop").hidden = !d.running;
+  // Only a question belongs here (Erik, 2026-11-28): what runs is in the Activity tab.
+  $("dlgtitle").textContent = d.asking ? d.title : "No question";
+  $("dlgstate").textContent = d.asking ? "Waits for your answer (since " + d.since + ")" : "When a task asks something, the question comes here.";
+  $("dlgdot").className = "dot " + (d.asking ? "warn" : "ok");
+  $("dlgstop").hidden = !d.asking;
   $("dlgopen").hidden = !d.asking;
-  const st = d.status || {};
-  $("actstep").hidden = !(d.running && (st.step || st.item || st.progress));
-  $("dlgstep").textContent = st.step || "—";
-  $("dlgsub").textContent = st.item ? (st.of ? st.n + " of " + st.of + ": " : "") + st.item : "—";
-  $("dlgnow").textContent = st.progress || "—";
-  // The result so far: what became of each item, and the tables.
-  const outs = d.outcomes || [], tabs = d.tables || [];
-  $("dlgoutcard").hidden = !(outs.length || tabs.length);
-  // One table and nothing else (the load's Homework): the card is called after it.
-  const single = !outs.length && tabs.length === 1;
-  $("dlgouttitle").textContent = single ? tabs[0].text : "Result";
-  $("dlgout").innerHTML = (outs.length ? '<table class="list">' + outs.slice().reverse().map((o) => '<tr><td class="key">' + esc(o.key) + "</td><td>" + esc(o.action) +
-      (o.text ? ' <span class="muted">(' + esc(o.text) + ")</span>" : "") + '</td><td class="key">' + (o.target ? '<a href="#" data-entry="' + esc(o.target) + '">' + esc(o.target) + "</a>" : "") + "</td></tr>").join("") + "</table>" : "") +
-    tabs.map((t) => (single ? "" : '<div class="qtext">' + esc(t.text) + "</div>") + '<table class="list">' + (t.rows || []).map((r) => "<tr><td>" + esc(r.label) + '</td><td style="text-align:right">' + esc(r.value) +
-      '</td><td class="muted">' + (r.action ? '<button class="plain" data-start="' + esc(r.action) + '">' + esc(r.note) + "</button>" : esc(r.note || "")) + "</td></tr>").join("") + "</table>").join("");
-  $("dlgnotescard").hidden = !(d.warnings && d.warnings.length);
-  $("dlgnotes").innerHTML = (d.warnings || []).slice().reverse().map((w) => { const ls = w.text.trim().split("\n"); return warnHTML((w.kind === "error" ? "Error: " : "") + ls[0], ls.slice(1)); }).join("");
   $("dlghistcard").hidden = !(d.history && d.history.length);
   $("dlghist").innerHTML = (d.history || []).map((h) => '<tr><td class="year">' + esc(h.at) + "</td><td>" + esc(h.question.replace(/^QUESTION:\s*/, "")) +
     '</td><td class="key">' + esc(h.answer) + "</td></tr>").join("");
@@ -880,40 +872,104 @@ for (const b of document.querySelectorAll("[data-action]")) b.onclick = async ()
 onShow.dialogue = loadActions;
 every("dialogue", 1000, loadActions);
 
-// ---- The Activity tab: what runs (whatever started it) with its progress, fixed at the
-// top; the report (the service's log) scrolls below; the result and the tasks so far
-// beside it ----
+// ---- The Activity tab: a task (the one that runs, or the last; or one clicked in the
+// list), what started it and its progress fixed at the top; its own report below, which
+// starts empty for each task (Erik, 2026-11-28); its result and warnings, and the tasks so
+// far, beside it. ----
 const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
+let actSel = "", actShown = "", actNext = -1, actCurrent = ""; // actSel: a task clicked ("" follows the current one)
+function stateOf(x) { return !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
 async function loadActivity() {
   let list;
   try { list = await get("/api/jobs", "json"); } catch (e) { lost(e); return; }
-  const run = list.find((j) => !j.ended), last = list[0];
-  const j = run || last;
-  const st = (j && j.status) || {};
-  $("acttitle").textContent = run ? run.title : last ? "Nothing runs. Last: " + last.title : "Nothing runs";
-  $("actstate").textContent = j ? (run ? (run.question ? "Waits for your answer (Dialogue tab)" : "Running") + " since " + new Date(run.started).toLocaleTimeString() + ", started from " + triggerOf(run)
-      : "Started from " + triggerOf(last) + " at " + new Date(last.started).toLocaleTimeString() + "; ended" + (last.exit ? " with code " + last.exit : "") + " at " + new Date(last.ended).toLocaleTimeString()) : "";
-  $("actdot").className = "dot " + (run ? (run.question ? "warn" : "busy") : "ok");
-  $("actstop").hidden = !run;
-  $("actstop").dataset.job = run ? run.job : "";
-  $("actanswer").hidden = !(run && run.question);
-  const of = run && st.of > 0 ? st.of : 0;
+  const run = list.find((x) => !x.ended);
+  const j = (actSel && list.find((x) => x.job === actSel)) || run || list[0];
+  if (actSel && (!j || j.job !== actSel)) actSel = ""; // no longer kept
+  const st = (j && j.status) || {}, live = j && !j.ended;
+  $("acttitle").textContent = j ? j.title : "No task yet";
+  $("actstate").textContent = j ? stateOf(j) + " — started from " + triggerOf(j) : "Start one in the Tasks tab.";
+  $("actdot").className = "dot " + (!live ? "ok" : j.question ? "warn" : "busy");
+  $("actstop").hidden = !live;
+  $("actstop").dataset.job = live ? j.job : "";
+  $("actanswer").hidden = !(live && j.question);
+  $("actback").hidden = !actSel;
+  const of = live && st.of > 0 ? st.of : 0;
   $("actbar").hidden = !of;
   if (of) {
     const pct = Math.min(100, Math.floor(100 * st.n / of));
     $("actbarfill").style.width = pct + "%";
     $("actbartext").textContent = pct + "% (" + st.n.toLocaleString() + " of " + of.toLocaleString() + ")";
   }
-  $("actstep").hidden = !(run && (st.step || st.item || st.progress));
+  $("actstep").hidden = !(live && (st.step || st.item || st.progress));
   $("dlgstep").textContent = st.step || "—";
   $("dlgsub").textContent = st.item ? (st.of ? st.n + " of " + st.of + ": " : "") + st.item : "—";
   $("dlgnow").textContent = st.progress || "—";
-  $("actjobs").innerHTML = list.map((x) => '<tr><td class="year">' + esc(new Date(x.started).toLocaleTimeString()) + "</td><td>" + esc(x.title) +
+  $("actjobs").innerHTML = list.map((x) => '<tr data-job="' + esc(x.job) + '" class="' + (j && x.job === j.job ? "sel" : "") + '" title="Show its report">' +
+    '<td class="year">' + esc(new Date(x.started).toLocaleTimeString()) + "</td><td>" + esc(x.title) +
     '<br><span class="muted">' + esc(triggerOf(x)) + '</span></td><td class="key">' + (x.ended ? (x.exit ? "code " + x.exit : "done") : x.question ? "asks" : "runs") + "</td></tr>").join("");
+  if (!j) return;
+  if (j.job !== actShown) { // another task: a clear report
+    actShown = j.job; actNext = -1; actCurrent = "";
+    $("log").innerHTML = ""; $("dlgoutcard").hidden = true; $("dlgnotescard").hidden = true;
+  }
+  await loadReport(j);
 }
+// loadReport shows the task's own report (when it changed), result and warnings.
+async function loadReport(j) {
+  let d;
+  try { d = await get("/api/job/" + j.job + "/log?since=" + actNext + "&current=" + encodeURIComponent(actCurrent), "json"); } catch (e) { lost(e); return; }
+  if (j.job !== actShown) return;
+  if (!d.unchanged) {
+    const box = $("log");
+    const atEnd = actNext < 0 || box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+    const lines = d.lines.concat(d.current ? [d.current] : []);
+    while (lines.length && !lines[0].trim()) lines.shift();
+    box.innerHTML = lines.length ? lines.map(reportLine).join("") : '<span class="muted">Nothing reported (yet).</span>';
+    actNext = d.next; actCurrent = d.current || "";
+    if (atEnd) box.scrollTop = box.scrollHeight;
+    let full; try { full = await get("/api/job/" + j.job, "json"); } catch (e) { return; }
+    if (j.job === actShown) showResult(full.result || []);
+  }
+}
+// reportLine is a line of a report: a step ("Opening the library:") as a heading, an issue
+// (WARNING, ERROR, ISSUE, CHALLENGE, QUESTION) marked, what was done (ACTION) muted.
+function reportLine(l) {
+  const t = l.trim();
+  if (!t) return '<div class="rblank"></div>';
+  let cls = "";
+  if (/^\S.*:$/.test(l)) cls = "rstep";
+  else if (/^(WARNING|ERROR|Error|Warning)\b/.test(t)) cls = "rwarn";
+  else if (/^(ISSUE|CHALLENGE|QUESTION):/.test(t)) cls = "rissue";
+  else if (/^ACTION:/.test(t)) cls = "ract";
+  return '<div class="' + cls + '">' + linkEntries(l) + "</div>";
+}
+// showResult shows a task's result (what became of each item, its tables) and warnings.
+function showResult(results) {
+  // The load's Homework is in the Statistics tab (Erik, 2026-11-28), not here.
+  const outs = results.filter((r) => r.kind === "outcome").slice(-200), tabs = results.filter((r) => r.kind === "table" && r.text !== "Homework").slice(-20);
+  const warns = results.filter((r) => r.kind === "warning" || r.kind === "error").slice(-200);
+  $("dlgoutcard").hidden = !(outs.length || tabs.length);
+  const single = !outs.length && tabs.length === 1; // one table and nothing else: the card is called after it
+  $("dlgouttitle").textContent = single ? tabs[0].text : "Result";
+  $("dlgout").innerHTML = (outs.length ? '<table class="list">' + outs.slice().reverse().map((o) => '<tr><td class="key">' + esc(o.key) + "</td><td>" + esc(o.action) +
+      (o.text ? ' <span class="muted">(' + esc(o.text) + ")</span>" : "") + '</td><td class="key">' + (o.target ? '<a href="#" data-entry="' + esc(o.target) + '">' + esc(o.target) + "</a>" : "") + "</td></tr>").join("") + "</table>" : "") +
+    tabs.map((t) => (single ? "" : '<div class="qtext">' + esc(t.text) + "</div>") + '<table class="list">' + (t.rows || []).map((r) => "<tr><td>" + esc(r.label) + '</td><td style="text-align:right">' + esc(r.value) +
+      '</td><td class="muted">' + (r.action ? '<button class="plain" data-start="' + esc(r.action) + '">' + esc(r.note) + "</button>" : esc(r.note || "")) + "</td></tr>").join("") + "</table>").join("");
+  $("dlgnotescard").hidden = !warns.length;
+  $("dlgnotes").innerHTML = warns.slice().reverse().map((w) => { const ls = w.text.trim().split("\n"); return warnHTML((w.kind === "error" ? "Error: " : "") + ls[0], ls.slice(1)); }).join("");
+}
+$("actjobs").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-job]");
+  if (!tr) return;
+  actSel = tr.dataset.job;
+  loadActivity();
+});
+$("actback").onclick = () => { actSel = ""; loadActivity(); };
 $("actstop").onclick = async () => { const id = $("actstop").dataset.job; try { if (id) await fetch(BASE + "/api/job/" + id + "/stop", { method: "POST" }); } catch (e) {} setTimeout(loadActivity, 300); };
 $("actanswer").onclick = () => showTab("dialogue");
-every("activity", 1000, () => { loadActivity(); loadActions(); loadLog(); });
+onShow.activity = loadActivity;
+every("activity", 1000, loadActivity);
+$("logend").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
 
 // ---- status ----
 async function loadStatus() { try { $("status").innerHTML = await get("/frag/status"); } catch (e) { lost(e); } }
@@ -922,28 +978,15 @@ every("status", 3000, loadStatus);
 
 // ---- statistics: counted when asked ----
 let statsLoaded = false;
-async function loadStats() { $("stats").innerHTML = '<p class="muted">Counting…</p>'; try { $("stats").innerHTML = await get("/frag/stats"); statsLoaded = true; } catch (e) { lost(e); } }
-onShow.stats = () => { if (!statsLoaded) loadStats(); };
-$("statsrefresh").onclick = loadStats;
-
-// ---- log: new lines are fetched while the tab is shown ----
-let logNext = 0, logLines = [];
-async function loadLog() {
+async function loadStats() {
+  $("stats").innerHTML = '<p class="muted">Counting…</p>';
   try {
-    const d = await get("/api/log?from=" + logNext, "json");
-    const box = $("log");
-    const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
-    if (d.next < logNext) logLines = [];
-    logLines.push(...d.lines);
-    if (logLines.length > 3000) logLines.splice(0, logLines.length - 3000);
-    logNext = d.next;
-    $("log").textContent = logLines.join("\n") + (d.current ? "\n" + d.current : "");
-    if (atEnd) box.scrollTop = box.scrollHeight;
+    const [stats, homework] = (await get("/frag/stats")).split('<span id="hwsplit"></span>'); // the two cards
+    $("stats").innerHTML = stats; $("homework").innerHTML = homework || ""; statsLoaded = true;
   } catch (e) { lost(e); }
 }
-let logShown = false;
-onShow.activity = async () => { loadActivity(); loadActions(); await loadLog(); if (!logShown) { logShown = true; $("log").scrollTop = $("log").scrollHeight; } };
-$("logend").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
+onShow.stats = () => { if (!statsLoaded) loadStats(); };
+$("statsrefresh").onclick = loadStats;
 
 // ---- search: a BibDesk-like table, filtered, sorted and paged by the service ----
 // The Search tab and each Select tab are a SearchView; the column layout is shared.
@@ -2066,6 +2109,9 @@ else showTab(location.hash.slice(1) || "search");
 
 {{define "stats"}}
 <table class="list">{{range .Stats}}<tr><td>{{.Label}}</td><td class="num">{{.Value}}</td></tr>{{end}}</table>
+<span id="hwsplit"></span>
+<table class="list">{{range .Homework}}<tr><td>{{.Label}}</td><td class="num">{{if .Known}}{{.Count}}{{else}}<span class="muted">—</span>{{end}}</td>
+  <td>{{if gt .Count 0}}<button class="plain" data-start="{{.Action}}" title="Start it (in the Activity tab)">{{.Task}}</button>{{end}}</td></tr>{{end}}</table>
 {{end}}
 
 {{define "people"}}{{range $i, $p := .}}{{if $i}} and {{end}}<a href="#" data-author="{{$p.ID}}" data-name="{{tex $p.Name}}">{{$p.Name}}</a>{{end}}{{end}}
