@@ -782,7 +782,7 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 	// -merge_entries at a terminal (Erik, 2026-11-24: two keys from a LaTeX source on the
 	// clipboard) opens the Merge tab with those entries side by side, the last one kept:
 	// checked there before the merge.
-	if req.Interactive && selectCommand().name == "merge_entries" && len(positional) >= 2 {
+	if req.Interactive && selectCommand().name == "merge_entries" && !cmdKeepTarget && len(positional) >= 2 {
 		var keys []string
 		for _, raw := range positional {
 			if k := resolveKeyForUI(raw, req.Cwd); k != "" {

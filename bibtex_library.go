@@ -800,6 +800,11 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 			}
 			if len(issues) > 0 {
 				block := strings.Join(issues, "\n")
+				if isDifferent && cmdKeepTarget {
+					// -keep_target answers the field challenges only, never "merge anyway".
+					messagef("%s\nNot merged (-keep_target): %s, %s\n", block, source, target)
+					return target
+				}
 				if isDifferent {
 					about := TQuestion{Topic: "merge", Warning: block,
 						Entries: []TQuestionEntry{l.questionEntryWithParent("Entry "+source, source), l.questionEntryWithParent("Entry "+target, target)}}
@@ -815,7 +820,10 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 			sourceEntry := loadEntryFromDb(source)
 			targetEntry := loadEntryFromDb(target)
 
-			targetType := l.MaybeResolveFieldValue(target, source, EntryTypeField, sourceEntry.EntryType(), targetEntry.EntryType())
+			targetType := targetEntry.EntryType()
+			if !cmdKeepTarget || targetType == "" {
+				targetType = l.MaybeResolveFieldValue(target, source, EntryTypeField, sourceEntry.EntryType(), targetEntry.EntryType())
+			}
 			l.setEntryField(targetEntry, EntryTypeField, targetType)
 
 			regularFields := TStringSet{}
@@ -857,6 +865,9 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 					// silently drop the value. In an explicit bib.merge the user has decided
 					// these entries represent the same work, so missing fields are filled.
 					merged = l.MapEntryFieldValue(target, regularField, l.NormaliseFieldValue(regularField, sourceVal))
+				case cmdKeepTarget:
+					// -keep_target: the target's value stands, as a "Y" to its challenge.
+					merged = targetVal
 				default:
 					merged = l.MaybeResolveFieldValue(target, source, regularField, sourceVal, targetVal)
 				}

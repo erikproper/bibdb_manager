@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.200"
+const AppVersion = "30.201"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4056,6 +4056,7 @@ var (
 	cmdAddGroup                 bool // -add_group: create a new BibDesk static group (with optional initial entries)
 	cmdAddKeyMapping            bool
 	cmdMergeEntries             bool
+	cmdKeepTarget               bool // -keep_target: -merge_entries keeps the target's values without asking
 	cmdAddNameForm              bool
 	cmdCorrectName              bool
 	cmdAddDoiAlias              bool
@@ -4192,6 +4193,7 @@ func main() {
 	flag.BoolVar(&cmdAddGroup, "add_group", false, "create a new BibDesk static group: -add_group <group_name> [key...]")
 	flag.BoolVar(&cmdAddKeyMapping, "add_key_mapping", false, "add key alias(es) to a canonical key: -add_key_mapping <alias>... <canonical>")
 	flag.BoolVar(&cmdMergeEntries, "merge_entries", false, "merge entries into target: -merge_entries <key>... <target>")
+	flag.BoolVar(&cmdKeepTarget, "keep_target", false, "with -merge_entries: keep the target's value in every field challenge, without asking (no Merge tab)")
 	flag.BoolVar(&cmdAddNameForm, "add_name_form", false, "add another form of a contributor's name: -add_name_form <form> <canonical>")
 	flag.BoolVar(&cmdAddNameForm, "add_name_mapping", false, "the old name of -add_name_form")
 	flag.BoolVar(&cmdCorrectName, "correct_name", false, "correct a name spelling everywhere: -correct_name <bad_name> <correct_name>")
