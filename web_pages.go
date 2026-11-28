@@ -62,7 +62,12 @@ main { flex: 1; min-height: 0; }
 table.list { width: 100%; border-collapse: collapse; }
 table.list td, table.list th { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 table.list th { color: var(--muted); font-weight: 500; }
-td.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.num, table.list td.num { text-align: right; font-variant-numeric: tabular-nums; } /* table.list td is more specific than td.num */
+/* The Statistics tab's two cards: the same columns (name, number, a task's button). */
+table.statgrid { table-layout: fixed; width: 100%; }
+table.statgrid col.n { width: 110px; }
+table.statgrid col.b { width: 240px; }
+table.statgrid td:last-child { padding-left: 16px; }
 td.field { color: var(--muted); width: 160px; white-space: nowrap; }
 td.year { width: 4em; color: var(--muted); }
 a { color: var(--primary); }
@@ -2108,9 +2113,9 @@ else showTab(location.hash.slice(1) || "search");
 {{end}}
 
 {{define "stats"}}
-<table class="list">{{range .Stats}}<tr><td>{{.Label}}</td><td class="num">{{.Value}}</td></tr>{{end}}</table>
+<table class="list statgrid"><colgroup><col><col class="n"><col class="b"></colgroup>{{range .Stats}}<tr><td>{{.Label}}</td><td class="num">{{.Value}}</td><td></td></tr>{{end}}</table>
 <span id="hwsplit"></span>
-<table class="list">{{range .Homework}}<tr><td>{{.Label}}</td><td class="num">{{if .Known}}{{.Count}}{{else}}<span class="muted">—</span>{{end}}</td>
+<table class="list statgrid"><colgroup><col><col class="n"><col class="b"></colgroup>{{range .Homework}}<tr><td>{{.Label}}</td><td class="num">{{if .Known}}{{.Count}}{{else}}<span class="muted">—</span>{{end}}</td>
   <td>{{if gt .Count 0}}<button class="plain" data-start="{{.Action}}" title="Start it (in the Activity tab)">{{.Task}}</button>{{end}}</td></tr>{{end}}</table>
 {{end}}
 
