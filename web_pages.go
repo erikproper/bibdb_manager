@@ -212,6 +212,9 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .report .rissue { font-weight: 600; }
 .report .ract { color: var(--muted); }
 .report .rblank { height: .6em; }
+/* The warnings and the result, at the end of the report: one flow (Erik, 2026-11-29). */
+.report .rsection { margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--border); font: 14px/1.45 system-ui, sans-serif; white-space: normal; }
+.report .rsection h3 { margin: 0 0 8px; font-size: 15px; font-weight: 500; }
 pre.log { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; }
 
 /* Pop-ups */
@@ -326,10 +329,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     <div class="actbody">
       <div class="card logcard"><h2>Report
         <button class="plain" id="logend">To the end</button> <button class="plain" id="actback" hidden title="Show the task that runs now, or the last one">Back to the current task</button></h2>
-        <div class="log report" id="log"></div></div>
+        <div class="report" id="reportbox"><div class="log" id="log"></div>
+          <div class="rsection" id="dlgnotescard" hidden><h3>Warnings</h3><div id="dlgnotes"></div></div>
+          <div class="rsection" id="dlgoutcard" hidden><h3 id="dlgouttitle">Result</h3><div id="dlgout"></div></div></div></div>
       <div class="actside">
-        <div class="card" id="dlgoutcard" hidden><h2 id="dlgouttitle">Result</h2><div id="dlgout"></div></div>
-        <div class="card" id="dlgnotescard" hidden><h2>Warnings</h2><div id="dlgnotes"></div></div>
         <div class="card"><h2>Tasks so far <span class="muted" style="font-size:12px">(click one for its report)</span></h2><table class="list" id="actjobs"></table></div>
       </div>
     </div>
@@ -925,15 +928,15 @@ async function loadReport(j) {
   try { d = await get("/api/job/" + j.job + "/log?since=" + actNext + "&current=" + encodeURIComponent(actCurrent), "json"); } catch (e) { lost(e); return; }
   if (j.job !== actShown) return;
   if (!d.unchanged) {
-    const box = $("log");
+    const box = $("reportbox");
     const atEnd = actNext < 0 || box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
     const lines = d.lines.concat(d.current ? [d.current] : []);
     while (lines.length && !lines[0].trim()) lines.shift();
-    box.innerHTML = lines.length ? lines.map(reportLine).join("") : '<span class="muted">Nothing reported (yet).</span>';
+    $("log").innerHTML = lines.length ? lines.map(reportLine).join("") : '<span class="muted">Nothing reported (yet).</span>';
     actNext = d.next; actCurrent = d.current || "";
-    if (atEnd) box.scrollTop = box.scrollHeight;
     let full; try { full = await get("/api/job/" + j.job, "json"); } catch (e) { return; }
     if (j.job === actShown) showResult(full.result || []);
+    if (atEnd) box.scrollTop = box.scrollHeight;
   }
 }
 // reportLine is a line of a report: a step ("Opening the library:") as a heading, an issue
@@ -974,7 +977,7 @@ $("actstop").onclick = async () => { const id = $("actstop").dataset.job; try { 
 $("actanswer").onclick = () => showTab("dialogue");
 onShow.activity = loadActivity;
 every("activity", 1000, loadActivity);
-$("logend").onclick = () => { $("log").scrollTop = $("log").scrollHeight; };
+$("logend").onclick = () => { $("reportbox").scrollTop = $("reportbox").scrollHeight; };
 
 // ---- status ----
 async function loadStatus() { try { $("status").innerHTML = await get("/frag/status"); } catch (e) { lost(e); } }

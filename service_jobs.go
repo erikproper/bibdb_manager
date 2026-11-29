@@ -361,9 +361,13 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 			if ok, why := refreshAfterWrites(writes); !ok {
 				fmt.Fprintf(os.Stderr, "  %s: loading afresh next time\n", why)
 				serviceLibraryLevel = libraryNotLoaded
-			} else if len(writes.entries) > 0 {
-				fmt.Fprintf(os.Stderr, "  library kept, %d entr%s refreshed\n", len(writes.entries),
+			} else if len(writes.entries) > 0 || why != "" {
+				fmt.Fprintf(os.Stderr, "  library kept, %d entr%s refreshed", len(writes.entries),
 					map[bool]string{true: "y", false: "ies"}[len(writes.entries) == 1])
+				if why != "" {
+					fmt.Fprintf(os.Stderr, "; %s", why)
+				}
+				fmt.Fprintln(os.Stderr)
 			}
 		}
 		closeServiceDatabase()

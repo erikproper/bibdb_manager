@@ -2380,7 +2380,7 @@ func repairDblpData() {
 			dbInteraction.Progress("  Repair DBLP data: removed %d redundant ghost entry(ies)", len(safe))
 		}
 		for _, g := range unsafe {
-			dbInteraction.Warning("  Ghost dblp entry %s (dblp=%s) has no live sibling — not deleting; repair: Lookup (web UI: Actions, DBLP) %s",
+			dbInteraction.Warning("  Ghost dblp entry %s (dblp=%s) has no live sibling — not deleting; repair: Lookup (web UI: Tasks, DBLP) %s",
 				g.key, g.dblpKey, g.dblpKey)
 		}
 	}
@@ -3245,6 +3245,10 @@ func repairCorruptDatabase() error {
 }
 
 func bibExec(query string, args ...any) error {
+	if refreshingInPlace { // a refresh reads only: the next job loads afresh instead
+		refreshWantedWrite = true
+		return nil
+	}
 	if activeTx != nil {
 		_, err := activeTx.Exec(query, args...)
 		return err

@@ -195,7 +195,7 @@ func dblpStmt(name string) *sql.Stmt {
 		if !FileExists(dblpDBPath()) {
 			if !dblpReader.missing {
 				dblpReader.missing = true
-				messagef("Warning: no DBLP database at %s; Update cache (web UI: Actions, DBLP) builds it.\n", dblpDBPath())
+				messagef("Warning: no DBLP database at %s; Update cache (web UI: Tasks, DBLP) builds it.\n", dblpDBPath())
 			}
 			return nil
 		}

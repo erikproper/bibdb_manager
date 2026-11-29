@@ -203,7 +203,7 @@ func (l *TBibTeXLibrary) warnMappingProblems() {
 			parts = append(parts, fmt.Sprintf("%d %s", p.n, p.what))
 		}
 	}
-	l.Warning("field_mappings: %d row(s) never apply or are undone (%s); details: Audit mappings (web UI: Actions, Other)",
+	l.Warning("field_mappings: %d row(s) never apply or are undone (%s); details: Audit mappings (web UI: Tasks, Other)",
 		audit.problems(), strings.Join(parts, ", "))
 }
 

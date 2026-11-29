@@ -48,7 +48,7 @@ func TestMovedOptionsGiven(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 	flag.CommandLine.Parse([]string{"-fix_duplicates"}) //nolint:errcheck
-	if got := movedOptionsGiven(); len(got) != 1 || got[0] != "-fix_duplicates is in the web UI now: Actions, Checks: Fix duplicates" {
+	if got := movedOptionsGiven(); len(got) != 1 || got[0] != "-fix_duplicates is in the web UI now: Tasks, Checks: Fix duplicates" {
 		t.Errorf("%v", got)
 	}
 }

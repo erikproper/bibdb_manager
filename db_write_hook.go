@@ -9,8 +9,10 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
@@ -117,32 +119,115 @@ var tablesNotInMemory = map[string]bool{
 	"config":                   true, // read into settings at connect; writes are the version row
 	"table_modification_times": true,
 	"entry_warnings":           true,
+	// Erik, 2026-11-29: these made the next job load the library afresh (about 30 s)
+	// after small edits.
+	"bib_entry_keys":          true, // the anchor of the entries' foreign keys; the entries are refreshed
+	"entry_contributor_names": true, // read per entry when needed
 }
 
-// Fields whose change needs more than refreshing the entry: they feed the key
-// aliases (key aliases, DBLP old keys), which refreshing would have to write.
-var fieldsNeedingReload = map[string]bool{PreferredAliasField: true, DBLPField: true}
+// What the loaded library builds from a table, read again after a write instead of
+// loading the whole library: in this order, as a later one reads what an earlier one
+// built (the entry-field aliases normalise names with the contributors; the groups
+// map keys with the key aliases). The repairs and checks a load does on the way
+// (CheckNameFormConsistency, maybeMergeSpuriousContributors, …) are not repeated:
+// they ran when the library was loaded (Erik, 2026-11-23).
+type tInPlaceRefresh struct {
+	name   string // in the service log
+	tables []string
+	read   func()
+}
+
+var inPlaceRefreshes = []tInPlaceRefresh{
+	// About 1 s on the full library: a merge writes old keys (Erik, 2026-11-29).
+	{"key aliases", []string{"old_keys", "key_aliases"}, refreshKeyAliasesInPlace},
+	// About 5 s on the full library (330,000 contributors), against about 30 s for a load.
+	{"contributors", []string{"contributors", "contributor_names", "contributor_orcids", "contributor_id_oldies"},
+		refreshContributorsInPlace},
+	{"metadata", []string{"entry_metadata"}, func() {
+		Library.Metadata = TEntryMetadata{}
+		loadEntryMetadataFromDb(&Library)
+	}},
+	// The entry-field aliases (a superseded value and its winner), as the load reads them
+	// (loadMappingFiles, loadBibFromDb); after the entries are refreshed, as the
+	// author/editor ones take their winners from the entry cache.
+	{"superseded values", []string{"superseded_field_values"}, func() {
+		Library.EntryFieldSourceToTarget = TStringStringStringMap{}
+		Library.EntryFieldTargetToSource = TStringStringStringSetMap{}
+		loadEntryFieldMappingsFromDb(&Library)
+		if contributorRolesActive {
+			loadAuthorEditorFieldMappingsFromCache(&Library)
+		}
+	}},
+	{"groups", []string{"bib_groups"}, func() {
+		Library.GroupEntries = TStringSetMap{}
+		loadGroupsFromDb(&Library)
+		resolveGroupEntriesKeys(&Library)
+	}},
+}
+
+// refreshKeyAliasesInPlace reads the key aliases again as the load does (ReadOldKeysFile,
+// ReadKeyAliasesFile, buildKeyAliasesFromDb): the stored ones, then the preferred
+// aliases and DBLP keys of the entries.
+func refreshKeyAliasesInPlace() {
+	Library.OldKeys = newOldKeysTable()
+	Library.OldKeys.Load()
+	Library.AliasToKey = newKeyAliasesTable()
+	Library.AliasToKey.Load()
+	buildKeyAliasesFromDb(&Library)
+}
+
+// refreshContributorsInPlace reads the contributors again as the load does
+// (ReadNameFormsFile): the maps from their names, ORCIDs and DBLP keys.
+func refreshContributorsInPlace() {
+	l := &Library
+	l.NameAliasToName = TStringMap{}
+	l.NameToAliases = TStringSetMap{}
+	l.NameToContributorID = map[string]string{}
+	l.AmbiguousNameToContributorIDs = map[string][]string{}
+	l.ContributorByID = map[string]*TContributor{}
+	l.ContributorIDOldies = map[string]string{}
+	l.ORCIDToContributorID = map[string]string{}
+	l.DblpKeyToContributorID = map[string]string{}
+	loadContributorsFromDb(l)
+	loadContributorIDOldiesFromDB(l)
+}
+
+// refreshingInPlace is set while refreshAfterWrites reads tables again: it reads with a
+// connection of its own, read-only, so a write (a clean-up a loader does on the way)
+// is not made (bibExec); refreshWantedWrite then has the next job load the library afresh.
+var refreshingInPlace, refreshWantedWrite bool
+
+// Fields whose change also changes the key aliases (a preferred alias, a DBLP key).
+var fieldsFeedingKeyAliases = map[string]bool{PreferredAliasField: true, DBLPField: true}
 
 // refreshAfterWrites brings the loaded library up to date with what a job wrote:
-// the entries written (entry cache, title index) and the groups. It returns
-// false, with the reason, when the writes go beyond that: the library is then
-// loaded afresh by the next job.
+// the entries written (entry cache, title index), and what inPlaceRefreshes reads
+// again (named in the string returned, for the log). It returns false, with the
+// reason, when the writes go beyond that: the library is then loaded afresh by the
+// next job.
 func refreshAfterWrites(w TDbWrites) (bool, string) {
-	groups := false
+	refreshed := map[string]int{} // table → its refresh in inPlaceRefreshes
+	for i, r := range inPlaceRefreshes {
+		for _, table := range r.tables {
+			refreshed[table] = i
+		}
+	}
+	read := map[int]bool{}
 	for table := range w.tables {
+		i, inPlace := refreshed[table]
 		switch {
 		case tablesNotInMemory[table], w.kept[table]:
+		case inPlace:
+			read[i] = true
 		case table == "bib_entries" || table == "contributor_roles":
-		case table == "bib_groups":
-			groups = true
 		default:
 			return false, "wrote " + table
 		}
 	}
-	for key, fields := range w.entries {
+	for _, fields := range w.entries {
 		for field := range fields {
-			if fieldsNeedingReload[field] {
-				return false, "changed " + field + " of " + key
+			if fieldsFeedingKeyAliases[field] {
+				read[refreshed["old_keys"]] = true
 			}
 		}
 	}
@@ -180,10 +265,24 @@ func refreshAfterWrites(w TDbWrites) (bool, string) {
 			}
 		}
 	}
-	if groups {
-		Library.GroupEntries = TStringSetMap{}
-		loadGroupsFromDb(&Library)
-		resolveGroupEntriesKeys(&Library)
+	if read[refreshed["old_keys"]] {
+		read[refreshed["bib_groups"]] = true // a group names an entry by a key that may be an old one
 	}
-	return true, ""
+	refreshingInPlace, refreshWantedWrite = true, false
+	defer func() { refreshingInPlace = false }()
+	start := time.Now()
+	var names []string
+	for i, r := range inPlaceRefreshes {
+		if read[i] {
+			r.read()
+			names = append(names, r.name)
+		}
+	}
+	if refreshWantedWrite {
+		return false, "refreshing in place needed a write"
+	}
+	if len(names) == 0 {
+		return true, ""
+	}
+	return true, fmt.Sprintf("%s read again (%.1f s)", strings.Join(names, ", "), time.Since(start).Seconds())
 }
