@@ -65,7 +65,7 @@ func (l *TBibTeXLibrary) SetMetadata(key, prop, value string) {
 		l.Metadata[key] = map[string]string{}
 	}
 	l.Metadata[key][prop] = value
-	db.Exec(`INSERT INTO entry_metadata (entry_key, property, value) VALUES (?, ?, ?)
+	bibExec(`INSERT INTO entry_metadata (entry_key, property, value) VALUES (?, ?, ?)
 	          ON CONFLICT(entry_key, property) DO UPDATE SET value = excluded.value`,
 		key, prop, value)
 	// Memory and table stay in step: the service keeps the library (before, a waiver
@@ -81,7 +81,7 @@ func (l *TBibTeXLibrary) DeleteMetadata(key, prop string) {
 			if len(m) == 0 {
 				delete(l.Metadata, key)
 			}
-			db.Exec(`DELETE FROM entry_metadata WHERE entry_key = ? AND property = ?`, key, prop)
+			bibExec(`DELETE FROM entry_metadata WHERE entry_key = ? AND property = ?`, key, prop)
 			writesKeptInMemory([]string{"entry_metadata"}, nil)
 		}
 	}

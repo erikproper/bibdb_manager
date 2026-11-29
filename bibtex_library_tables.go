@@ -350,7 +350,7 @@ func importBibEntriesReplace() {
 	             ON CONFLICT(entry_key, field) DO UPDATE SET value = excluded.value
 							 WHERE bib_entries.value <> excluded.value`
 	validate := func(f []string) bool { return len(f) >= 3 && f[0] != "" && f[1] != "" }
-	clearFn := func() { db.Exec(`DELETE FROM bib_entries`) }
+	clearFn := func() { bibExec(`DELETE FROM bib_entries`) }
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[0], f[1], f[2])
 	})
@@ -404,7 +404,7 @@ func importEntryMetadataCSV() {
 	upsert := `INSERT INTO entry_metadata (entry_key, property, value) VALUES (?, ?, ?)
 	             ON CONFLICT(entry_key, property) DO UPDATE SET value = excluded.value`
 	validate := func(f []string) bool { return len(f) >= 3 && f[0] != "" && f[1] != "" }
-	clearFn := func() { db.Exec(`DELETE FROM entry_metadata`) }
+	clearFn := func() { bibExec(`DELETE FROM entry_metadata`) }
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[0], f[1], f[2])
 	})

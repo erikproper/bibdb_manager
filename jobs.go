@@ -147,6 +147,11 @@ func saveJobWork() {
 		return
 	}
 
+	// The push's steps in the report: a push takes half a minute or more, and its
+	// report said nothing meanwhile (Erik, 2026-11-29).
+	if dbWriteSessionActive && dbIsolationActive() {
+		messagef("\nPushing the library to %s:\n  Checking the library before the push\n", sharedDBFolder)
+	}
 	if !postCheckGate() {
 		dbInteraction.Warning("Post-check gate failed — home database not updated")
 		abandonWorkingDatabase()

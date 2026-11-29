@@ -623,9 +623,9 @@ func maybeBootstrapTwoColTable(tableName, col0, col1, csvContent string, natural
 			continue
 		}
 		if naturalOrder {
-			db.Exec(upsert, parts[0], parts[1])
+			bibExec(upsert, parts[0], parts[1])
 		} else {
-			db.Exec(upsert, parts[1], parts[0])
+			bibExec(upsert, parts[1], parts[0])
 		}
 	}
 	setTableDate(tableName, time.Now().UnixMicro())

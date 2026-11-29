@@ -28,6 +28,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -955,14 +956,33 @@ func (s *TService) bringQuestionUp(job *TJob, out *frameSender) {
 }
 
 // jobTitle is a command line as a job's title (without its -base).
+// jobTitle names a job in words, as the Tasks tab names its actions: "-push" is
+// "Push", "-merge_entries -keep_target A B" is "Merge entries: -keep_target A B" (Erik,
+// 2026-11-29: no option as a task's name).
 func jobTitle(args []string) string {
 	if len(args) >= 2 && args[0] == "-base" {
 		args = args[2:]
 	}
 	if len(args) == 0 {
-		return "check"
+		return "Check"
 	}
-	return strings.Join(args, " ")
+	title, rest := "", args
+	for _, a := range webActions { // the longest command of an action that the job starts with
+		if n := len(a.Args); n > 0 && n <= len(args) && slices.Equal(args[:n], a.Args) && (title == "" || n > len(args)-len(rest)) {
+			title, rest = a.Title, args[n:]
+		}
+	}
+	if title == "" {
+		if !strings.HasPrefix(args[0], "-") {
+			return strings.Join(args, " ")
+		}
+		words := strings.ReplaceAll(strings.TrimLeft(args[0], "-"), "_", " ")
+		title, rest = strings.ToUpper(words[:1])+words[1:], args[1:]
+	}
+	if len(rest) == 0 {
+		return title
+	}
+	return title + ": " + strings.Join(rest, " ")
 }
 
 // TFrameChild is a job run as a child process that speaks the service's frames

@@ -750,6 +750,7 @@ func finaliseWorkingDatabase() {
 		if totalChanges <= changesAtSessionOpen && !libraryPushNeeded {
 			db.Close()
 			db = nil
+			messagef("  Nothing to push: no changes\n")
 			return // nothing real was written; home DB is already up to date
 		}
 		jobChangedLibrary = true
@@ -777,6 +778,7 @@ func finaliseWorkingDatabase() {
 	ts := time.Now().Format("20060102_150405")
 	backupPath := backupFolder + bibTeXBaseName + "_" + ts + cacheFileExtension
 	if err := os.MkdirAll(backupFolder, 0o755); err == nil && FileExists(home) {
+		messagef("  Backing up the shared copy: %s\n", backupPath)
 		if err := copyFile(home, backupPath); err != nil {
 			dbInteraction.Warning("Could not back up home database: %s", err)
 		}
@@ -788,10 +790,14 @@ func finaliseWorkingDatabase() {
 		dbInteraction.Warning("Working database (%d bytes) is implausibly smaller than home was at session open (%d bytes) — refusing to overwrite home to prevent data loss; working copy left at %s for inspection.", wInfo.Size(), homeDbSizeAtOpen, working)
 		return
 	}
+	if wErr == nil {
+		messagef("  Copying the database (%d MB) and writing its dump\n", wInfo.Size()>>20)
+	}
 	if err := pushLibraryDatabase(gen, true); err != nil {
 		dbInteraction.Warning("Could not save the database to %s: %s. The changes are kept locally and pushed by the next run.", sharedDBFolder, err)
 		return
 	}
+	messagef("  Pushed\n")
 
 	dumpPath := libraryDumpPath()
 	backupDumpPath := backupFolder + bibTeXBaseName + "_" + ts + libraryDumpExtension

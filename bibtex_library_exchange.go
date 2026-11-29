@@ -291,7 +291,7 @@ func importKeyAliasesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM key_aliases`) }
+		clearFn = func() { bibExec(`DELETE FROM key_aliases`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[1], f[0]) // hint=f[1], key=f[0]
@@ -323,7 +323,7 @@ func importOldKeysFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM old_keys`) }
+		clearFn = func() { bibExec(`DELETE FROM old_keys`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[1], f[0]) // alias=f[1], key=f[0]
@@ -354,7 +354,7 @@ func importKeyNonDoublesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM non_double_entries`) }
+		clearFn = func() { bibExec(`DELETE FROM non_double_entries`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(insert, f[0], f[1])
@@ -395,7 +395,7 @@ func importFieldMappingsFromCSV(replace bool) {
 	}
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM field_mappings`) }
+		clearFn = func() { bibExec(`DELETE FROM field_mappings`) }
 	}
 	n, ok := importTwoPhaseFiltered(path, skip, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[0], f[1], f[2], f[3])
@@ -427,7 +427,7 @@ func importSupersededFieldValuesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 3 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM superseded_field_values`) }
+		clearFn = func() { bibExec(`DELETE FROM superseded_field_values`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[0], f[1], f[2])
@@ -499,7 +499,7 @@ func importDblpParentFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM dblp_parent`) }
+		clearFn = func() { bibExec(`DELETE FROM dblp_parent`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(insert, f[0], f[1])
@@ -530,7 +530,7 @@ func importDblpWaivedFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 1 && f[0] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM dblp_waived`) }
+		clearFn = func() { bibExec(`DELETE FROM dblp_waived`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(insert, f[0])
@@ -580,7 +580,7 @@ func importEntryFlagsFromCSV(replace bool) {
 			args[i] = f
 		}
 		clearFn = func() {
-			db.Exec(`DELETE FROM entry_metadata WHERE value = 'true' AND property IN (`+placeholders+`)`, args...)
+			bibExec(`DELETE FROM entry_metadata WHERE value = 'true' AND property IN (`+placeholders+`)`, args...)
 		}
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
@@ -612,7 +612,7 @@ func importURLsIgnoreFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 1 && f[0] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM urls_ignore`) }
+		clearFn = func() { bibExec(`DELETE FROM urls_ignore`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(insert, strings.TrimSpace(f[0]))
@@ -692,7 +692,7 @@ func importStateNamesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM state_names`) }
+		clearFn = func() { bibExec(`DELETE FROM state_names`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[1], f[0]) // alias=f[1], canonical=f[0]
@@ -724,7 +724,7 @@ func importStateCountriesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM state_countries`) }
+		clearFn = func() { bibExec(`DELETE FROM state_countries`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[0], f[1])
@@ -756,7 +756,7 @@ func importCountryNamesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM country_names`) }
+		clearFn = func() { bibExec(`DELETE FROM country_names`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[1], f[0]) // alias=f[1], canonical=f[0]
@@ -788,7 +788,7 @@ func importBooktitleCountryNamesFromCSV(replace bool) {
 	validate := func(f []string) bool { return len(f) >= 2 && f[0] != "" && f[1] != "" }
 	var clearFn func()
 	if replace {
-		clearFn = func() { db.Exec(`DELETE FROM booktitle_country_names`) }
+		clearFn = func() { bibExec(`DELETE FROM booktitle_country_names`) }
 	}
 	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
 		tx.Exec(upsert, f[1], f[0]) // alias=f[1], canonical=f[0]
@@ -852,7 +852,7 @@ func importEntryMetadataFromJSON(replace bool) {
 	}
 	ensureEntryMetadataTableExists()
 	if replace {
-		db.Exec(`DELETE FROM entry_metadata`)
+		bibExec(`DELETE FROM entry_metadata`)
 	}
 	upsert := `INSERT INTO entry_metadata (entry_key, property, value) VALUES (?, ?, ?)
 	             ON CONFLICT(entry_key, property) DO UPDATE SET value = excluded.value`

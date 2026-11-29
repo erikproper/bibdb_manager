@@ -34,6 +34,7 @@ package main
 import (
 	"bufio"
 	"database/sql"
+	"database/sql/driver"
 	"fmt"
 	"os"
 	"runtime"
@@ -269,7 +270,7 @@ func GetConfig(key, defaultValue string) string {
 
 // SetConfig writes key → value into the config table.
 func SetConfig(key, value string) {
-	db.Exec(`INSERT INTO config (key, value) VALUES (?, ?)
+	bibExec(`INSERT INTO config (key, value) VALUES (?, ?)
 	           ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
 }
 
@@ -386,7 +387,7 @@ func importConfigFromCSV(replace bool) {
 		return
 	}
 	if replace {
-		db.Exec(`DELETE FROM config WHERE key != 'version'`)
+		bibExec(`DELETE FROM config WHERE key != 'version'`)
 	}
 	processCSVFile(path, func(fields []string) {
 		if len(fields) < 2 {
@@ -729,7 +730,7 @@ func upsertORCIDSeen(contributorID, orcid string, r orcidSeenRecord) {
 // clearContributorORCIDSeen deletes the seen record for (contributorID, orcid) so that
 // the next -enrich_contributor_data run re-fetches and re-challenges that contributor.
 func clearContributorORCIDSeen(contributorID, orcid string) {
-	db.Exec(`DELETE FROM contributor_orcid_seen WHERE contributor_id = ? AND orcid = ?`,
+	bibExec(`DELETE FROM contributor_orcid_seen WHERE contributor_id = ? AND orcid = ?`,
 		contributorID, orcid) //nolint:errcheck
 }
 
@@ -1430,7 +1431,7 @@ func maybeCleanupOrphanedContributors(l *TBibTeXLibrary) {
 		       AND name != 'others'
 		 )`)
 	// Single bulk DELETE instead of per-row deletes — avoids N separate auto-commits.
-	if _, err := db.Exec(`
+	if err := bibExec(`
 		DELETE FROM contributors
 		WHERE id NOT IN (SELECT DISTINCT contributor_id FROM contributor_roles)
 		  AND name != 'others'`); err != nil {
@@ -2315,7 +2316,7 @@ func maybeMigrateDblpCanonical() {
 // Must run before initEntryCache so the cache is built from clean data.
 func repairDblpData() {
 	// Category A: remove stale dblp field from properly-merged old_keys.
-	res, err := db.Exec(`
+	res, err := bibExecResult(`
 		DELETE FROM bib_entries
 		WHERE field = ?
 		  AND entry_key IN     (SELECT alias FROM old_keys)
@@ -2386,7 +2387,7 @@ func repairDblpData() {
 	}
 
 	// Remove stale dblp_canonical rows (target no longer exists as a live entry).
-	res, err = db.Exec(`
+	res, err = bibExecResult(`
 		DELETE FROM dblp_canonical
 		WHERE canonical_key NOT IN (SELECT entry_key FROM bib_entries WHERE field = ?)`,
 		EntryTypeField)
@@ -2397,7 +2398,7 @@ func repairDblpData() {
 	}
 
 	// Back-fill missing dblp_canonical rows from live entries.
-	res, err = db.Exec(`
+	res, err = bibExecResult(`
 		INSERT OR IGNORE INTO dblp_canonical (dblp_key, canonical_key)
 		SELECT be.value, be.entry_key
 		FROM bib_entries be
@@ -2471,7 +2472,7 @@ func maybeConsolidateEntryFlags() {
 		for rows.Next() {
 			var key, flag string
 			if rows.Scan(&key, &flag) == nil {
-				db.Exec(upsert, key, flag)
+				bibExec(upsert, key, flag)
 			}
 		}
 		rows.Close()
@@ -2517,11 +2518,11 @@ func saveEntryFlagsToDb(l *TBibTeXLibrary) {
 	for i, f := range flags {
 		args[i] = f
 	}
-	db.Exec(`DELETE FROM entry_metadata WHERE value = 'true' AND property IN (`+placeholders+`)`, args...)
+	bibExec(`DELETE FROM entry_metadata WHERE value = 'true' AND property IN (`+placeholders+`)`, args...)
 	upsert := `INSERT OR IGNORE INTO entry_metadata (entry_key, property, value) VALUES (?, ?, 'true')`
 	for key, flagSet := range l.EntryFlags {
 		for flag := range flagSet.Elements() {
-			if _, err := db.Exec(upsert, key, flag); err != nil {
+			if err := bibExec(upsert, key, flag); err != nil {
 				dbInteraction.Warning("entry_flags save to entry_metadata failed: %s", err)
 			}
 		}
@@ -3008,7 +3009,7 @@ func cleanupRedundantSuperseded() {
 	// A row is redundant only when superseded value == bib_entries value AND no different
 	// winner is stored. Rows where winner IS NOT NULL AND winner != value record a real
 	// user decision (bib_entries was not updated yet) and must be kept.
-	res, err := db.Exec(`
+	res, err := bibExecResult(`
 		DELETE FROM superseded_field_values
 		WHERE EXISTS (
 		    SELECT 1 FROM bib_entries
@@ -3245,24 +3246,32 @@ func repairCorruptDatabase() error {
 }
 
 func bibExec(query string, args ...any) error {
+	_, err := bibExecResult(query, args...)
+	return err
+}
+
+// bibExecResult is bibExec with the statement's result (rows affected). A write to the
+// library database goes through these two, not db.Exec: inside a transaction (a merge)
+// db.Exec takes another connection, which the transaction's write lock refuses
+// ("database is locked"), so the write was lost.
+func bibExecResult(query string, args ...any) (sql.Result, error) {
 	if refreshingInPlace { // a refresh reads only: the next job loads afresh instead
 		refreshWantedWrite = true
-		return nil
+		return driver.RowsAffected(0), nil
 	}
 	if activeTx != nil {
-		_, err := activeTx.Exec(query, args...)
-		return err
+		return activeTx.Exec(query, args...)
 	}
-	_, err := db.Exec(query, args...)
+	res, err := db.Exec(query, args...)
 	if err != nil && !rebuildDone && sqliteIndexCorrupt(err) {
 		rebuildDone = true
 		dbInteraction.Warning("SQLite corruption detected — rebuilding database; this may take a while")
 		if repairErr := repairCorruptDatabase(); repairErr != nil {
 			dbInteraction.Warning("Database rebuild failed — corruption may persist: %s", repairErr)
 		}
-		_, err = db.Exec(query, args...)
+		res, err = db.Exec(query, args...)
 	}
-	return err
+	return res, err
 }
 
 // bibQuery executes a read query using the active transaction if one is in
@@ -4177,7 +4186,7 @@ func findBibEntriesByGroup(groupFilter string) []TBibFieldMatch {
 
 // addBibGroupEntry adds entryKey to groupName in bib_groups; no-op if already present.
 func addBibGroupEntry(groupName, entryKey string) error {
-	_, err := db.Exec(
+	err := bibExec(
 		`INSERT OR IGNORE INTO bib_groups (group_name, entry_key) VALUES (?, ?)`,
 		groupName, entryKey)
 	return err
@@ -4185,7 +4194,7 @@ func addBibGroupEntry(groupName, entryKey string) error {
 
 // removeBibGroupEntry removes entryKey from groupName in bib_groups; no-op if not present.
 func removeBibGroupEntry(groupName, entryKey string) error {
-	_, err := db.Exec(
+	err := bibExec(
 		`DELETE FROM bib_groups WHERE group_name = ? AND entry_key = ?`,
 		groupName, entryKey)
 	return err
