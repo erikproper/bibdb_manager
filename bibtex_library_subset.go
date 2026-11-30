@@ -73,6 +73,8 @@ func readSubsetState(statePath string) TSubsetState {
 // subsetFingerprintExclude is the set of fields excluded from subset fingerprints.
 // local-url is excluded because it is derived from the filesystem (PDFFiles map),
 // not stored in the DB, so it never contributes to a genuine content change.
+// abstract is excluded because it is kept apart (entry_abstracts, abstracts.go), not
+// among the entry's fields; runSubsetUpSync passes a file's abstract on by itself.
 // EntryTypeField is intentionally included so that changing e.g. @inproceedings to
 // @incollection in the subset bib is detected as a real edit.
 // subsetMergeActive is set while applySubsetBibToDb is merging a bib-changed entry so
@@ -83,7 +85,7 @@ var subsetMergeActive bool
 var subsetFingerprintExclude = func() TStringSet {
 	s := TStringSetNew()
 	s.Set().Unite(bibEditorNoiseFields)
-	s.Add(LocalURLField)
+	s.Add(LocalURLField, AbstractField)
 	return s
 }()
 
@@ -975,6 +977,12 @@ func runSubsetUpSync(cfg TBibGetConfig, sourcePath, keysBasePath string, syncSta
 		// canonical but the state still holds the old key from before the merge).
 		if oldKey, ok := resolvedToStateKey[canonical]; ok {
 			bibSeenCanonicals[oldKey] = true
+		}
+
+		// An abstract in the file goes to the entry's abstracts (abstracts.go): kept when
+		// it has none, a candidate when it differs, nothing when it is the same.
+		if abs := e.Fields[AbstractField]; abs != "" {
+			setEntryAbstract(canonical, abs)
 		}
 
 		// Look up the snapshot for this entry. Try all candidate keys.

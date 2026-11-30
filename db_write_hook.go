@@ -24,7 +24,7 @@ type TDbWrites struct {
 	tables  map[string]int
 	entries map[string]map[string]bool
 	kept    map[string]bool            // tables the job kept up to date in memory itself (see writesKeptInMemory)
-	values  map[[2]string]*tFieldWrite // bib_entries: a field's value before its first write and after its last
+	values  map[[2]string]*tFieldWrite // per entry, a field's value (or a role position's contributor) before the first write and after the last
 }
 
 // tFieldWrite is a field's value before the job's first write of it and after its last
@@ -109,14 +109,26 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 			key, _ = values[0].(string)
 			field, _ = values[1].(string)
 		}
-		if data.TableName == "bib_entries" && len(values) >= 3 {
+		// The value written: a field's value; a role position's contributor (its row's
+		// role and position belong to what is written, as the field's name does).
+		valueAt := 2
+		if data.TableName == "contributor_roles" {
+			valueAt = 3
+			if len(values) >= 4 {
+				field = fmt.Sprint(values[1]) + "#" + fmt.Sprint(values[2])
+			}
+		}
+		if len(values) > valueAt {
 			if hasNew && err == nil {
-				newValue = fmt.Sprint(values[2])
+				newValue = fmt.Sprint(values[valueAt])
 			}
 			if hasOld {
 				old := make([]any, data.Count())
 				if data.Old(old...) == nil {
-					oldValue = fmt.Sprint(old[2])
+					oldValue = fmt.Sprint(old[valueAt])
+					if data.TableName == "contributor_roles" && !hasNew {
+						field = fmt.Sprint(old[1]) + "#" + fmt.Sprint(old[2])
+					}
 				}
 			}
 		}
@@ -128,9 +140,13 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 		if dbWrites.entries[key] == nil {
 			dbWrites.entries[key] = map[string]bool{}
 		}
-		dbWrites.entries[key][field] = true
-		if data.TableName == "bib_entries" {
-			kf := [2]string{key, field}
+		if data.TableName == "contributor_roles" {
+			dbWrites.entries[key][strings.SplitN(field, "#", 2)[0]] = true // the role, as before
+		} else {
+			dbWrites.entries[key][field] = true
+		}
+		{
+			kf := [2]string{key, data.TableName + ":" + field}
 			v := dbWrites.values[kf]
 			if v == nil {
 				v = &tFieldWrite{before: oldValue, beforeSet: hasOld}
@@ -159,9 +175,11 @@ func takeDbWrites() TDbWrites {
 // Tables the loaded library does not hold (read from the database when needed),
 // so writing them leaves it current.
 var tablesNotInMemory = map[string]bool{
-	"config":                   true, // read into settings at connect; writes are the version row
-	"table_modification_times": true,
-	"entry_warnings":           true,
+	"config":                    true, // read into settings at connect; writes are the version row
+	"entry_abstracts":           true, // abstracts.go: read from the database when shown
+	"entry_abstract_candidates": true,
+	"table_modification_times":  true,
+	"entry_warnings":            true,
 	// Erik, 2026-11-29: these made the next job load the library afresh (about 30 s)
 	// after small edits.
 	"bib_entry_keys":          true, // the anchor of the entries' foreign keys; the entries are refreshed

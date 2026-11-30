@@ -351,7 +351,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
   <div class="selbar" hidden><b class="selname"></b><span class="selinfo muted"></span>
     <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="plain selclose">Close</button>
     <span class="selmsg"></span></div>
-  <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"></div>
+  <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"><label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> in abstracts</label></div>
   <div class="searchinfo"><span class="count muted"></span><button class="toggle selonly" hidden title="Show only the selected entries (green and amber)">Selection</button>
     <select class="groupadd" title="Limit the list to the entries in a group"></select><span class="groupchips" style="display:inline-flex;gap:6px"></span>
     <button class="plain choosecols">Columns…</button><button class="plain resetcols">Default layout</button>
@@ -1095,7 +1095,7 @@ class SearchView {
     const q = (c) => panel.querySelector("." + c);
     this.el = { q: q("q"), count: q("count"), groupadd: q("groupadd"), groupchips: q("groupchips"), gridbox: q("gridbox"),
                 grid: q("grid"), gridmore: q("gridmore"), selbar: q("selbar"), selonly: q("selonly"),
-                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname") };
+                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs") };
     this.rows = []; this.total = 0; this.gen = 0; this.busy = false; this.query = ""; this.groups = new Set();
     this.only = false; this.started = false; this.seenLayout = -1;
     // The fixed columns, before those of the layout: in a Select tab the selection (tick and
@@ -1109,6 +1109,7 @@ class SearchView {
     let typing;
     el.q.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { this.query = el.q.value.trim(); this.reload(); }, 300); });
     el.q.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(typing); this.query = el.q.value.trim(); this.reload(); } });
+    el.inabs.addEventListener("change", () => { if (this.query) this.reload(); });
     // A click anywhere on a row opens the entry, but on its buttons and tick (they act
     // themselves) and when it ends selecting text.
     // A PDF dropped on a row becomes that entry's PDF.
@@ -1290,6 +1291,7 @@ class SearchView {
                                     desc: (this.selSort ? this.selDesc : layout.desc) ? "1" : "0",
                                     cols: layout.cols.join(","), from, n: PAGE });
     if (this.sel) { p.set("sel", this.sel.id); if (this.only) p.set("only", "1"); }
+    if (this.el.inabs.checked) p.set("abs", "1");
     if (!fields.length) p.set("fields", "1");
     try {
       const d = await get("/api/entries?" + p, "json");

@@ -483,6 +483,12 @@ func init() {
 			},
 		},
 		{
+			name:     "harvest_abstracts",
+			kind:     commandWrite,
+			selected: func() bool { return cmdHarvestAbstracts },
+			run:      func(args []string) { doHarvestAbstracts(args) },
+		},
+		{
 			name:     "set_field",
 			kind:     commandWrite,
 			selected: func() bool { return cmdSetField },

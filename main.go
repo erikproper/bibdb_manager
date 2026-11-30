@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.226"
+const AppVersion = "30.231"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2128,6 +2128,12 @@ func doSetField(args []string) {
 
 // setFieldByHand sets (value "": removes) a field as -set_field does.
 func setFieldByHand(key, field, value string) {
+	if field == AbstractField { // by hand: it replaces the stored one (abstracts.go)
+		abstractByPerson, abstractSource = true, "edit"
+		defer func() { abstractByPerson, abstractSource = false, "import" }()
+		setEntryAbstract(key, value)
+		return
+	}
 	entry := loadEntryFromDb(key)
 	if value == "" {
 		Library.deleteEntryField(entry, field)
@@ -4083,6 +4089,7 @@ var (
 	cmdRemoveFromGroup          bool
 	cmdSetGroups                bool
 	cmdSetField                 bool
+	cmdHarvestAbstracts         bool
 	cmdEditEntry                bool
 	cmdRenameContributor        bool
 	cmdTableEdit                bool
@@ -4221,6 +4228,7 @@ func main() {
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
 	flag.BoolVar(&cmdEditEntry, "edit_entry", false, "internal (web UI): apply an entry's changes in one go: -edit_entry <key> <json {set, join, leave}>")
+	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
 	flag.BoolVar(&cmdSetField, "set_field", false, "set a field on an entry: -set_field <key> <field> [<value>] (omit value to clear)")
 	flag.BoolVar(&cmdRenderGroup, "render_group", false, "render all entries in a group to pubs/citations folders")
 	flag.BoolVar(&cmdListGroupAliases, "list_group_aliases", false, "list canonical|alias pairs for all entries in a group")

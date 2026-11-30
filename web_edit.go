@@ -74,6 +74,9 @@ func readEditState(ro *sql.DB, key string) (TEditState, bool) {
 		}
 		gRows.Close()
 	}
+	if a := entryAbstract(ro, key); a != "" { // in a table of its own (abstracts.go), edited as a field
+		st.Fields[AbstractField] = a
+	}
 	return st, true
 }
 

@@ -49,6 +49,7 @@ type TBibGetConfig struct {
 	IncludeISBN         bool     `json:"include_isbn"`
 	IncludeDblp         bool     `json:"include_dblp"`
 	IncludeResearchgate bool     `json:"include_researchgate"`
+	IncludeAbstract     bool     `json:"include_abstract"` // follow: default off; other modes always on
 	BiberMode           bool     `json:"biber_mode"`
 	Shorten             bool     `json:"shorten"`
 	ShortenFile         string   `json:"shorten_file"`
@@ -127,6 +128,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"include_url", json.RawMessage(`true`)},
 		{"include_dblp", json.RawMessage(`false`)},
 		{"include_researchgate", json.RawMessage(`false`)},
+		{"include_abstract", json.RawMessage(`false`)},
 		{"biber_mode", json.RawMessage(`false`)},
 		{"shorten", json.RawMessage(`false`)},
 		{"shorten_file", json.RawMessage(`""`)},
@@ -840,7 +842,7 @@ var bibGetNonExportFields = func() TStringSet {
 	s.Add(
 		GroupsField, EntryTypeField,
 		"date-added", "date-modified",
-		"abstract", "keywords", "repositum",
+		"keywords", "repositum", // abstract: written when include_abstract (entryGetString)
 		"owner", "creationdate", "modificationdate", JabrefFileField,
 		"bdsk-url-1", "bdsk-url-2", "bdsk-url-3", "bdsk-url-4", "bdsk-url-5",
 		"bdsk-url-6", "bdsk-url-7", "bdsk-url-8", "bdsk-url-9",
@@ -944,6 +946,16 @@ func (l *TBibTeXLibrary) entryGetString(
 							result += FormatBibTeXFieldAssignment("", field, localFilesDir+outputKey+".pdf")
 						}
 					}
+				}
+			}
+			continue
+		}
+
+		// abstract: kept apart (entry_abstracts), written when include_abstract.
+		if field == AbstractField {
+			if cfg.IncludeAbstract {
+				if abs := entryAbstract(nil, canonicalKey); abs != "" {
+					result += FormatBibTeXFieldAssignment("", field, abs)
 				}
 			}
 			continue
@@ -1615,6 +1627,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.IncludeURL = true
 		cfg.IncludeDblp = true
 		cfg.IncludeResearchgate = true
+		cfg.IncludeAbstract = true
 		cfg.UrldateAsNote = false
 		cfg.BiberMode = false
 		cfg.Shorten = false
@@ -1999,7 +2012,9 @@ func doSync(filter string) error {
 	// Skipped entirely when -pull is active — DB is left untouched.
 	// Order (enforced by sort above): full → subset → harvest → follow/pull.
 	if !cmdPull {
+		defer func() { abstractSource = "import" }()
 		for i := range files {
+			abstractSource = files[i].cfg.Mode + ": " + files[i].cfg.FileName // where abstracts come from (abstracts.go)
 			switch files[i].cfg.Mode {
 			case "full":
 				if !runFullPhase1(files[i].cfg, "") {

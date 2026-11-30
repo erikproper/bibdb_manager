@@ -447,7 +447,7 @@ func (w *TWebUI) handleEntries(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	page, err := webIndexPage(q.Get("q"), groups, sel, q.Get("only") == "1", q.Get("sort"), q.Get("desc") == "1", cols, from, n, q.Get("fields") == "1")
+	page, err := webIndexPage(q.Get("q"), q.Get("abs") == "1", groups, sel, q.Get("only") == "1", q.Get("sort"), q.Get("desc") == "1", cols, from, n, q.Get("fields") == "1")
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 		return
@@ -604,6 +604,13 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 	if entryType == "" && len(fields) == 0 {
 		http.NotFound(rw, r)
 		return
+	}
+	if a := entryAbstract(ro, key); a != "" { // in a table of its own (abstracts.go), shown with the fields
+		fields = append(fields, webField{Name: AbstractField, Value: a})
+		sort.SliceStable(fields, func(i, j int) bool { return fields[i].Name < fields[j].Name })
+	}
+	if n := entryAbstractCandidates(ro, key); n > 0 {
+		fields = append(fields, webField{Name: "abstract (other)", Value: fmt.Sprintf("%d other abstract%s from imports, not decided on yet", n, map[bool]string{true: "", false: "s"}[n == 1])})
 	}
 	var groups []string
 	if gRows, err := ro.Query(`SELECT group_name FROM bib_groups WHERE entry_key = ? ORDER BY group_name`, key); err == nil {

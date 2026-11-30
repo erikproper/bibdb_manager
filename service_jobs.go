@@ -360,6 +360,7 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 		}
 		writes := takeDbWrites()
 		noteEntryChanges(writes.changedEntries()) // tasks_due: Check is due again
+
 		switch {
 		case serviceLibraryLevel == libraryNotLoaded:
 		case ended:

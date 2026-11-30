@@ -37,7 +37,7 @@ type TWebTable struct {
 // too (doTableEdit); for the other tables the library is loaded afresh.
 func (t TWebTable) inMemory() bool {
 	switch t.Name {
-	case "field_mappings", "name_forms", "old_keys", "key_aliases":
+	case "field_mappings", "name_forms", "old_keys", "key_aliases", "preferred_aliases":
 		return true
 	}
 	return false
@@ -85,6 +85,17 @@ var webTables = map[string]TWebTable{
 		Keys:    []string{"alias"},
 		Help:    "Other keys an entry is known by (former preferred aliases, keys used in harvested bib files), mapped to its key: a citation with such a key finds the entry.",
 		Group:   "Keys and aliases", from: "key_aliases",
+	},
+	"preferred_aliases": {
+		Name: "preferred_aliases", Title: "Preferred aliases",
+		Columns: []string{"alias", "key"},
+		Keys:    []string{"key"},
+		Help: "The key an entry is cited by in bib files with key mapping (its preferredalias field), e.g. gordijn2002e3value: " +
+			"lower case, a name, the year, a word. A changed alias stays a key alias of the entry, so citations of the old one still " +
+			"find it. Deleted: the next Check gives the entry a new one.",
+		Group: "Keys and aliases",
+		from:  "(SELECT value AS alias, entry_key AS key FROM bib_entries WHERE field = 'preferredalias')",
+		table: "bib_entries",
 	},
 }
 
@@ -346,6 +357,16 @@ func doTableEdit(args []string) {
 		}
 	}
 	del := func(row map[string]string) bool {
+		if t.Name == "preferred_aliases" {
+			key := resolveUserKey(strings.TrimSpace(row["key"]))
+			entry := Library.buildEntry(key)
+			if !entry.Exists() {
+				messagef("Entry %s does not exist.\n", key)
+				return false
+			}
+			Library.deleteEntryField(entry, PreferredAliasField) // the alias stays a key alias
+			return true
+		}
 		if t.Name == "name_forms" {
 			var canonical string
 			bibQueryRow(`SELECT name FROM contributors WHERE id = ?`, row["id"]).Scan(&canonical) //nolint:errcheck
@@ -391,6 +412,22 @@ func doTableEdit(args []string) {
 			Library.AddOldKey(get("alias"), get("key"))
 		case "key_aliases":
 			Library.AddKeyAlias(get("alias"), get("key"))
+		case "preferred_aliases": // as -set_preferred_alias
+			alias, key := get("alias"), resolveUserKey(get("key"))
+			entry := Library.buildEntry(key)
+			if !entry.Exists() {
+				messagef("Entry %s does not exist.\n", key)
+				return false
+			}
+			if !validPreferredKeyAlias.MatchString(alias) {
+				messagef(ErrorSetPreferredAliasInvalidFormat+"\n", alias)
+				return false
+			}
+			if target := Library.AliasToKey.GetValue(alias); target != "" && Library.MapEntryKey(target) != key {
+				messagef(ErrorSetPreferredAliasAlreadyInUse+"\n", alias, target)
+				return false
+			}
+			Library.setPreferredAlias(entry, alias)
 		case "name_forms":
 			id := get("id")
 			if id == "" {
@@ -457,7 +494,9 @@ func doTableEdit(args []string) {
 			}
 		}
 	}
-	if t.inMemory() {
+	if t.Name == "preferred_aliases" {
+		writesKeptInMemory([]string{"key_aliases"}, nil) // its entry is read again (bib_entries), as any edit
+	} else if t.inMemory() {
 		writesKeptInMemory([]string{t.written()}, nil)
 	} // else: the service loads the library afresh (its write hook sees the table changed)
 	bibEntriesModified = true

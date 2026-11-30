@@ -37,6 +37,7 @@ type TWebIndex struct {
 	parent      []int32                   // the crossref parent's position; -1: none
 	cols        map[string][]string       // a column's stored values, by position
 	hay         []string                  // what a query is matched against (folded)
+	abs         []string                  // the entries' abstracts (folded), matched when asked (abstracts.go)
 	base        []int32                   // the default order: newest first, then title
 	fields      []string                  // the columns that can be chosen
 	groups      map[string]map[int32]bool // the entries of each group
@@ -112,7 +113,7 @@ var webPseudoFields = []string{"citekey", "author", "editor", "groups"}
 var webNotInherited = map[string]bool{
 	"citekey": true, "entrytype": true, "crossref": true, "preferredalias": true, "dblp": true,
 	"doi": true, "url": true, "urldate": true, "title": true, "author": true, "groups": true,
-	"pages": true, "eprint": true, "eprinttype": true, "chapter": true,
+	"pages": true, "eprint": true, "eprinttype": true, "chapter": true, AbstractField: true,
 }
 
 // foldText is the form text is matched in: TeX markup resolved, lower case,
@@ -205,6 +206,19 @@ func (x *TWebIndex) build(fp string) error {
 		x.hay[i] = foldText(b.String())
 	}
 
+	x.abs = make([]string, len(keys))
+	if aRows, err := ro.Query(`SELECT entry_key, abstract FROM entry_abstracts`); err == nil { // no table yet: none
+		for aRows.Next() {
+			var k, a string
+			if aRows.Scan(&k, &a) == nil {
+				if i, ok := n[k]; ok {
+					x.abs[i] = foldText(a)
+				}
+			}
+		}
+		aRows.Close()
+	}
+
 	x.base = make([]int32, len(keys))
 	sortKeys := make([]string, len(keys))
 	for i := range keys {
@@ -233,6 +247,7 @@ func (x *TWebIndex) build(fp string) error {
 		}
 		fRows.Close()
 	}
+	x.fields = append(x.fields, AbstractField) // a column (abstracts.go)
 	sort.Strings(x.fields)
 	x.groups = map[string]map[int32]bool{}
 	if gRows, err := ro.Query(`SELECT group_name, entry_key FROM bib_groups`); err == nil {
@@ -301,6 +316,12 @@ func (x *TWebIndex) loadColumn(ro *sql.DB, field string) error {
 		return nil
 	case "groups":
 		rows, err = ro.Query(`SELECT entry_key, group_name FROM bib_groups ORDER BY entry_key, group_name`)
+	case AbstractField:
+		rows, err = ro.Query(`SELECT entry_key, abstract FROM entry_abstracts`)
+		if err != nil { // no table yet: an empty column
+			x.cols[field] = col
+			return nil
+		}
 	default:
 		rows, err = ro.Query(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, field)
 	}
@@ -376,7 +397,7 @@ type TWebPage struct {
 
 // page filters (every word of query must occur), sorts (on sortOn; "": the
 // default order) and returns the rows from offset, with the given columns.
-func webIndexPage(query string, groups []string, sel *TSelectSession, onlySelected bool, sortOn string, desc bool, columns []string, offset, limit int, withFields bool) (TWebPage, error) {
+func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectSession, onlySelected bool, sortOn string, desc bool, columns []string, offset, limit int, withFields bool) (TWebPage, error) {
 	x, err := webIndexFor(true)
 	if x == nil {
 		if err == nil {
@@ -419,12 +440,16 @@ func webIndexPage(query string, groups []string, sel *TSelectSession, onlySelect
 	}
 
 	query = strings.TrimSpace(query)
+	queryKey := query // what the last result was for
+	if inAbstracts {
+		queryKey += "\x00abstracts"
+	}
 	groupKey := strings.Join(groups, "\x00")
 	if sel != nil && (onlySelected || sortOn == "sel") {
 		groupKey += "\x00sel:" + sel.ID + ":" + fmt.Sprint(onlySelected) + ":" + fmt.Sprint(sel.version())
 	}
-	if r := x.last; r.order == nil || r.query != query || r.groups != groupKey || r.sortOn != sortOn || r.desc != desc {
-		order := x.filter(query)
+	if r := x.last; r.order == nil || r.query != queryKey || r.groups != groupKey || r.sortOn != sortOn || r.desc != desc {
+		order := x.filter(query, inAbstracts)
 		if sel != nil && onlySelected {
 			chosen := sel.selectedPositions(x)
 			kept := order[:0]
@@ -486,7 +511,7 @@ func webIndexPage(query string, groups []string, sel *TSelectSession, onlySelect
 				return ka < kb
 			})
 		}
-		x.last = webIndexResult{query: query, sortOn: sortOn, groups: groupKey, desc: desc, order: order,
+		x.last = webIndexResult{query: queryKey, sortOn: sortOn, groups: groupKey, desc: desc, order: order,
 			groupCounts: x.groupsIn(order, groups)}
 	}
 	order := x.last.order
@@ -543,8 +568,9 @@ func webIndexPage(query string, groups []string, sel *TSelectSession, onlySelect
 }
 
 // filter returns the positions (in the default order) of the entries holding
-// every word of the query; an old key matches its entry.
-func (x *TWebIndex) filter(query string) []int32 {
+// every word of the query (inAbstracts: in their abstracts too); an old key matches
+// its entry.
+func (x *TWebIndex) filter(query string, inAbstracts bool) []int32 {
 	words := strings.Fields(foldText(query))
 	if len(words) == 0 {
 		return append([]int32{}, x.base...)
@@ -567,7 +593,7 @@ func (x *TWebIndex) filter(query string) []int32 {
 		if !match {
 			match = true
 			for _, w := range words {
-				if !strings.Contains(x.hay[i], w) {
+				if !strings.Contains(x.hay[i], w) && !(inAbstracts && x.abs[i] != "" && strings.Contains(x.abs[i], w)) {
 					match = false
 					break
 				}

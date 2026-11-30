@@ -1,0 +1,112 @@
+/*
+ *
+ * Module:    bibdb_manager
+ * Component:
+ * - bibtex_library
+ *   - abstracts_harvest
+ *
+ * Harvesting abstracts again from bib files already harvested (Erik, 2026-11-30): until
+ * v30.229 the abstracts in harvested files were dropped. -harvest_abstracts reads such
+ * files (by default those in Harvest/Done) for their abstracts only: each entry with an
+ * abstract is found by its key (the harvest kept it as a key alias), its title is
+ * compared with the library's, and the abstract is kept as an import's (abstracts.go):
+ * the entry's abstract when it has none, else a candidate. Nothing else of the entry is
+ * read, so the matching of a harvest, and its questions, are not done again.
+ *
+ * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
+ *
+ * Version of: 30.11.2026
+ *
+ */
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode"
+)
+
+// harvestDoneFolder is where harvested files go once done.
+func harvestDoneFolder() string { return filepath.Join(harvestFolder(), "Done") }
+
+// abstractBibFiles are the bib files named by args (files, or folders of them); no
+// args: those in Harvest/Done.
+func abstractBibFiles(args []string) []string {
+	if len(args) == 0 {
+		args = []string{harvestDoneFolder()}
+	}
+	var files []string
+	for _, a := range args {
+		if info, err := os.Stat(a); err == nil && info.IsDir() {
+			found, _ := filepath.Glob(filepath.Join(a, "*.bib"))
+			sort.Strings(found)
+			files = append(files, found...)
+		} else {
+			files = append(files, a)
+		}
+	}
+	return files
+}
+
+// titleLetters is a title as compared here: lower case, letters and digits only.
+func titleLetters(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(texToText(s)) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// doHarvestAbstracts keeps the abstracts of the entries in the given bib files.
+func doHarvestAbstracts(args []string) {
+	if !openLibraryToUpdate() {
+		return
+	}
+	defer func() { abstractSource = "import" }()
+	var seen, kept, candidates, same, unknown, otherTitle int
+	for _, path := range abstractBibFiles(args) {
+		entries, ok := Library.parseHarvestBib(path)
+		if !ok {
+			messagef("harvest_abstracts: cannot read %s\n", path)
+			continue
+		}
+		abstractSource = "harvest again: " + filepath.Base(path)
+		for _, e := range entries {
+			abs := e.Fields[AbstractField]
+			if abs == "" {
+				continue
+			}
+			seen++
+			key := Library.entryKeyOf(e.Key)
+			if !Library.EntryExists(key) {
+				unknown++
+				messagef("  %s: %s is not in the library (not under this key)\n", filepath.Base(path), e.Key)
+				continue
+			}
+			if t := Library.EntryFieldValueity(key, TitleField); titleLetters(t) != titleLetters(e.Fields[TitleField]) {
+				otherTitle++
+				messagef("  %s: %s is %s, with another title:\n    here:    %s\n    library: %s\n",
+					filepath.Base(path), e.Key, key, e.Fields[TitleField], t)
+				continue
+			}
+			before := entryAbstract(nil, key)
+			had := before != ""
+			setEntryAbstract(key, abs)
+			switch after := entryAbstract(nil, key); {
+			case !had && after != "":
+				kept++
+			case had && after == before && abstractMD5(abs) != abstractMD5(before):
+				candidates++
+			default:
+				same++
+			}
+		}
+	}
+	messagef("Abstracts found: %d; kept: %d; candidates (another abstract was kept already): %d; the same as kept: %d; key not in the library: %d; another title: %d\n",
+		seen, kept, candidates, same, unknown, otherTitle)
+}

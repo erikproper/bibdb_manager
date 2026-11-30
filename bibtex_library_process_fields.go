@@ -108,7 +108,7 @@ func init() {
 	fieldProcessors[IgnoreField] = processFieldToIgnoreValue
 
 	///// NUANCE when doing syncs ...
-	fieldProcessors["abstract"] = processFieldToIgnoreValue
+	// abstract: kept (v30.229), in a table of its own (abstracts.go).
 	fieldProcessors["keywords"] = processFieldToIgnoreValue
 
 	// BibLaTeX-only fields — not stored in our BibTeX library.

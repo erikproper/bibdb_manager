@@ -3387,6 +3387,11 @@ func closeEntry(entry *TBibTeXEntry) bool {
 	changed := false
 
 	for field, value := range entry.Fields {
+		if field == AbstractField { // in a table of its own (abstracts.go), not among the fields
+			setEntryAbstract(entry.Key, value)
+			delete(entry.Fields, field)
+			continue
+		}
 		if snapshot[field] != value {
 			changed = true
 			if field == "crossref" && value == entry.Key {
@@ -3722,6 +3727,22 @@ func upsertContributorRolesForField(l *TBibTeXLibrary, key, field, value string)
 		l.reportMove(evs[i], inPlace, ids[i], decisions[i])
 	}
 
+	// The same contributors at the same positions as stored (and no garbled name, whose
+	// name_used rows the rewrite below handles): no rewrite. A Check rewrote the roles of
+	// hundreds of entries each time, unchanged, and the service then read them all again
+	// (v30.228). Only the record of each position's decision is brought up to date.
+	if !anyGarbled(names) && rolesStoredAs(key, field, ids) {
+		for i := range names {
+			if l.worthStoring(evs[i], decisions[i]) {
+				storeDecision(evs[i], decisions[i]) // writes only what differs
+			} else if positionDecisionStored(key, field, i+1) {
+				dbExecSave("upsertContributorRolesForField: drop decision",
+					`DELETE FROM entry_contributor_names WHERE entry_key = ? AND role = ? AND position = ?`, key, field, i+1)
+			}
+		}
+		return
+	}
+
 	// Then write.
 	dbExecSave("upsertContributorRolesForField: clear roles", `DELETE FROM contributor_roles WHERE entry_key = ? AND role = ?`, key, field)
 	dbExecSave("upsertContributorRolesForField: clear names", `DELETE FROM entry_contributor_names WHERE entry_key = ? AND role = ?`, key, field)
@@ -3756,6 +3777,43 @@ func upsertContributorRolesForField(l *TBibTeXLibrary, key, field, value string)
 	setTableDate("contributor_roles", time.Now().UnixMicro())
 }
 
+// anyGarbled tells whether one of the names is a garbled one.
+func anyGarbled(names []tContributorFieldName) bool {
+	for _, n := range names {
+		if n.garbled {
+			return true
+		}
+	}
+	return false
+}
+
+// rolesStoredAs tells whether the entry's positions in role are stored with exactly
+// these contributors, in this order.
+func rolesStoredAs(key, role string, ids []string) bool {
+	rows, err := bibQuery(`SELECT contributor_id FROM contributor_roles WHERE entry_key = ? AND role = ? ORDER BY position`, key, role)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	i := 0
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) != nil || i >= len(ids) || id != ids[i] {
+			return false
+		}
+		i++
+	}
+	return i == len(ids) && len(ids) > 0
+}
+
+// positionDecisionStored tells whether a position has a stored decision (a row in
+// entry_contributor_names).
+func positionDecisionStored(key, role string, position int) bool {
+	var n int
+	bibQueryRow(`SELECT COUNT(*) FROM entry_contributor_names WHERE entry_key = ? AND role = ? AND position = ?`, key, role, position).Scan(&n) //nolint:errcheck
+	return n > 0
+}
+
 // Outside a transaction it compares the old cache value and only marks
 // bibEntriesModified when the value actually changes, then updates the cache.
 // Callers (setEntryField, deleteEntryField) must NOT pre-update the cache entry
@@ -3771,6 +3829,10 @@ func upsertBibEntryField(key, field, value string) {
 	// after-the-fact self-reference cleanup to catch it on some later run.
 	if field == "crossref" && value == key {
 		dbInteraction.Warning("Refusing to set crossref=%s on itself for entry %s", value, key)
+		return
+	}
+	if field == AbstractField { // in a table of its own (abstracts.go)
+		setEntryAbstract(key, value)
 		return
 	}
 	if contributorRolesActive && (field == "author" || field == "editor") {
@@ -3888,6 +3950,10 @@ func upsertBibEntryField(key, field, value string) {
 // (not bib_entries), so we clear that table instead.
 // Outside a transaction it checks for an actual change before marking modified.
 func deleteBibEntryField(key, field string) {
+	if field == AbstractField {
+		setEntryAbstract(key, "") // by hand only (abstracts.go)
+		return
+	}
 	if contributorRolesActive && (field == "author" || field == "editor") {
 		upsertContributorRolesForField(&Library, key, field, "")
 	} else {
@@ -3949,6 +4015,7 @@ func isDeletedEntry(key string) bool {
 // wiped explicitly here — the one place a key stops being a library entry.
 func deleteBibEntry(key string) {
 	dbExecSave(fmt.Sprintf("deleteBibEntry: bib_entries delete failed for %s", key), `DELETE FROM bib_entries WHERE entry_key = ?`, key)
+	deleteEntryAbstracts(key)
 	dbExecSave("deleteBibEntry: bib_entry_keys", `DELETE FROM bib_entry_keys WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: entry_lineage", `DELETE FROM entry_lineage WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: source_field_signatures", `DELETE FROM source_field_signatures WHERE entry_key = ?`, key)
