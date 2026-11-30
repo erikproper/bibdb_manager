@@ -483,6 +483,18 @@ func init() {
 			},
 		},
 		{
+			name:     "add_abstract",
+			kind:     commandWrite,
+			selected: func() bool { return cmdAddAbstract },
+			run: func(args []string) {
+				if len(args) != 2 {
+					messageln("Usage: -add_abstract <key> <file>")
+					endRun(1)
+				}
+				doAddAbstract(args)
+			},
+		},
+		{
 			name:     "harvest_abstracts",
 			kind:     commandWrite,
 			selected: func() bool { return cmdHarvestAbstracts },

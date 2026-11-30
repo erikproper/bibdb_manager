@@ -55,15 +55,13 @@ type TBibGetConfig struct {
 	ShortenFile         string   `json:"shorten_file"`
 	IncludeURL          bool     `json:"include_url"`
 	UrldateAsNote       bool     `json:"urldate_as_note"`
-	Hyphenations        bool     `json:"hyphenations"`      // insert \- hints from global_folder/hyphenations.csv
-	TrustKeyAliases     bool     `json:"trust_key_aliases"` // harvest: auto-accept key-alias matches without confirmation
-	CollectKeys         bool     `json:"collect_keys"`      // harvest: add source keys to hints DB when unambiguous
-	HarvestTransfer     string   `json:"harvest_transfer"`  // harvest: base name of target bib to append resolved keys into
-	PruneResolved       bool     `json:"prune_resolved"`    // harvest: rewrite source bib keeping only pending/skip-content entries
-	TrustedSubset       bool     `json:"trusted_subset"`    // subset: apply changes/adds/deletes without confirmation
-	PDFFiles            string   `json:"pdf_files"`         // subset/full: "" | "global" | "local"
-	Format              string   `json:"format"`            // output dialect: "bibdesk" (default) | "jabref"
-	SyncGroups          []string `json:"groups"`            // group names to sync to main DB; all others stay local
+	Hyphenations        bool     `json:"hyphenations"`     // insert \- hints from global_folder/hyphenations.csv
+	HarvestTransfer     string   `json:"harvest_transfer"` // harvest: base name of target bib to append resolved keys into
+	PruneResolved       bool     `json:"prune_resolved"`   // harvest: rewrite source bib keeping only pending/skip-content entries
+	TrustedSubset       bool     `json:"trusted_subset"`   // subset: apply changes/adds/deletes without confirmation
+	PDFFiles            string   `json:"pdf_files"`        // subset/full: "" | "global" | "local"
+	Format              string   `json:"format"`           // output dialect: "bibdesk" (default) | "jabref"
+	SyncGroups          []string `json:"groups"`           // group names to sync to main DB; all others stay local
 
 	// Runtime-only (not serialised): all group assignments per canonical key, pre-built
 	// from the .sync state before the write phase. When non-nil, entryGetString uses this
@@ -134,8 +132,6 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"shorten_file", json.RawMessage(`""`)},
 		{"urldate_as_note", json.RawMessage(`false`)},
 		{"hyphenations", json.RawMessage(`false`)},
-		{"trust_key_aliases", json.RawMessage(`false`)},
-		{"collect_keys", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
 		{"trusted_subset", json.RawMessage(`false`)},
@@ -1589,16 +1585,15 @@ func defaultSyncConfig() TBibGetConfig {
 	return TBibGetConfig{KeyMapping: true, IncludeDOI: true, IncludeISBN: true, IncludeURL: true}
 }
 
-// renameLegacyConfigKeys gives a bib.config's settings named before step 22.4d their
-// new names (trust_hints, as it was called, becomes trust_key_aliases), and tells whether it did.
+// renameLegacyConfigKeys drops a bib.config's retired settings, and tells whether it
+// did: collect_keys (v30.234: a harvest always keeps a source key as a key alias), and
+// trust_key_aliases, called trust_hints before step 22.4d (v30.235: a harvest always
+// takes a key-alias match as the entry). Neither did anything any more.
 func renameLegacyConfigKeys(rawMap map[string]json.RawMessage) bool {
 	renamed := false
-	for old, now := range map[string]string{"trust_hints": "trust_key_aliases"} {
-		if v, ok := rawMap[old]; ok {
-			if _, has := rawMap[now]; !has {
-				rawMap[now] = v
-			}
-			delete(rawMap, old)
+	for _, retired := range []string{"collect_keys", "trust_key_aliases", "trust_hints"} {
+		if _, ok := rawMap[retired]; ok {
+			delete(rawMap, retired)
 			renamed = true
 		}
 	}

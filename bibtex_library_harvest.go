@@ -979,7 +979,7 @@ func (l *TBibTeXLibrary) runHarvestLoop(entries []TBibTeXEntry, syncState *TSync
 				l.maybeHarvestPDF(e, resolvedCanon)
 				l.maybeHarvestGroups(e, resolvedCanon, syncState)
 				if e.Key != "" {
-					l.AddKeyAlias(e.Key, resolvedCanon)
+					maybeCollectKeyAlias(l, e.Key, resolvedCanon)
 					transferHarvestKey(e.Key, resolvedCanon)
 				}
 			} else if e.Key != "" && syncState != nil {
@@ -1099,12 +1099,6 @@ func doHarvest(sourcePath string) {
 // runHarvestSync is called from doSync when mode == "harvest". The library is already open.
 // State (resolved/ignored/skip-content) is tracked in the .sync DB next to the source bib.
 func runHarvestSync(cfg TBibGetConfig, baseDir string) {
-	if cfg.TrustKeyAliases {
-		cmdTrustKeyAliases = true
-	}
-	if cfg.CollectKeys {
-		cmdCollectKeys = true
-	}
 
 	sourcePath := cfg.FileName
 	if filepath.Ext(sourcePath) == "" {
@@ -1138,8 +1132,7 @@ func runHarvestSync(cfg TBibGetConfig, baseDir string) {
 		return "off"
 	}
 	Library.Progress("\nSync harvest: %s", cfg.FileName)
-	Library.Progress("  trust_key_aliases=%-3s  collect_keys=%-3s  fix=%-3s",
-		on(cmdTrustKeyAliases), on(cmdCollectKeys), on(cmdFix))
+	Library.Progress("  fix=%-3s", on(cmdFix))
 	Library.Progress("  Source: %s", sourcePath)
 
 	entries, parseOK := Library.parseHarvestBib(sourcePath)

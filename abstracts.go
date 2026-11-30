@@ -30,6 +30,8 @@ import (
 	"crypto/md5"
 	"database/sql"
 	"encoding/hex"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -66,14 +68,62 @@ func ensureEntryAbstractsTablesExist() {
 		);`)
 }
 
-// normaliseAbstract is an abstract as kept: its whitespace (line breaks of the bib file)
-// as single spaces, without a surrounding pair of braces.
+// normaliseAbstract is an abstract as kept: in LaTeX (Erik, 2026-11-30: not HTML, not
+// Unicode; see abstractToLaTeX), its whitespace (line breaks of the bib file) as single
+// spaces, without a surrounding pair of braces.
 func normaliseAbstract(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
+	s = strings.Join(strings.Fields(abstractToLaTeX(s)), " ")
 	if strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}") && strings.Count(s, "{") == 1 {
 		s = strings.TrimSpace(s[1 : len(s)-1])
 	}
 	return s
+}
+
+var (
+	reAbstractJATS      = regexp.MustCompile(`<(/?)jats:([a-zA-Z-]+)[^>]*>`)
+	reAbstractBlockTag  = regexp.MustCompile(`(?i)</?(p|br|div|span|sec|title|abstract)(\s[^>]*)?/?>`)
+	reAbstractNumEntity = regexp.MustCompile(`&#([xX]?[0-9a-fA-F]+);`)
+	reAbstractBare      = regexp.MustCompile(`(^|[^\\])([&%])`)
+)
+
+// abstractToLaTeX turns what an abstract may come in with into LaTeX: HTML and JATS
+// (Crossref) markup (paragraphs dropped; italics, sub- and superscripts as in
+// html_commands_map), entities (html_character_map, numeric ones), Unicode
+// (unicode_map), and a bare & or %. An abstract in LaTeX already stays as it is.
+func abstractToLaTeX(s string) string {
+	s = reAbstractJATS.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reAbstractJATS.FindStringSubmatch(m)
+		switch strings.ToLower(sub[2]) {
+		case "italic":
+			return "<" + sub[1] + "i>"
+		case "sub", "sup":
+			return "<" + sub[1] + strings.ToLower(sub[2]) + ">"
+		}
+		return " "
+	})
+	s = reAbstractBlockTag.ReplaceAllString(s, " ")
+	s = applyHtmlCmds(s)
+	s = strings.NewReplacer("&amp;", "&", "&lt;", "$<$", "&gt;", "$>$", "&quot;", `"`, "&apos;", "'").Replace(s)
+	s = reAbstractNumEntity.ReplaceAllStringFunc(s, func(m string) string {
+		num := m[2 : len(m)-1]
+		base := 10
+		if num[0] == 'x' || num[0] == 'X' {
+			num, base = num[1:], 16
+		}
+		if n, err := strconv.ParseInt(num, base, 32); err == nil {
+			return string(rune(n))
+		}
+		return m
+	})
+	s = applyHtmlCharMap(s)
+	s = applyUnicodeMap(s)
+	for {
+		t := reAbstractBare.ReplaceAllString(s, `$1\$2`)
+		if t == s {
+			return s
+		}
+		s = t
+	}
 }
 
 // abstractMD5 is the MD5 by which two abstracts are compared: of the text in lower case,

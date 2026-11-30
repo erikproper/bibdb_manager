@@ -110,3 +110,38 @@ func doHarvestAbstracts(args []string) {
 	messagef("Abstracts found: %d; kept: %d; candidates (another abstract was kept already): %d; the same as kept: %d; key not in the library: %d; another title: %d\n",
 		seen, kept, candidates, same, unknown, otherTitle)
 }
+
+// doAddAbstract sets key's abstract from a file (-add_abstract <key> <file>): by hand,
+// so it replaces the one stored, which is kept as a candidate.
+func doAddAbstract(args []string) {
+	data, err := os.ReadFile(args[1])
+	if err != nil {
+		messagef("add_abstract: cannot read %s: %s\n", args[1], err)
+		return
+	}
+	text := normaliseAbstract(string(data))
+	if text == "" {
+		messagef("add_abstract: %s is empty\n", args[1])
+		return
+	}
+	if !openLibraryToUpdate() {
+		return
+	}
+	key := resolveUserKey(args[0])
+	if !Library.EntryExists(key) {
+		messagef("add_abstract: entry not found: %s\n", args[0])
+		return
+	}
+	defer func() { abstractSource, abstractByPerson = "import", false }()
+	abstractSource, abstractByPerson = "file: "+filepath.Base(args[1]), true
+	before := entryAbstract(nil, key)
+	setEntryAbstract(key, text)
+	switch {
+	case abstractMD5(before) == abstractMD5(text) && before != "":
+		messagef("%s has this abstract already\n", key)
+	case before != "":
+		messagef("Abstract of %s replaced; the old one is kept as a candidate\n", key)
+	default:
+		messagef("Abstract of %s set\n", key)
+	}
+}

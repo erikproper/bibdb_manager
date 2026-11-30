@@ -62,3 +62,17 @@ func TestEntryAbstracts(t *testing.T) {
 		t.Error("the merged-away entry kept its abstract")
 	}
 }
+
+func TestAbstractToLaTeX(t *testing.T) {
+	htmlCmdOpen["i"], htmlCmdClose["i"] = `{\emph{`, `}}` // as html_commands_map.csv (loaded at start, not in tests)
+	for in, want := range map[string]string{
+		`<p>Process mining &amp; visual analytics.</p> <p>Second.</p>`:          `Process mining \& visual analytics. Second.`,
+		`<jats:p>We study <jats:italic>x</jats:italic> at 50% load.</jats:p>`:   `We study {\emph{x}} at 50\% load.`,
+		`Already \& LaTeX, 75.76\% and {\textquoteleft}mining{\textquoteright}`: `Already \& LaTeX, 75.76\% and {\textquoteleft}mining{\textquoteright}`,
+		`a &lt; b && c`: `a $<$ b \&\& c`,
+	} {
+		if got := normaliseAbstract(in); got != want {
+			t.Errorf("normaliseAbstract(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

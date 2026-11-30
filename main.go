@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.232"
+const AppVersion = "30.235"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -64,8 +64,6 @@ var (
 	skipStartupChecks          bool // set by -import so the import runs before consistency checks
 	forceWrite                 bool
 	cmdNoGarbageCleaning       bool
-	cmdTrustKeyAliases         bool           // trust_key_aliases (bib.config): auto-accept key-alias matches in harvest
-	cmdCollectKeys             bool           // -collect_keys: add source keys to hints DB when unambiguous
 	cmdHarvestTransferKeysPath string         // resolved .keys path for harvest_transfer target; "" = disabled
 	cmdHarvestWeaveEntries     []TBibTeXEntry // ignored entries accumulated during this harvest run; flushed to follow .sync DB
 	cmdFix                     bool           // -fix: apply full per-entry checks when combined with -sync or -harvest
@@ -4090,6 +4088,7 @@ var (
 	cmdSetGroups                bool
 	cmdSetField                 bool
 	cmdHarvestAbstracts         bool
+	cmdAddAbstract              bool
 	cmdEditEntry                bool
 	cmdRenameContributor        bool
 	cmdTableEdit                bool
@@ -4163,8 +4162,6 @@ func main() {
 	jobsFile := flag.String("jobs_file", "", "(test) run the commands in a file, one job per line, in one process")
 	flag.BoolVar(&forceWrite, "force_write", false, "force write even if unchanged")
 
-	flag.BoolVar(&cmdTrustKeyAliases, "trust_hints", false, "harvest: auto-accept key-alias matches without confirmation")
-	flag.BoolVar(&cmdCollectKeys, "collect_keys", false, "harvest: add source entry keys to the hints DB when unambiguous")
 	flag.StringVar(&logFilePath, "log", "", "also write the run's output, questions and answers to this file (appended): -log <file>")
 	flag.StringVar(&logFilePath, "l", "", "short for -log")
 
@@ -4228,6 +4225,7 @@ func main() {
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
 	flag.BoolVar(&cmdEditEntry, "edit_entry", false, "internal (web UI): apply an entry's changes in one go: -edit_entry <key> <json {set, join, leave}>")
+	flag.BoolVar(&cmdAddAbstract, "add_abstract", false, "set an entry's abstract from a file: -add_abstract <key> <file> (the old one is kept as a candidate)")
 	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
 	flag.BoolVar(&cmdSetField, "set_field", false, "set a field on an entry: -set_field <key> <field> [<value>] (omit value to clear)")
 	flag.BoolVar(&cmdRenderGroup, "render_group", false, "render all entries in a group to pubs/citations folders")
