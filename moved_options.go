@@ -51,6 +51,8 @@ var movedOptions = map[string]string{
 	"get_pdfs":                   "Tasks, PDF: Get from URL",
 	"matched_orcid_data_only":    "Tasks, Contributors: Enrich, matched ORCIDs only",
 	"pdf_check_from_start":       "Tasks, PDF: Check from the start",
+	"doi_check_from_start":       "Tasks, DOI: Check from the start",
+	"check_dois":                 "Tasks, DOI: Check",
 	"merge_contributors":         "a contributor's pop-up, Mark for merge",
 	"merge_orcid_duplicates":     "Tasks, Contributors: Merge ORCID duplicates",
 	"remove_from_group":          "an entry's Edit tab, Groups",

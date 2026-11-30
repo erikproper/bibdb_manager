@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.235"
+const AppVersion = "30.241"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4089,6 +4089,7 @@ var (
 	cmdSetField                 bool
 	cmdHarvestAbstracts         bool
 	cmdAddAbstract              bool
+	cmdCheckDOIs                bool
 	cmdEditEntry                bool
 	cmdRenameContributor        bool
 	cmdTableEdit                bool
@@ -4225,6 +4226,8 @@ func main() {
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
 	flag.BoolVar(&cmdEditEntry, "edit_entry", false, "internal (web UI): apply an entry's changes in one go: -edit_entry <key> <json {set, join, leave}>")
+	flag.BoolVar(&cmdCheckDOIs, "check_dois", false, "check at doi.org that the DOIs are registered (going on where the last check stopped)")
+	flag.BoolVar(&cmdDOICheckFromStart, "doi_check_from_start", false, "with -check_dois: begin at the first DOI, not where the last check stopped")
 	flag.BoolVar(&cmdAddAbstract, "add_abstract", false, "set an entry's abstract from a file: -add_abstract <key> <file> (the old one is kept as a candidate)")
 	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
 	flag.BoolVar(&cmdSetField, "set_field", false, "set a field on an entry: -set_field <key> <field> [<value>] (omit value to clear)")

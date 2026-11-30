@@ -273,6 +273,8 @@ var webActions = map[string]TWebAction{
 	"triage_aliases":  {"Triage contributor aliases", []string{"-triage_contributor_aliases"}, nil},
 	"check_pdfs":      {"Check PDFs", []string{"-check_pdfs"}, nil},
 	"check_pdfs_new":  {"Check PDFs from the start", []string{"-pdf_check_from_start", "-check_pdfs"}, nil},
+	"check_dois":      {"Check DOIs", []string{"-check_dois"}, nil},
+	"check_dois_new":  {"Check DOIs from the start", []string{"-doi_check_from_start", "-check_dois"}, nil},
 	"get_pdfs":        {"Get PDFs from URLs", []string{"-get_pdfs"}, nil},
 	"get_arxiv":       {"Get PDFs from arXiv", []string{"-get_eprint_pdfs", "arXiv"}, nil},
 	"get_pdf":         {"Download PDF", []string{"-get_pdf"}, []string{"an entry's key"}},
@@ -535,6 +537,15 @@ func refreshActionCounts(busy bool) {
 			if p, ok := pdfCheckPercent(next); ok {
 				counts["check_pdfs_done"] = p
 			}
+		}
+		if ro.QueryRow(`SELECT value FROM config WHERE key = ?`, configDOICheckNext).Scan(&next) == nil && next != "" {
+			if p, ok := doiCheckPercent(ro, next); ok {
+				counts["check_dois_done"] = p
+			}
+		}
+		var broken int
+		if ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 404 AND kept = 0`).Scan(&broken) == nil && broken > 0 {
+			counts["check_dois"] = broken
 		}
 		ro.Close()
 	}

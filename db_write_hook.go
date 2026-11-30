@@ -178,6 +178,7 @@ var tablesNotInMemory = map[string]bool{
 	"config":                    true, // read into settings at connect; writes are the version row
 	"entry_abstracts":           true, // abstracts.go: read from the database when shown
 	"entry_abstract_candidates": true,
+	"doi_checks":                true, // doi_check.go: read from the database when shown
 	"table_modification_times":  true,
 	"entry_warnings":            true,
 	// Erik, 2026-11-29: these made the next job load the library afresh (about 30 s)

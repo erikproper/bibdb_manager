@@ -292,6 +292,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="plain" data-action="check_pdfs_new" title="Check the PDFs from the first one again">Check from the start</button>
         <button class="plain" data-action="add_failed" title="Add the URLs of the last failed downloads to Bad URLs, so that Get skips them">Add failed</button></div>
     </div>
+    <div class="card"><h2>DOI</h2><div class="actbtns">
+        <button class="plain" data-action="check_dois" title="Check at doi.org that the DOIs are registered, going on where the last check stopped (Stop when it is enough); the number: DOIs found not registered">Check</button>
+        <button class="plain" data-action="check_dois_new" title="Check the DOIs from the first one again">Check from the start</button></div>
+    </div>
     <div class="card"><h2>DBLP</h2><div class="actbtns">
         <button class="plain" data-action="update_dblp" title="Import the DBLP export into the local DBLP cache (downloaded from dblp_url, or from Downloads)">Update cache</button>
         <button class="plain" data-action="update_entries" title="Update every entry with a DBLP key from the DBLP cache">Update entries</button>
@@ -634,7 +638,7 @@ async function pollState() {
   for (const b of document.querySelectorAll("[data-action]")) {
     if (!b.dataset.label) b.dataset.label = b.textContent;
     const n = st.counts ? st.counts[b.dataset.action] : undefined;
-    const pct = b.dataset.action === "check_pdfs" && st.counts ? st.counts.check_pdfs_done : undefined; // where the PDF check goes on
+    const pct = st.counts ? (b.dataset.action === "check_pdfs" ? st.counts.check_pdfs_done : b.dataset.action === "check_dois" ? st.counts.check_dois_done : undefined) : undefined; // where the PDF or DOI check goes on
     b.textContent = b.dataset.label + (n !== undefined ? " (" + n.toLocaleString() + ")" : "") + (pct !== undefined ? " (" + pct + "% done)" : "");
     // Lit when running it makes sense again (tasks_due.go): entries changed since its last run.
     const due = st.due ? st.due[b.dataset.action] : undefined;

@@ -17,6 +17,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -79,9 +80,25 @@ func NormaliseDOIValue(l *TBibTeXLibrary, rawDOI string) string {
 	// DBLP and others sometimes brace-wrap a bare underscore ("{_}") to protect it
 	// from LaTeX; a DOI has no such meaning for braces, so unwrap it too.
 	trimmedDOI = strings.ReplaceAll(trimmedDOI, "{_}", "_")
+	// A DOI has no spaces ("10.1016/j. jnca.2014.01.014", from a line break in a PDF),
+	// and is not URL-encoded ("10.1023/A%3A1009604118404", copied from a URL).
+	trimmedDOI = strings.Join(strings.Fields(trimmedDOI), "")
+	if strings.Contains(trimmedDOI, "%") {
+		if decoded, err := url.PathUnescape(trimmedDOI); err == nil {
+			trimmedDOI = decoded
+		}
+	}
+	// 10.5555 is the ACM Digital Library's prefix for what has no DOI (its URLs carry
+	// it): never registered, so not a DOI (Erik, 2026-11-30: 653 such, none resolved).
+	if strings.HasPrefix(trimmedDOI, unregisteredDOIPrefix) {
+		return ""
+	}
 
 	return trimmedDOI
 }
+
+// unregisteredDOIPrefix is the ACM Digital Library's DOI-like prefix for items without a DOI.
+const unregisteredDOIPrefix = "10.5555/"
 
 func NormaliseURLValue(l *TBibTeXLibrary, rawURL string) string {
 	var trimmedURL string
@@ -90,6 +107,7 @@ func NormaliseURLValue(l *TBibTeXLibrary, rawURL string) string {
 	trimmedURL = strings.TrimSpace(rawURL)
 	// Some publishers of BibTeX files use a "{$\_$}" in the URL. We prefer not to.
 	// Same with "%5C" which is an encoded \_
+	trimmedURL = strings.ReplaceAll(trimmedURL, "%5C_", "_") // an encoded \_ (not "__")
 	trimmedURL = strings.ReplaceAll(trimmedURL, "%5C", "_")
 	trimmedURL = strings.ReplaceAll(trimmedURL, "\\_", "_")
 	trimmedURL = strings.ReplaceAll(trimmedURL, "{$", "")

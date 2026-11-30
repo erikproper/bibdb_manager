@@ -868,35 +868,59 @@ func (l *TBibTeXLibrary) CheckHowPublishedURL(entry *TBibTeXEntry) {
 }
 
 // Accessed-date patterns, tried in order.
-// accessedPatternYMD: YYYY-MM-DD / YYYY.MM.DD / YYYY/MM/DD
+// accessedPatternYMD: YYYY-MM-DD / YYYY.MM.DD / YYYY/MM/DD (also single-digit month/day)
+// accessedPatternYMonD: YYYY-Mon-DD (e.g. "2021-Nov-21")
+// accessedPatternWords: DD MonthName YYYY (e.g. "14 June 2013", "5-Jul-2025", "1st May 2020")
+// accessedPatternWordsAmerican: MonthName DD, YYYY (e.g. "February 24, 2025", "February 1st, 2023")
 // accessedPatternDMY: DD.MM.YYYY / DD-MM-YYYY / DD/MM/YYYY
-// accessedPatternWords: DD MonthName YYYY  (e.g. "14 June 2013")
-// accessedPatternWordsAmerican: MonthName DD, YYYY  (e.g. "February 24, 2025")
-// All accept an optional "Last " prefix before "Accessed", or the German "abgerufen am".
-// An optional surrounding [...] is consumed so the bracket residue is removed.
+// Month names may be abbreviated ("Jul", "Sept."). The prefix: "Accessed", "Visited",
+// optionally "URL", "last" before and "on" after it (Erik, 2026-11-30: "Last visited
+// 5-Jul-2025" from harvested files), or the German "abgerufen am". An optional
+// surrounding [...] is consumed so the bracket residue is removed.
 var (
-	accessedPrefix = `(?i)\[?\s*(?:(?:last\s+)?accessed\s*:?|abgerufen\s+am)\s*`
+	accessedPrefix = `(?i)\[?\s*(?:(?:url\s+)?(?:last\s+)?(?:accessed|visited)(?:\s+on)?\s*:?|abgerufen\s+am)\s*`
+	accessedMonth  = `(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)`
 
 	accessedPatternYMD = regexp.MustCompile(
-		accessedPrefix + `(\d{4})[./-](\d{2})[./-](\d{2})\s*\]?`,
+		accessedPrefix + `(\d{4})[./-](\d{1,2})[./-](\d{1,2})\b\s*\]?`,
+	)
+	accessedPatternYMonD = regexp.MustCompile(
+		accessedPrefix + `(\d{4})-` + accessedMonth + `\.?-(\d{1,2})\b\s*\]?`,
 	)
 	accessedPatternDMY = regexp.MustCompile(
 		accessedPrefix + `(\d{1,2})[./-](\d{1,2})[./-](\d{4})\s*\]?`,
 	)
 	accessedPatternWords = regexp.MustCompile(
-		accessedPrefix + `(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december)\.?\s+(\d{4})\s*\]?`,
+		accessedPrefix + `(\d{1,2})(?:st|nd|rd|th)?[\s-]+` + accessedMonth + `\.?[\s-]+(\d{4})\s*\]?`,
 	)
-	// accessedPatternWordsAmerican: MonthName DD, YYYY  (e.g. "February 24, 2025")
 	accessedPatternWordsAmerican = regexp.MustCompile(
-		accessedPrefix + `(january|february|march|april|may|june|july|august|september|october|november|december)\.?\s+(\d{1,2}),?\s+(\d{4})\s*\]?`,
+		accessedPrefix + accessedMonth + `\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\s*\]?`,
 	)
 
 	monthNameToNumber = map[string]string{
-		"january": "01", "february": "02", "march": "03", "april": "04",
-		"may": "05", "june": "06", "july": "07", "august": "08",
-		"september": "09", "october": "10", "november": "11", "december": "12",
+		"jan": "01", "feb": "02", "mar": "03", "apr": "04",
+		"may": "05", "jun": "06", "jul": "07", "aug": "08",
+		"sep": "09", "oct": "10", "nov": "11", "dec": "12",
 	}
 )
+
+// accessedMonthNumber is the number ("07") of a month name or its abbreviation.
+func accessedMonthNumber(name string) (string, bool) {
+	name = strings.ToLower(name)
+	if len(name) < 3 {
+		return "", false
+	}
+	mon, ok := monthNameToNumber[name[:3]]
+	return mon, ok
+}
+
+// pad2 is a day or month number with two digits.
+func pad2(n string) string {
+	if len(n) == 1 {
+		return "0" + n
+	}
+	return n
+}
 
 // findAccessedDate tries all recognised Accessed-date patterns against s.
 // Returns (matchStart, matchEnd, isoDate) where matchStart==-1 means no match.
@@ -904,38 +928,30 @@ func findAccessedDate(s string) (start, end int, isoDate string) {
 	// YYYY-MM-DD (or YYYY.MM.DD etc.)
 	if m := accessedPatternYMD.FindStringSubmatchIndex(s); m != nil {
 		y, mo, d := s[m[2]:m[3]], s[m[4]:m[5]], s[m[6]:m[7]]
-		return m[0], m[1], y + "-" + mo + "-" + d
+		return m[0], m[1], y + "-" + pad2(mo) + "-" + pad2(d)
+	}
+	// YYYY-Mon-DD
+	if m := accessedPatternYMonD.FindStringSubmatchIndex(s); m != nil {
+		if mon, ok := accessedMonthNumber(s[m[4]:m[5]]); ok {
+			return m[0], m[1], s[m[2]:m[3]] + "-" + mon + "-" + pad2(s[m[6]:m[7]])
+		}
 	}
 	// DD MonthName YYYY  — try before DMY so "14 June 2013" doesn't partially match DMY
 	if m := accessedPatternWords.FindStringSubmatchIndex(s); m != nil {
-		d, monName, y := s[m[2]:m[3]], strings.ToLower(s[m[4]:m[5]]), s[m[6]:m[7]]
-		if mon, ok := monthNameToNumber[monName]; ok {
-			if len(d) == 1 {
-				d = "0" + d
-			}
-			return m[0], m[1], y + "-" + mon + "-" + d
+		if mon, ok := accessedMonthNumber(s[m[4]:m[5]]); ok {
+			return m[0], m[1], s[m[6]:m[7]] + "-" + mon + "-" + pad2(s[m[2]:m[3]])
 		}
 	}
 	// MonthName DD, YYYY  (American order — e.g. "February 24, 2025")
 	if m := accessedPatternWordsAmerican.FindStringSubmatchIndex(s); m != nil {
-		monName, d, y := strings.ToLower(s[m[2]:m[3]]), s[m[4]:m[5]], s[m[6]:m[7]]
-		if mon, ok := monthNameToNumber[monName]; ok {
-			if len(d) == 1 {
-				d = "0" + d
-			}
-			return m[0], m[1], y + "-" + mon + "-" + d
+		if mon, ok := accessedMonthNumber(s[m[2]:m[3]]); ok {
+			return m[0], m[1], s[m[6]:m[7]] + "-" + mon + "-" + pad2(s[m[4]:m[5]])
 		}
 	}
 	// DD.MM.YYYY
 	if m := accessedPatternDMY.FindStringSubmatchIndex(s); m != nil {
 		d, mo, y := s[m[2]:m[3]], s[m[4]:m[5]], s[m[6]:m[7]]
-		if len(d) == 1 {
-			d = "0" + d
-		}
-		if len(mo) == 1 {
-			mo = "0" + mo
-		}
-		return m[0], m[1], y + "-" + mo + "-" + d
+		return m[0], m[1], y + "-" + pad2(mo) + "-" + pad2(d)
 	}
 	return -1, -1, ""
 }

@@ -1,0 +1,357 @@
+/*
+ *
+ * Module:    bibdb_manager
+ * Component:
+ * - bibtex_library
+ *   - doi_check
+ *
+ * Checking the DOIs at doi.org (Erik, 2026-11-30): an optional task, as the PDF check
+ * (Tasks, DOI: Check / Check from the start), not part of the general check. Each DOI of
+ * the library is looked up with the DOI proxy's REST API (doi.org/api/handles/<doi>),
+ * several at a time; only doi.org's own "not found" counts as not registered. The outcome is kept per DOI
+ * (doi_checks). For a DOI that is not registered the person is asked (Erik): enter the
+ * right one, delete it, or keep it as it is (then not asked again).
+ * A check goes on where the last one stopped (Stop when it is enough); one that reaches
+ * the end begins at the first DOI the next time.
+ *
+ * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
+ *
+ * Version of: 30.11.2026
+ *
+ */
+
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const (
+	// configDOICheckNext is the config key of the DOI the next DOI check begins with.
+	configDOICheckNext = "doi_check_next"
+	doiCheckWorkers    = 8
+	doiCheckBatch      = 200 // DOIs between two looks at Stop, and two saves of the pointer
+	doiCheckAPI        = "https://doi.org/api/handles/"
+)
+
+var cmdDOICheckFromStart bool // -doi_check_from_start: -check_dois begins at the first DOI again
+
+func ensureDOIChecksTableExists() {
+	tryCreateTableIfNeeded(`
+		CREATE TABLE IF NOT EXISTS doi_checks (
+		  doi     TEXT PRIMARY KEY,
+		  status  INT  NOT NULL, -- 200 registered, 404 not registered (doi.org says so), 0 unknown
+		  checked INT  NOT NULL,
+		  kept    INT  NOT NULL DEFAULT 0 -- not registered, but kept as it is (by the person): not asked again
+		);`)
+}
+
+// doiCheckClient asks doi.org; it does not follow redirects (the API answers itself).
+var doiCheckClient = &http.Client{Timeout: 30 * time.Second}
+
+// doiStatus is doi.org's answer for doi: 200 registered, 404 not registered, 0 unknown.
+// Only doi.org's own statement counts as "not registered" (Erik, 2026-11-30): the
+// responseCode 100 (handle not found) or 301 (no registry has that prefix). Everything
+// else, no answer, an error, a busy doi.org (tried a few times), is unknown: never taken
+// as evidence that a DOI does not exist.
+func doiStatus(doi string) int { return doiStatusWith(doiCheckClient, doi, 4) }
+
+// doiStatusWith is doiStatus through client, with at most tries tries.
+func doiStatusWith(client *http.Client, doi string, tries int) int {
+	for attempt := 1; attempt <= tries; attempt++ {
+		req, err := http.NewRequest("GET", doiCheckAPI+url.PathEscape(doi), nil)
+		if err != nil {
+			return 0
+		}
+		req.Header.Set("User-Agent", "bibdb-manager-doi-check/1.0")
+		resp, err := client.Do(req)
+		if err == nil {
+			var answer struct {
+				ResponseCode int `json:"responseCode"`
+			}
+			decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&answer)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
+				switch {
+				case decodeErr != nil:
+					return 0
+				case answer.ResponseCode == 1:
+					return http.StatusOK
+				case answer.ResponseCode == 100 || answer.ResponseCode == 301:
+					return http.StatusNotFound
+				default:
+					return 0
+				}
+			}
+		}
+		if attempt < tries {
+			time.Sleep(time.Duration(2*attempt) * time.Second)
+		}
+	}
+	return 0
+}
+
+// libraryDOIs are the library's DOIs (sorted), each with its entries.
+func libraryDOIs() ([]string, map[string][]string) {
+	byDOI := map[string][]string{}
+	rows, err := bibQuery(`SELECT value, entry_key FROM bib_entries WHERE field = 'doi' AND value != ''`)
+	if err != nil {
+		return nil, byDOI
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var doi, key string
+		if rows.Scan(&doi, &key) == nil {
+			byDOI[doi] = append(byDOI[doi], key)
+		}
+	}
+	dois := make([]string, 0, len(byDOI))
+	for doi := range byDOI {
+		dois = append(dois, doi)
+	}
+	sort.Strings(dois)
+	return dois, byDOI
+}
+
+// CheckDOIs looks the library's DOIs up at doi.org, going on where the last check stopped.
+func (l *TBibTeXLibrary) CheckDOIs() {
+	if !probeConnectivity() {
+		messageln("No internet connection: the DOI check needs doi.org.")
+		return
+	}
+	dois, byDOI := libraryDOIs()
+	all := len(dois)
+	if cmdDOICheckFromStart {
+		SetConfig(configDOICheckNext, "")
+	}
+	if next := GetConfig(configDOICheckNext, ""); next != "" {
+		if from := sort.SearchStrings(dois, next); from < len(dois) {
+			messagef("Going on with the DOI check at %s (%d of %d); Check from the start begins again.\n", dois[from], from+1, all)
+			dois = dois[from:]
+		}
+	}
+	before := all - len(dois)
+	var notRegistered, noAnswer int
+	lastPct := -1
+	ticker := l.NewProgressTicker("Checking DOIs", len(dois))
+	if ticker != nil {
+		ticker.NoLog = true // logged below, as a percentage of all DOIs
+	}
+	defer ticker.Done()
+	for start := 0; start < len(dois); start += doiCheckBatch {
+		if ticker.SetCount(start) || l.QuitWasRequested() {
+			SetConfig(configDOICheckNext, dois[start])
+			messagef("DOI check stopped at %s (%d of %d); Check goes on there.\n", dois[start], before+start+1, all)
+			l.reportDOICheck(notRegistered, noAnswer)
+			return
+		}
+		SetConfig(configDOICheckNext, dois[start])
+		if pct := (before + start) * 100 / max(all, 1); pct != lastPct {
+			lastPct = pct
+			emit(TMessage{Kind: "progress", Text: fmt.Sprintf("Checking DOIs: %d%% (%d of %d)", pct, before+start, all)})
+		}
+		batch := dois[start:min(start+doiCheckBatch, len(dois))]
+		status := make([]int, len(batch))
+		var wg sync.WaitGroup
+		next := make(chan int)
+		for w := 0; w < doiCheckWorkers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for i := range next {
+					status[i] = doiStatus(batch[i])
+				}
+			}()
+		}
+		for i := range batch {
+			next <- i
+		}
+		close(next)
+		wg.Wait()
+		now := time.Now().Unix()
+		for i, doi := range batch {
+			dbExecSave("CheckDOIs", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, ?, ?)
+				ON CONFLICT(doi) DO UPDATE SET status = excluded.status, checked = excluded.checked`, doi, status[i], now)
+		}
+		for i, doi := range batch {
+			switch status[i] {
+			case http.StatusOK:
+			case 0:
+				noAnswer++
+			case http.StatusNotFound:
+				notRegistered++
+				if l.askBrokenDOI(doi, byDOI[doi]) {
+					SetConfig(configDOICheckNext, doi) // stopped at the question: the next check asks it again
+					messagef("DOI check stopped at %s; Check goes on there.\n", doi)
+					l.reportDOICheck(notRegistered, noAnswer)
+					return
+				}
+			}
+		}
+	}
+	SetConfig(configDOICheckNext, "") // done: the next check begins at the first DOI
+	l.reportDOICheck(notRegistered, noAnswer)
+}
+
+// askBrokenDOI asks what to do with doi, not registered at doi.org, in keys: enter the
+// right DOI, delete it, keep it (not asked again), or skip it (asked again next time).
+// True: quit.
+func (l *TBibTeXLibrary) askBrokenDOI(doi string, keys []string) bool {
+	var kept int
+	bibQueryRow(`SELECT kept FROM doi_checks WHERE doi = ?`, doi).Scan(&kept) //nolint:errcheck
+	if kept != 0 {
+		return false
+	}
+	entries := make([]string, 0, len(keys))
+	for _, k := range keys {
+		entries = append(entries, fmt.Sprintf("%s (%s)", k, l.EntryFieldValueity(k, TitleField)))
+	}
+	ordered := []string{"e", "d", "k", "s", "q"}
+	for {
+		answer := l.WarningQuestionOrdered("What to do? (e=enter the right DOI, d=delete it, k=keep it as it is, s=skip, q=quit)",
+			ordered, "DOI %s is not registered at doi.org, in: %s", doi, strings.Join(entries, "; "))
+		switch answer {
+		case "e":
+			typed, err := l.AskForInput("The right DOI (Enter = back)")
+			if err != nil || strings.TrimSpace(typed) == "" {
+				continue
+			}
+			right := NormaliseDOIValue(l, typed)
+			if right == "" {
+				messagef("%s is not a DOI.\n", typed)
+				continue
+			}
+			switch doiStatus(right) {
+			case http.StatusOK:
+			case http.StatusNotFound:
+				messagef("%s is not registered at doi.org either.\n", right)
+				continue
+			default:
+				messagef("doi.org gave no clear answer about %s; try again.\n", right)
+				continue
+			}
+			for _, k := range keys {
+				setFieldByHand(k, "doi", right)
+			}
+			bibEntriesModified = true
+			dbExecSave("askBrokenDOI: right", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, 200, ?)
+				ON CONFLICT(doi) DO UPDATE SET status = 200, checked = excluded.checked`, right, time.Now().Unix())
+			dbExecSave("askBrokenDOI: gone", `DELETE FROM doi_checks WHERE doi = ?`, doi)
+			messagef("DOI of %s: %s\n", strings.Join(keys, ", "), right)
+			return false
+		case "d":
+			for _, k := range keys {
+				setFieldByHand(k, "doi", "")
+			}
+			bibEntriesModified = true
+			dbExecSave("askBrokenDOI: gone", `DELETE FROM doi_checks WHERE doi = ?`, doi)
+			messagef("DOI %s removed from %s\n", doi, strings.Join(keys, ", "))
+			return false
+		case "k":
+			dbExecSave("askBrokenDOI: kept", `UPDATE doi_checks SET kept = 1 WHERE doi = ?`, doi)
+			return false
+		case "s":
+			return false
+		case "q":
+			return true
+		}
+	}
+}
+
+func (l *TBibTeXLibrary) reportDOICheck(notRegistered, noAnswer int) {
+	var total int
+	bibQueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 404 AND kept = 0`).Scan(&total) //nolint:errcheck
+	messagef("DOIs not registered at doi.org, this run: %d (unknown, doi.org gave no clear answer: %d); not registered of all checked so far, not kept: %d.\n",
+		notRegistered, noAnswer, total)
+}
+
+// doiCheckPercent is how much of the DOIs a check that goes on at next has done, read
+// through the web UI's read-only connection.
+func doiCheckPercent(ro *sql.DB, next string) (int, bool) {
+	var done, all int
+	if ro.QueryRow(`SELECT COUNT(DISTINCT value) FROM bib_entries WHERE field = 'doi' AND value != '' AND value < ?`, next).Scan(&done) != nil ||
+		ro.QueryRow(`SELECT COUNT(DISTINCT value) FROM bib_entries WHERE field = 'doi' AND value != ''`).Scan(&all) != nil || all == 0 {
+		return 0, false
+	}
+	return done * 100 / all, true
+}
+
+func doCheckDOIs() {
+	if openLibraryToUpdate() {
+		Library.CheckDOIs()
+	}
+}
+
+// doiCheckOnWrite: a DOI about to be stored is checked first (doiAcceptable). Off in
+// tests (no network there).
+var doiCheckOnWrite = !testing.Testing()
+
+// doiQuickClient asks doi.org when a DOI is stored: two tries of at most 15 s (doi.org
+// takes up to ~6 s at times), so that a slow
+// or absent network does not hold a harvest up (no answer: the DOI is taken).
+var doiQuickClient = &http.Client{Timeout: 15 * time.Second}
+
+// doiAcceptable tells whether doi may be stored as key's DOI (Erik, 2026-11-30: when
+// online, always cross-check DOIs). Refused: a DOI the DOI check found not registered
+// (doi_checks, unless kept), or, when online and not checked yet, one doi.org says is
+// not registered. Any other case, also no clear answer, is taken.
+func doiAcceptable(key, doi string) bool {
+	if doi == "" || !doiCheckOnWrite {
+		return true
+	}
+	var stored string
+	if bibQueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = 'doi'`, key).Scan(&stored) == nil && stored == doi {
+		return true // unchanged
+	}
+	var status, kept int
+	switch bibQueryRow(`SELECT status, kept FROM doi_checks WHERE doi = ?`, doi).Scan(&status, &kept) {
+	case nil:
+		if status == http.StatusNotFound && kept == 0 {
+			messagef("Not storing DOI %s for %s: not registered at doi.org (found by the DOI check).\n", doi, key)
+			return false
+		}
+		if status != 0 {
+			return true
+		}
+	}
+	if !onlineNow() {
+		return true
+	}
+	status = doiStatusWith(doiQuickClient, doi, 2)
+	if status != 0 {
+		dbExecSave("doiAcceptable", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, ?, ?)
+			ON CONFLICT(doi) DO UPDATE SET status = excluded.status, checked = excluded.checked`, doi, status, time.Now().Unix())
+	}
+	if status == http.StatusNotFound {
+		messagef("Not storing DOI %s for %s: doi.org says it is not registered.\n", doi, key)
+		return false
+	}
+	return true
+}
+
+var (
+	onlineMu      sync.Mutex
+	onlineChecked time.Time
+	onlineState   bool
+)
+
+// onlineNow tells whether the internet is there, probed again at most once a minute (the
+// service runs for days; Online is only how it was when the program began).
+func onlineNow() bool {
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
+	if time.Since(onlineChecked) > time.Minute {
+		onlineState, onlineChecked = probeConnectivity(), time.Now()
+	}
+	return onlineState
+}

@@ -3392,6 +3392,14 @@ func closeEntry(entry *TBibTeXEntry) bool {
 			delete(entry.Fields, field)
 			continue
 		}
+		if field == "doi" && snapshot[field] != value && !doiAcceptable(entry.Key, value) { // doi_check.go
+			if old, had := snapshot[field]; had && old != "" {
+				entry.Fields[field] = old
+			} else {
+				delete(entry.Fields, field)
+			}
+			continue
+		}
 		if snapshot[field] != value {
 			changed = true
 			if field == "crossref" && value == entry.Key {
@@ -3833,6 +3841,9 @@ func upsertBibEntryField(key, field, value string) {
 	}
 	if field == AbstractField { // in a table of its own (abstracts.go)
 		setEntryAbstract(key, value)
+		return
+	}
+	if field == "doi" && value != "" && !doiAcceptable(key, value) { // doi_check.go
 		return
 	}
 	if contributorRolesActive && (field == "author" || field == "editor") {
