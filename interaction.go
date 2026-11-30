@@ -679,10 +679,16 @@ func (r *TInteraction) ConfirmActionAbout(about TQuestion, prompt string) bool {
 	}
 }
 
+// progressInLog: the running job is one of the service's or the web UI's, whose output
+// is its report in the Activity tab: its progress goes there too, as it would to a
+// terminal (Erik, 2026-11-29: a report that says what the job did). A command line's
+// job without a terminal (a script) leaves it out, as before.
+var progressInLog bool
+
 // Reporting progres.
 // The progress message should provide the formatting.
 func (r *TInteraction) Progress(progress string, context ...any) bool {
-	if isTTY && !r.silenced && !r.progressSuppressed {
+	if (isTTY || progressInLog) && !r.silenced && !r.progressSuppressed {
 		SpinnerInterrupt()
 		emit(TMessage{Kind: "progress", Indent: r.progressPrefix, Text: sprintfIfArgs(progress, context...)})
 	}

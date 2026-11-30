@@ -36,7 +36,7 @@ func TestSelectGitPush(t *testing.T) {
 	os.WriteFile(filepath.Join(work, "other.txt"), []byte("changed"), 0644)
 	run(work, "add", "other.txt") // staged, but not one of the two files
 	s := &TSelectSession{File: TSelectFile{Dir: work, Name: "refs"}}
-	msg, err := s.gitPush()
+	msg, err := s.gitPush(nil)
 	if err != nil || !strings.HasPrefix(msg, "Committed and pushed refs.bib and refs.keys") {
 		t.Fatalf("gitPush = %q, %v", msg, err)
 	}
@@ -46,7 +46,7 @@ func TestSelectGitPush(t *testing.T) {
 	if staged := run(work, "diff", "--cached", "--name-only"); !strings.Contains(staged, "other.txt") {
 		t.Errorf("other.txt is no longer staged: %q", staged)
 	}
-	if msg, _ := s.gitPush(); !strings.HasSuffix(msg, "unchanged: nothing to push.") {
+	if msg, _ := s.gitPush(nil); !strings.HasSuffix(msg, "unchanged: nothing to push.") {
 		t.Errorf("second gitPush = %q", msg)
 	}
 }
@@ -81,7 +81,7 @@ func TestSelectGitPushSubfolder(t *testing.T) {
 	if !s.info().Git {
 		t.Fatal("a subfolder of a repository is not seen as one")
 	}
-	if msg, err := s.gitPush(); err != nil || !strings.HasPrefix(msg, "Committed and pushed") {
+	if msg, err := s.gitPush(nil); err != nil || !strings.HasPrefix(msg, "Committed and pushed") {
 		t.Fatalf("gitPush = %q, %v", msg, err)
 	}
 	if files := run(work, "show", "--name-only", "--format=", "HEAD"); !strings.Contains(files, "paper/refs/refs.bib") {
@@ -126,13 +126,13 @@ func TestSelectGitPushRemoteAhead(t *testing.T) {
 	run(other, "commit", "-q", "-am", "overleaf edit")
 	run(other, "push", "-q")
 	s := &TSelectSession{File: TSelectFile{Dir: work, Name: "refs"}}
-	if msg, _ := s.gitPush(); !strings.HasSuffix(msg, "unchanged: nothing to push.") {
+	if msg, _ := s.gitPush(nil); !strings.HasSuffix(msg, "unchanged: nothing to push.") {
 		t.Errorf("unchanged files: gitPush = %q", msg)
 	}
 	os.WriteFile(filepath.Join(work, "refs.keys"), []byte("a\nb\n"), 0644)
 	os.WriteFile(filepath.Join(work, "intro.tex"), []byte("intro, unstaged work"), 0644)
 	os.WriteFile(filepath.Join(work, "notes.txt"), []byte("my unstaged notes"), 0644) // untracked: stays
-	if msg, err := s.gitPush(); err != nil || !strings.HasPrefix(msg, "Committed and pushed") {
+	if msg, err := s.gitPush(nil); err != nil || !strings.HasPrefix(msg, "Committed and pushed") {
 		t.Fatalf("gitPush = %q, %v", msg, err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(work, "intro.tex")); string(data) != "intro, unstaged work" {

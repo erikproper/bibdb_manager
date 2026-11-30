@@ -225,6 +225,19 @@ func (s *TSocketIO) endInput() {
 	}
 }
 
+// reportsInLog: the job's output goes to the service log (the service's own job, or
+// one of the web UI), not to a command line.
+func (s *TSocketIO) reportsInLog() bool {
+	switch out := s.out.(type) {
+	case logSink, actionsSink:
+		return true
+	case teeSink:
+		_, own := out.a.(logSink)
+		return own
+	}
+	return false
+}
+
 // toWebLog adds a job's output to the log page; the service's own jobs write to
 // the service log, which reaches it already.
 func (s *TSocketIO) toWebLog(m string) {
@@ -303,6 +316,7 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 	defer currentJobIO.Store(nil)
 	savedIO, savedTTY := userIO, isTTY
 	userIO, isTTY = sio, sio.interactive
+	progressInLog = !sio.interactive && sio.reportsInLog()
 	if logFilePath != "" {
 		logArgs = req.Args
 		if l, err := newLoggingIO(sio, logFilePath); err == nil {
@@ -345,6 +359,7 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 			closeWorkingDatabaseLocally()
 		}
 		writes := takeDbWrites()
+		noteEntryChanges(writes.changedEntries()) // tasks_due: Check is due again
 		switch {
 		case serviceLibraryLevel == libraryNotLoaded:
 		case ended:
@@ -380,13 +395,17 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 			l.close()
 		}
 		inServiceJob = false
-		userIO, isTTY = savedIO, savedTTY
+		userIO, isTTY, progressInLog = savedIO, savedTTY, false
+		if code == 0 && !interrupted.Load() {
+			noteTaskRun(req.Args)
+		}
 	}()
 
 	// Nothing may have changed the databases since the last job.
 	if fp := databaseFingerprint(); fp != serviceFingerprint {
 		if serviceLibraryLevel != libraryNotLoaded {
 			fmt.Fprintf(os.Stderr, "  the database changed since the last job (%s → %s)\n", serviceFingerprint, fp)
+			noteEntryChanges(1) // outside the service: at least one change, as far as tasks_due knows
 		}
 		serviceLibraryLevel = libraryNotLoaded
 	}

@@ -9,12 +9,12 @@
  * the shared library, with a program of its own: one that is older than a change to
  * the database's tables must not go on as if nothing changed. The database keeps
  * the lowest version that may use it (its config table; also in the stamp of the
- * copy in the shared DB folder). Only a migration that older versions cannot cope
- * with raises it. It is checked before anything is written.
+ * copy in the shared DB folder): the version that used it last, or a migration's when
+ * newer. It is checked before anything is written.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
- * Version of: 25.11.2026
+ * Version of: 30.11.2026
  *
  */
 
@@ -51,11 +51,25 @@ func olderVersion(a, b string) bool {
 }
 
 // requiredVersion is the lowest version that may use the database conn is open on,
-// "" when it says none.
+// "" when it says none: the version that used it last ("version" in its config), or
+// the one a migration asked for when that is newer. Since v30.222 (Erik, 2026-11-30)
+// any older program is refused, not only one older than a migration: a Mac with an
+// older program does not go on with a library a newer one has used.
 func requiredVersion(conn *sql.DB) string {
-	var v string
+	var v, last string
 	conn.QueryRow(`SELECT value FROM config WHERE key = ?`, minVersionConfig).Scan(&v) //nolint:errcheck // no such table: a new database
+	conn.QueryRow(`SELECT value FROM config WHERE key = 'version'`).Scan(&last)       //nolint:errcheck
+	if olderVersion(v, last) {
+		return last
+	}
 	return v
+}
+
+// lastUsedVersion is the version that used the database conn is open on last ("": none).
+func lastUsedVersion(conn *sql.DB) string {
+	var last string
+	conn.QueryRow(`SELECT value FROM config WHERE key = 'version'`).Scan(&last) //nolint:errcheck
+	return last
 }
 
 // requiredVersionOf is requiredVersion of the database file at path, which no one
@@ -79,7 +93,7 @@ func tooOldFor(required string) string {
 	if required == "" || !olderVersion(AppVersion, required) {
 		return ""
 	}
-	return fmt.Sprintf("The library needs version %s or newer; this %s is %s. Update the program on this machine; nothing was changed.",
+	return fmt.Sprintf("The library needs version %s or newer (a newer version used it); this %s is %s. Update the program on this machine (go install, or deploy.sh); nothing was changed.",
 		required, filepath.Base(os.Args[0]), AppVersion)
 }
 
@@ -110,6 +124,10 @@ func refuseIfTooOld() {
 		writeSessionOpenFailed = true
 		reportTooOld(why)
 		endRun(1)
+	}
+	// A newer program than the one that used the library last: said once, at its first use.
+	if last := lastUsedVersion(db); last != "" && olderVersion(last, AppVersion) {
+		dbInteraction.Progress("The library was used last by version %s; this is %s.", last, AppVersion)
 	}
 }
 

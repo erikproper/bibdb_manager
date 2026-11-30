@@ -535,17 +535,53 @@ func (w *TWebUI) handleSelect(rw http.ResponseWriter, r *http.Request) {
 		}
 		reply(nil)
 	case "gitpush":
-		if err := s.save(); err != nil {
-			http.Error(rw, err.Error(), http.StatusInternalServerError)
-			return
+		// Three tasks in a row, each with its report (Erik, 2026-11-29): save the .keys
+		// file, sync the .bib file, commit and push the two.
+		bibPath := filepath.Join(s.File.Dir, s.File.Name+BibFileExtension)
+		var before os.FileInfo
+		selected := 0
+		outcome := func(msg string) {
+			fmt.Fprintf(os.Stderr, "%s  select: %s\n", time.Now().Format(time.DateTime), msg)
+			s.mu.Lock()
+			s.message = msg
+			s.mu.Unlock()
 		}
-		msg, err := s.gitPush()
+		steps := []tWebStep{
+			{title: "Save " + s.File.Name + KeysFileExtension, run: func() int {
+				if err := s.save(); err != nil {
+					outcome("Not saved: " + err.Error())
+					fmt.Fprintln(os.Stderr, "Not saved: "+err.Error())
+					return 1
+				}
+				before, _ = os.Stat(bibPath)
+				selected = s.info().Selected
+				s.mu.Lock()
+				msg := s.message
+				s.message = msg + " Syncing " + s.File.Name + " (see the Activity tab)…"
+				s.mu.Unlock()
+				fmt.Fprintln(os.Stderr, msg)
+				return 0
+			}},
+			{args: []string{"-sync", s.File.Name}, then: func(code int) string {
+				msg := syncOutcome(code, s.File.Name, bibPath, before, selected)
+				outcome(msg)
+				return msg
+			}},
+			{title: "Git Push: " + s.File.Name, run: func() int {
+				msg, err := s.gitPush(func(line string) { fmt.Fprintln(os.Stderr, "  "+line) })
+				fmt.Fprintln(os.Stderr, msg)
+				outcome(msg)
+				if err != nil {
+					return 1
+				}
+				return 0
+			}},
+		}
 		s.mu.Lock()
-		s.message = msg
+		s.message = "Saving, syncing and pushing " + s.File.Name + " (see the Activity tab)…"
 		s.mu.Unlock()
-		fmt.Fprintf(os.Stderr, "%s  select: %s\n", time.Now().Format(time.DateTime), msg)
-		if err != nil {
-			http.Error(rw, msg, http.StatusConflict)
+		if err := w.service.runWebTasks(steps, s.File.Dir, func([]int) {}); err != nil {
+			http.Error(rw, err.Error(), http.StatusConflict)
 			return
 		}
 		reply(nil)
@@ -580,14 +616,55 @@ func (s *TService) runWebJobs(cmds [][]string, dir string, out frameSink, done f
 		done(nil)
 		return nil
 	}
+	return s.runWebSteps([]tWebStep{{args: cmds[0]}}, cmds[1:], dir, out, done)
+}
+
+// tWebStep is one task of a row of tasks started from the web UI, each with its own
+// report in the Activity tab: a command run as a job (args), or the service's own work
+// (run, named title). then, when set, is told the step's exit code and says its outcome,
+// the last line of its report.
+type tWebStep struct {
+	args  []string
+	title string
+	run   func() int
+	then  func(code int) string
+	check func() string // a command's: just before it runs, why it may not (said in its report), or ""
+}
+
+// runWebTasks runs the steps one after the other, each as a task of its own, in one go
+// (no other job in between), in dir, in the background. done gets their exit codes; a
+// step that fails ends the row (the codes stop there).
+func (s *TService) runWebTasks(steps []tWebStep, dir string, done func([]int)) error {
+	if len(steps) == 0 {
+		done(nil)
+		return nil
+	}
+	return s.runWebSteps(steps, nil, dir, nil, done)
+}
+
+// runWebSteps runs the steps, each as a task of its own; more are commands run after
+// the last step as part of its task (runWebJobs: one task).
+func (s *TService) runWebSteps(steps []tWebStep, more [][]string, dir string, out frameSink, done func([]int)) error {
+	argsOf := func(st tWebStep) []string {
+		if st.args != nil {
+			return st.args
+		}
+		return []string{"(" + st.title + ")"}
+	}
+	titleOf := func(st tWebStep) string {
+		if st.args != nil {
+			return jobTitle(st.args)
+		}
+		return st.title
+	}
 	s.mu.Lock()
 	if s.busy || s.stopping.Load() {
 		running := s.runningJob()
 		s.mu.Unlock()
 		return fmt.Errorf("The service is busy (%s); try again when it is done", running)
 	}
-	job := newJob(jobTitle(cmds[0]), "web UI")
-	s.busy, s.ownJob, s.jobStop, s.jobArgs, s.jobFrom = true, false, nil, cmds[0], time.Now()
+	job := newJob(titleOf(steps[0]), "web UI")
+	s.busy, s.ownJob, s.jobStop, s.jobArgs, s.jobFrom = true, false, nil, argsOf(steps[0]), time.Now()
 	s.job = job
 	s.mu.Unlock()
 	var sink frameSink = logSink{}
@@ -596,34 +673,47 @@ func (s *TService) runWebJobs(cmds [][]string, dir string, out frameSink, done f
 	}
 	go func() {
 		var codes []int
-		for _, args := range cmds {
-			s.mu.Lock()
-			s.jobArgs = args
-			s.mu.Unlock()
-			fmt.Fprintf(os.Stderr, "%s  job (web UI): %s (in %s)\n", time.Now().Format(time.DateTime), strings.Join(args, " "), dir)
-			req := serviceFrame{T: "run", Args: append([]string{"-base", libraryBase()}, args...), Version: AppVersion,
-				Base: libraryBase(), Cwd: dir}
-			sio := &TSocketIO{out: sink, lines: make(chan string), job: job}
-			sio.endInput()
-			code := 2
-			if positional, ok := parseJobArguments(req.Args); ok {
+		for i, st := range steps {
+			if i > 0 { // the previous task's last lines are in its report: a task of its own
+				flushServiceStderr()
+				job = newJob(titleOf(st), "web UI")
 				s.mu.Lock()
-				s.jobStop = func() { job.withdraw(); sio.interrupt() }
+				s.job, s.jobStop = job, nil
 				s.mu.Unlock()
-				deferServicePush = true
-				cwd, _ := os.Getwd()
-				if err := os.Chdir(dir); err == nil {
-					code = s.runJobInService(req, positional, sio)
-					os.Chdir(cwd) //nolint:errcheck
-				} else {
-					fmt.Fprintf(os.Stderr, "%s  cannot use the folder %s: %s\n", time.Now().Format(time.DateTime), dir, err)
+			}
+			s.mu.Lock()
+			s.jobArgs = argsOf(st)
+			s.mu.Unlock()
+			code := 0
+			why := ""
+			if st.check != nil {
+				why = st.check()
+			}
+			switch {
+			case why != "":
+				fmt.Fprintln(os.Stderr, why)
+				code = 1
+			case st.args != nil:
+				for _, args := range append([][]string{st.args}, more...) {
+					if code = s.runWebCommand(job, args, dir, sink); code != 0 {
+						break
+					}
+				}
+			default:
+				code = st.run()
+			}
+			if st.then != nil {
+				if line := st.then(code); line != "" {
+					fmt.Fprintln(os.Stderr, line)
 				}
 			}
-			sio.finished.Store(true)
-			fmt.Fprintf(os.Stderr, "%s  job (web UI) ended with code %d\n", time.Now().Format(time.DateTime), code)
 			codes = append(codes, code)
 			if code != 0 {
 				break
+			}
+			if i < len(steps)-1 {
+				flushServiceStderr()
+				job.finish(0)
 			}
 		}
 		if readLibraryUnpushed() != nil {
@@ -636,6 +726,35 @@ func (s *TService) runWebJobs(cmds [][]string, dir string, out frameSink, done f
 		done(codes)
 	}()
 	return nil
+}
+
+// runWebCommand runs a command as (part of) the job, in dir, and is its exit code.
+func (s *TService) runWebCommand(job *TJob, args []string, dir string, sink frameSink) int {
+	s.mu.Lock()
+	s.jobArgs = args
+	s.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "%s  job (web UI): %s (in %s)\n", time.Now().Format(time.DateTime), strings.Join(args, " "), dir)
+	req := serviceFrame{T: "run", Args: append([]string{"-base", libraryBase()}, args...), Version: AppVersion,
+		Base: libraryBase(), Cwd: dir}
+	sio := &TSocketIO{out: sink, lines: make(chan string), job: job}
+	sio.endInput()
+	code := 2
+	if positional, ok := parseJobArguments(req.Args); ok {
+		s.mu.Lock()
+		s.jobStop = func() { job.withdraw(); sio.interrupt() }
+		s.mu.Unlock()
+		deferServicePush = true
+		cwd, _ := os.Getwd()
+		if err := os.Chdir(dir); err == nil {
+			code = s.runJobInService(req, positional, sio)
+			os.Chdir(cwd) //nolint:errcheck
+		} else {
+			fmt.Fprintf(os.Stderr, "%s  cannot use the folder %s: %s\n", time.Now().Format(time.DateTime), dir, err)
+		}
+	}
+	sio.finished.Store(true)
+	fmt.Fprintf(os.Stderr, "%s  job (web UI) ended with code %d\n", time.Now().Format(time.DateTime), code)
+	return code
 }
 
 // teeSink sends a job's output to two sinks.
@@ -676,8 +795,12 @@ func (s *TSelectSession) version() int {
 }
 
 // gitPush commits the project's .bib and .keys files, and only these two (Erik,
-// 2026-11-27), when they changed, and pushes the repository's branch.
-func (s *TSelectSession) gitPush() (string, error) {
+// 2026-11-27), when they changed, and pushes the repository's branch. say (when not nil)
+// is told each step.
+func (s *TSelectSession) gitPush(say func(string)) (string, error) {
+	if say == nil {
+		say = func(string) {}
+	}
 	dir, files := s.File.Dir, []string{s.File.Name + BibFileExtension, s.File.Name + KeysFileExtension}
 	git := func(args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -691,15 +814,19 @@ func (s *TSelectSession) gitPush() (string, error) {
 			present = append(present, f)
 		}
 	}
+	say("Committing and pushing " + strings.Join(present, " and ") + " in " + dir + ":")
 	if out, err := git(append([]string{"add", "--"}, present...)...); err != nil {
 		return "Git Push: git add failed: " + out, err
 	}
 	committed := false
 	if _, err := git(append([]string{"diff", "--cached", "--quiet", "--"}, present...)...); err != nil { // staged changes
+		say("Committing the changes")
 		if out, err := git(append([]string{"commit", "-m", "Update " + strings.Join(present, " and "), "--"}, present...)...); err != nil {
 			return "Git Push: git commit failed: " + out, err
 		}
 		committed = true
+	} else {
+		say("No changes to commit")
 	}
 	files2 := strings.Join(present, " and ")
 	// Nothing new to push (the files unchanged, nothing waiting): no push at all.
@@ -725,6 +852,7 @@ func (s *TSelectSession) gitPush() (string, error) {
 		}
 		return ""
 	}
+	say("Taking in the remote's changes (git pull --rebase)")
 	if out, err := git("pull", "--rebase"); err != nil {
 		git("rebase", "--abort") //nolint:errcheck // leave the repository as it was
 		return "Git Push: the remote has changes that do not combine with this commit (git pull --rebase failed); " +
@@ -733,6 +861,7 @@ func (s *TSelectSession) gitPush() (string, error) {
 	if note := restore(); note != "" {
 		return "Git Push: not pushed." + note, fmt.Errorf("stash pop failed")
 	}
+	say("Pushing")
 	if out, err := git("push"); err != nil {
 		return "Git Push: git push failed: " + out, err
 	}

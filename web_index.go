@@ -274,8 +274,31 @@ func (x *TWebIndex) loadColumn(ro *sql.DB, field string) error {
 		x.cols[field] = col
 		return nil
 	case "author", "editor":
-		rows, err = ro.Query(`SELECT r.entry_key, c.name FROM contributor_roles r JOIN contributors c ON c.id = r.contributor_id
+		shown := webContributorNames(ro)
+		rows, err = ro.Query(`SELECT r.entry_key, c.id, c.name FROM contributor_roles r JOIN contributors c ON c.id = r.contributor_id
 			WHERE r.role = ? ORDER BY r.entry_key, r.position`, field)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var k, id, v string
+			if rows.Scan(&k, &id, &v) != nil {
+				continue
+			}
+			if f, ok := shown[id]; ok {
+				v = f
+			}
+			if i, ok := x.pos[k]; ok {
+				if col[i] != "" {
+					col[i] += " and " + v
+				} else {
+					col[i] = v
+				}
+			}
+		}
+		x.cols[field] = col
+		return nil
 	case "groups":
 		rows, err = ro.Query(`SELECT entry_key, group_name FROM bib_groups ORDER BY entry_key, group_name`)
 	default:

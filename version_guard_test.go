@@ -59,3 +59,25 @@ func TestRequiredVersion(t *testing.T) {
 		t.Errorf("closed: %q", got)
 	}
 }
+
+// A program older than the one that used the library last is refused, also without a
+// migration's minimum (v30.222).
+func TestRequiredVersionLastUsed(t *testing.T) {
+	conn, err := sql.Open(sqliteDatabaseDriver, "file:"+filepath.Join(t.TempDir(), "v.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.Exec(`CREATE TABLE config (key TEXT PRIMARY KEY, value TEXT)`)                             //nolint:errcheck
+	conn.Exec(`INSERT INTO config VALUES ('version', '9999.2'), ('min_program_version', '30.164')`) //nolint:errcheck
+	if got := requiredVersion(conn); got != "9999.2" {
+		t.Errorf("last used newer than the minimum: %q", got)
+	}
+	if tooOldFor(requiredVersion(conn)) == "" {
+		t.Error("an older program not refused")
+	}
+	conn.Exec(`UPDATE config SET value = '1.0' WHERE key = 'version'`) //nolint:errcheck
+	if got := requiredVersion(conn); got != "30.164" {
+		t.Errorf("minimum newer than the last used: %q", got)
+	}
+}

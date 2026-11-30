@@ -1603,6 +1603,9 @@ func applyJSONOverlay(cfg *TBibGetConfig, data []byte, path string) bool {
 	return true
 }
 
+// validPDFFiles tells whether v is a value of the pdf_files option.
+func validPDFFiles(v string) bool { return v == "" || v == "global" || v == "local" }
+
 // enforceInfoPolicy silently resets information-limiting options to their permissive
 // defaults for subset and full modes. Only follow mode may restrict output fields.
 func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
@@ -1948,6 +1951,12 @@ func doSync(filter string) error {
 			return errReported
 		}
 		cfg = enforceInfoPolicy(cfg)
+		if !validPDFFiles(cfg.PDFFiles) {
+			// Before, any other value ("true") was taken as "": no PDFs, without a word.
+			messagef("sync: %s: \"pdf_files\": %q is not one of \"\" (no PDFs), \"global\" (links to the library's PDFs) or \"local\" (copies in %s.files/)\n",
+				name, cfg.PDFFiles, name)
+			return errReported
+		}
 		files = append(files, fileEntry{cfg: cfg})
 		if !cmdPull && (cfg.Mode == "full" || cfg.Mode == "harvest" || cfg.Mode == "subset") {
 			needsWrite = true

@@ -76,6 +76,7 @@ input[type=search] { width: 100%; padding: 8px 12px; font: inherit; font-size: 1
 button.action { background: var(--primary); color: var(--primary-text); border: 0; border-radius: 8px;
                 padding: 8px 16px; font-size: 14px; cursor: pointer; }
 button.action.danger { background: var(--danger); }
+button.action.due { background: var(--warn); color: #000; } /* running it makes sense again (tasks_due.go) */
 button.action:disabled, button.plain:disabled { opacity: .45; cursor: default; }
 button.plain { background: transparent; color: var(--primary); border: 1px solid var(--border); border-radius: 8px;
                padding: 4px 12px; font-size: 13px; cursor: pointer; }
@@ -299,6 +300,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="plain" id="dblplookup" title="Find an entry in the local DBLP cache, and add it to the library">Lookup</button></div>
     </div>
     <div class="card"><h2>Other</h2><div class="actbtns">
+        <button class="plain" data-action="harvest" title="Harvest the .bib files that the Harvest folder's bib.config names (a sync there: new entries are added, with questions where they match ones in the library)">Harvest</button>
         <button class="plain" data-action="entry_actions" title="Run the group assignment rules (entry_actions)">Entry actions</button>
         <button class="plain" data-action="audit" title="Report mapping rows that never apply">Audit mappings</button>
         <button class="plain" data-action="push" title="Push the changes of this machine to the shared DB folder now">Push</button></div>
@@ -554,6 +556,57 @@ window.addEventListener("drop", (e) => { if (draggingFiles(e)) e.preventDefault(
 
 // ---- the busy light: red while data is being changed or brought up to date ----
 let seenIndex = -1, wasAsking = false;
+// questionAlert: a new question in the Dialogue tab is announced outside the page too
+// (Erik, 2026-11-30): the browser tab's title and icon blink until it is answered, a
+// short chime sounds, and, when the page is not in view, a desktop notification (a
+// click brings the page up, on the Dialogue tab). Browsers allow sound and notifications
+// only after a click in the page: the first click asks for the notification permission
+// and readies the sound.
+const questionAlert = (() => {
+  const title = document.title, icon = document.querySelector('link[rel="icon"]'), iconHref = icon ? icon.href : "";
+  const askIcon = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='#db4437'/><text x='16' y='24' font-size='22' font-family='sans-serif' font-weight='bold' fill='#fff' text-anchor='middle'>?</text></svg>");
+  let timer = null, on = false, audio = null, note = null;
+  document.addEventListener("pointerdown", () => {
+    if (!audio && (window.AudioContext || window.webkitAudioContext)) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio && audio.state === "suspended") audio.resume();
+    if (window.Notification && Notification.permission === "default") Notification.requestPermission();
+  }, { once: false, passive: true });
+  function chime() {
+    if (!audio || audio.state !== "running") return;
+    const t = audio.currentTime;
+    for (const [f, at] of [[880, 0], [1175, 0.18]]) {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = f; o.type = "sine";
+      g.gain.setValueAtTime(0.0001, t + at); g.gain.exponentialRampToValueAtTime(0.25, t + at + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.35);
+      o.connect(g).connect(audio.destination); o.start(t + at); o.stop(t + at + 0.4);
+    }
+  }
+  function blink() {
+    on = !on;
+    document.title = on ? "\u2753 A question waits — " + title : title;
+    if (icon) icon.href = on ? askIcon : iconHref;
+  }
+  return {
+    start(job) {
+      if (timer) return;
+      chime();
+      blink(); timer = setInterval(blink, 1000);
+      if (window.Notification && Notification.permission === "granted" && document.hidden) {
+        note = new Notification("A question waits for your answer", { body: (job ? job + " — " : "") + title, tag: "bibdb-question" });
+        note.onclick = () => { window.focus(); showTab("dialogue"); note.close(); };
+      }
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = null; on = false;
+      document.title = title;
+      if (icon) icon.href = iconHref;
+      if (note) { note.close(); note = null; }
+    },
+  };
+})();
+let pdfInBrowser = false; // "Open the PDF" shows it in a browser tab (the service's pdf_viewer setting)
 async function pollState() {
   let st;
   try { st = await get("/api/state", "json"); } catch (e) { lost(e); $("led").className = "led"; $("led").style.background = "var(--muted)"; $("led").title = "no connection"; return; }
@@ -568,7 +621,10 @@ async function pollState() {
   tabBtn.title = dlgTitle;
   // A new question while the Tasks or Activity tab is shown: to the Dialogue tab.
   if (st.asking && !wasAsking && (current === "tasks" || current === "activity")) showTab("dialogue");
+  if (st.asking && !wasAsking) questionAlert.start(st.job);
+  if (!st.asking && wasAsking) questionAlert.stop();
   wasAsking = !!st.asking;
+  pdfInBrowser = !!st.pdfInBrowser;
   // The Activity tab's light: red, blinking, while work is underway (a job, the library or
   // the lists being brought up to date), green when idle and up to date.
   const what = st.busy ? "Running: " + (st.job || "a job") : st.unloaded ? "Loading the library" : st.indexing ? "Bringing the lists up to date" : "";
@@ -580,6 +636,11 @@ async function pollState() {
     const n = st.counts ? st.counts[b.dataset.action] : undefined;
     const pct = b.dataset.action === "check_pdfs" && st.counts ? st.counts.check_pdfs_done : undefined; // where the PDF check goes on
     b.textContent = b.dataset.label + (n !== undefined ? " (" + n.toLocaleString() + ")" : "") + (pct !== undefined ? " (" + pct + "% done)" : "");
+    // Lit when running it makes sense again (tasks_due.go): entries changed since its last run.
+    const due = st.due ? st.due[b.dataset.action] : undefined;
+    b.classList.toggle("due", !!due);
+    if (b.dataset.title === undefined) b.dataset.title = b.title || "";
+    b.title = due ? "Due: " + due + (b.dataset.title ? "\n" + b.dataset.title : "") : b.dataset.title;
   }
   if (seenIndex >= 0 && st.index !== seenIndex) { // a new index: refresh the tables shown
     for (const v of Object.values(views)) if (v instanceof SearchView && v.started) v.refreshRows();
@@ -884,6 +945,23 @@ every("dialogue", 1000, loadActions);
 // list), what started it and its progress fixed at the top; its own report below, which
 // starts empty for each task (Erik, 2026-11-28); its result and warnings, and the tasks so
 // far, beside it. ----
+// awaitSave: a save that waits for the running task (queued) says so, and is asked for
+// its outcome every two seconds until it ran; the form keeps its values meanwhile.
+async function awaitSave(d, say) {
+  while (d.queued) {
+    say(d.message);
+    await new Promise((res) => setTimeout(res, 2000));
+    let s;
+    try { s = await get("/api/saved/" + d.queued, "json"); }
+    catch (e) {
+      if (String(e.message).startsWith("404")) return { message: "The service no longer knows this save (it restarted?): see the Activity tab, and reload the form." };
+      lost(e); continue;
+    }
+    if (s.done) return s;
+    d = Object.assign({}, d, { message: s.message });
+  }
+  return d;
+}
 const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
 let actSel = "", actShown = "", actNext = -1, actCurrent = ""; // actSel: a task clicked ("" follows the current one)
 function stateOf(x) { return !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
@@ -1302,7 +1380,7 @@ class SearchView {
     } catch (e) { lost(e); alert(e.message || e); }
   }
   async selAction(action) {
-    try { const d = await this.post(action); this.setInfo(d.info); if (action === "save" || action === "sync") this.reload(); }
+    try { const d = await this.post(action); this.setInfo(d.info); if (action === "save" || action === "sync" || action === "gitpush") this.reload(); }
     catch (e) { lost(e); alert(e.message || e); }
   }
   async closeSelect() {
@@ -1756,7 +1834,7 @@ class EditView {
       const r = await fetch(BASE + "/api/edit/" + encodeURIComponent(this.key), { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orig: this.orig, new: this.collect() }) });
       if (!r.ok) { this.say(await r.text()); return; }
-      const d = await r.json();
+      const d = await awaitSave(await r.json(), (m) => this.say(m));
       await this.load({ text: d.message, output: d.output || "" });
     } catch (e) { lost(e); this.say(String(e.message || e)); }
   }
@@ -1825,7 +1903,7 @@ class AuthorEditView {
       const r = await fetch(BASE + "/api/editauthor/" + encodeURIComponent(this.id), { method: "POST",
         headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({ origName: this.origName }, this.values())) });
       if (!r.ok) { this.panel.querySelector(".edmsg").textContent = await r.text(); return; }
-      const d = await r.json();
+      const d = await awaitSave(await r.json(), (m) => { this.panel.querySelector(".edmsg").textContent = m; });
       await this.load({ text: d.message, output: d.output || "" });
     } catch (e) { lost(e); this.panel.querySelector(".edmsg").textContent = String(e.message || e); }
   }
@@ -2045,7 +2123,9 @@ document.addEventListener("click", async (e) => {
   else if (el.dataset.edit) openEdit(el.dataset.edit);
   else if (el.dataset.entry) openEntry(el.dataset.entry);
   else if (el.dataset.author) open1("author", el.dataset.author, el.dataset.name || el.dataset.author);
-  else if (el.dataset.pdf) {
+  else if (el.dataset.pdf && pdfInBrowser) { // pdf_viewer "browser", or no viewer where the service runs
+    window.open(BASE + "/pdf/" + encodeURIComponent(el.dataset.pdf), "_blank", "noopener");
+  } else if (el.dataset.pdf) {
     try { const r = await fetch(BASE + "/pdf/" + encodeURIComponent(el.dataset.pdf), { method: "POST" });
           const note = el.nextElementSibling;
           if (note && !el.classList.contains("rowpdf")) note.textContent = r.ok ? "Opened." : "Could not open it (" + r.status + ").";
@@ -2123,7 +2203,7 @@ else showTab(location.hash.slice(1) || "search");
 {{end}}
 
 {{define "people"}}{{range $i, $p := .}}{{if $i}} and {{end}}<a href="#" data-author="{{$p.ID}}" data-name="{{tex $p.Name}}">{{$p.Name}}</a>{{end}}{{end}}
-{{define "peopletext"}}{{range $i, $p := .}}{{if $i}}, {{end}}<a href="#" data-author="{{$p.ID}}" data-name="{{tex $p.Name}}">{{tex $p.Name}}</a>{{end}}{{end}}
+{{define "peopletext"}}{{range $i, $p := .}}{{if $i}}; {{end}}<a href="#" data-author="{{$p.ID}}" data-name="{{tex $p.Name}}">{{tex $p.Name}}</a>{{end}}{{end}}
 
 {{define "entry"}}
 <div class="line"><button class="plain" data-edit="{{.Key}}" title="Edit this entry in an edit tab">Edit</button>

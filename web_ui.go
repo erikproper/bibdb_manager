@@ -132,6 +132,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/edit/", w.handleEditSave)
 	mux.HandleFunc(prefix+"/frag/editauthor/", w.handleEditAuthorFrag)
 	mux.HandleFunc(prefix+"/api/editauthor/", w.handleEditAuthorSave)
+	mux.HandleFunc(prefix+"/api/saved/", w.handleSaved)
 	mux.HandleFunc(prefix+"/api/selects", w.handleSelects)
 	mux.HandleFunc(prefix+"/api/selstate", w.handleSelState)
 	mux.HandleFunc(prefix+"/api/selstates", w.handleSelStates)
@@ -244,15 +245,17 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 	busy, job := s.busy, strings.Join(s.jobArgs, " ")
 	s.mu.Unlock()
 	writeJSON(rw, map[string]any{
-		"busy":     busy,
-		"job":      strings.TrimPrefix(strings.TrimPrefix(job, "-base "+libraryBase()), " "),
-		"indexing": webIndexBuilding.Load() || (!busy && webIndexStale()),
-		"index":    webIndexVersion.Load(),
-		"unloaded": serviceLibraryLevel == libraryNotLoaded,
-		"unpushed": readLibraryUnpushed() != nil,
-		"answer":   libraryNeedsAnswer.Load() || actionsTab.Asking(),
-		"asking":   actionsTab.Asking(),
-		"counts":   currentActionCounts(),
+		"busy":         busy,
+		"job":          strings.TrimPrefix(strings.TrimPrefix(job, "-base "+libraryBase()), " "),
+		"indexing":     webIndexBuilding.Load() || (!busy && webIndexStale()),
+		"index":        webIndexVersion.Load(),
+		"unloaded":     serviceLibraryLevel == libraryNotLoaded,
+		"unpushed":     readLibraryUnpushed() != nil,
+		"answer":       libraryNeedsAnswer.Load() || actionsTab.Asking(),
+		"asking":       actionsTab.Asking(),
+		"counts":       currentActionCounts(),
+		"due":          tasksDue(),
+		"pdfInBrowser": pdfsInBrowser(),
 	})
 }
 
@@ -490,14 +493,14 @@ type TWebPerson struct {
 	Position int
 }
 
-// webContributors returns the contributors in a role of an entry, in order.
+// webContributors returns the contributors in a role of an entry, in order, by their
+// names as the web UI shows them (webContributorName).
 func webContributors(ro *sql.DB, key, role string) []TWebPerson {
 	rows, err := ro.Query(`SELECT c.id, c.name, r.position FROM contributor_roles r JOIN contributors c ON c.id = r.contributor_id
 		WHERE r.entry_key = ? AND r.role = ? ORDER BY r.position`, key, role)
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
 	var people []TWebPerson
 	for rows.Next() {
 		var p TWebPerson
@@ -505,7 +508,55 @@ func webContributors(ro *sql.DB, key, role string) []TWebPerson {
 			people = append(people, p)
 		}
 	}
+	rows.Close()
+	for i := range people {
+		people[i].Name = webContributorName(ro, people[i].ID, people[i].Name)
+	}
 	return people
+}
+
+// webContributorName is a contributor's name as the web UI shows it: "Last, First"
+// (22.3, Erik 2026-11-29: one form; 98k contributors are stored "First Last"). A name
+// stored "First Last" is shown in the contributor's own form "Last, First" that reads
+// as it in the other order ("Arai, Kohei" for "Kohei Arai"); without one, as stored
+// (no guessing which word is the surname).
+func webContributorName(ro *sql.DB, id, name string) string {
+	if strings.Contains(name, ",") {
+		return name
+	}
+	rows, err := ro.Query(`SELECT name FROM contributor_names WHERE id = ? AND name LIKE '%,%'`, id)
+	if err != nil {
+		return name
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var form string
+		if rows.Scan(&form) == nil && normalNameOrder(form) == name {
+			return form
+		}
+	}
+	return name
+}
+
+// webContributorNames are webContributorName for every contributor stored "First
+// Last" that has such a form: id → the name to show (for the Search index).
+func webContributorNames(ro *sql.DB) map[string]string {
+	out := map[string]string{}
+	rows, err := ro.Query(`SELECT n.id, n.name, c.name FROM contributor_names n JOIN contributors c ON c.id = n.id
+		WHERE c.name NOT LIKE '%,%' AND n.name LIKE '%,%'`)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, form, name string
+		if rows.Scan(&id, &form, &name) == nil && normalNameOrder(form) == name {
+			if _, has := out[id]; !has {
+				out[id] = form
+			}
+		}
+	}
+	return out
 }
 
 // ---- an entry ----
@@ -658,13 +709,19 @@ func entryPDFPath(key string) string {
 // by merely being loaded or prefetched).
 func (w *TWebUI) handlePDF(rw http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/pdf/")
-	if r.Method != http.MethodPost || strings.ContainsAny(key, "/\\") {
+	if (r.Method != http.MethodPost && r.Method != http.MethodGet) || strings.ContainsAny(key, "/\\") || strings.HasPrefix(key, ".") {
 		http.Error(rw, "not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	path := entryPDFPath(key)
 	if _, err := os.Stat(path); err != nil {
 		http.NotFound(rw, r)
+		return
+	}
+	if r.Method == http.MethodGet { // shown in the browser (pdfsInBrowser)
+		rw.Header().Set("Content-Type", "application/pdf")
+		rw.Header().Set("Content-Disposition", `inline; filename="`+key+`.pdf"`)
+		http.ServeFile(rw, r, path)
 		return
 	}
 	if err := openWithOS(path); err != nil {
@@ -926,7 +983,10 @@ func (w *TWebUI) handleAuthor(rw http.ResponseWriter, r *http.Request) {
 	if len(orcids) == 0 && orcid.Valid && orcid.String != "" {
 		orcids = []string{orcid.String}
 	}
-	forms := strings1(`SELECT name FROM contributor_names WHERE id = ? AND name != ? ORDER BY name`, id, name)
+	stored := name
+	name = webContributorName(ro, id, name)
+	forms := strings1(`SELECT name FROM contributor_names WHERE id = ? AND name != ? UNION SELECT ? WHERE ? != ? ORDER BY 1`,
+		id, name, stored, stored, name) // the stored name among the other forms when another is shown
 	keys := strings1(`SELECT DISTINCT entry_key FROM contributor_roles WHERE contributor_id = ?`, id)
 	roles := map[string][]string{}
 	if rRows, err := ro.Query(`SELECT DISTINCT entry_key, role FROM contributor_roles WHERE contributor_id = ? ORDER BY role`, id); err == nil {
@@ -1126,19 +1186,57 @@ func teeServiceStderr() {
 	}
 	orig := os.Stderr
 	os.Stderr = w
+	stderrFlushed = make(chan struct{}, 16)
+	stderrTeed.Store(true)
 	go func() {
 		buf := make([]byte, 32*1024)
 		for {
 			n, err := r.Read(buf)
 			if n > 0 {
-				orig.Write(buf[:n]) //nolint:errcheck
-				webLog.write(string(buf[:n]))
+				d := buf[:n]
+				marks := bytes.Count(d, []byte{0})
+				if marks > 0 {
+					d = bytes.ReplaceAll(d, []byte{0}, nil)
+				}
+				orig.Write(d) //nolint:errcheck
+				webLog.write(string(d))
+				for ; marks > 0; marks-- {
+					select {
+					case stderrFlushed <- struct{}{}:
+					default:
+					}
+				}
 			}
 			if err != nil {
 				return
 			}
 		}
 	}()
+}
+
+var (
+	stderrTeed    atomic.Bool   // teeServiceStderr runs
+	stderrFlushed chan struct{} // a mark of flushServiceStderr reached the log
+	stderrFlushMu sync.Mutex
+)
+
+// flushServiceStderr waits until what was written to stderr so far is in the log (and
+// so in the report of the job it belongs to): it writes a mark (a NUL byte, dropped)
+// and waits for it to come through the pipe, at most a second.
+func flushServiceStderr() {
+	if !stderrTeed.Load() {
+		return
+	}
+	stderrFlushMu.Lock()
+	defer stderrFlushMu.Unlock()
+	for len(stderrFlushed) > 0 { // marks of a flush that gave up waiting
+		<-stderrFlushed
+	}
+	os.Stderr.Write([]byte{0}) //nolint:errcheck
+	select {
+	case <-stderrFlushed:
+	case <-time.After(time.Second):
+	}
 }
 
 // handleLog answers the log lines after from (JSON).

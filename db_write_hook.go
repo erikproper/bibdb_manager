@@ -23,11 +23,32 @@ import (
 type TDbWrites struct {
 	tables  map[string]int
 	entries map[string]map[string]bool
-	kept    map[string]bool // tables the job kept up to date in memory itself (see writesKeptInMemory)
+	kept    map[string]bool            // tables the job kept up to date in memory itself (see writesKeptInMemory)
+	values  map[[2]string]*tFieldWrite // bib_entries: a field's value before its first write and after its last
+}
+
+// tFieldWrite is a field's value before the job's first write of it and after its last
+// ("set" false: no such row), to tell a change from a rewrite of the same value.
+type tFieldWrite struct {
+	before, after       string
+	beforeSet, afterSet bool
 }
 
 func newDbWrites() TDbWrites {
-	return TDbWrites{tables: map[string]int{}, entries: map[string]map[string]bool{}, kept: map[string]bool{}}
+	return TDbWrites{tables: map[string]int{}, entries: map[string]map[string]bool{}, kept: map[string]bool{},
+		values: map[[2]string]*tFieldWrite{}}
+}
+
+// changedEntries counts the entries of which a field has another value now than before
+// the job (tasks_due): a field written again with the value it had is no change.
+func (w TDbWrites) changedEntries() int {
+	changed := map[string]bool{}
+	for kf, v := range w.values {
+		if v.beforeSet != v.afterSet || v.before != v.after {
+			changed[kf[0]] = true
+		}
+	}
+	return len(changed)
 }
 
 // writesKeptInMemory tells that the running job keeps the loaded library up to
@@ -74,6 +95,8 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 		return
 	}
 	var key, field string
+	var oldValue, newValue string
+	hasOld, hasNew := data.Op != sqlite3.SQLITE_INSERT, data.Op != sqlite3.SQLITE_DELETE
 	if data.TableName == "bib_entries" || data.TableName == "contributor_roles" {
 		values := make([]any, data.Count())
 		var err error
@@ -86,6 +109,17 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 			key, _ = values[0].(string)
 			field, _ = values[1].(string)
 		}
+		if data.TableName == "bib_entries" && len(values) >= 3 {
+			if hasNew && err == nil {
+				newValue = fmt.Sprint(values[2])
+			}
+			if hasOld {
+				old := make([]any, data.Count())
+				if data.Old(old...) == nil {
+					oldValue = fmt.Sprint(old[2])
+				}
+			}
+		}
 	}
 	dbWritesMu.Lock()
 	defer dbWritesMu.Unlock()
@@ -95,6 +129,15 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 			dbWrites.entries[key] = map[string]bool{}
 		}
 		dbWrites.entries[key][field] = true
+		if data.TableName == "bib_entries" {
+			kf := [2]string{key, field}
+			v := dbWrites.values[kf]
+			if v == nil {
+				v = &tFieldWrite{before: oldValue, beforeSet: hasOld}
+				dbWrites.values[kf] = v
+			}
+			v.after, v.afterSet = newValue, hasNew
+		}
 	}
 }
 

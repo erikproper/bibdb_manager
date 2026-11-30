@@ -33,6 +33,24 @@ func osOpenCommand(target string) *exec.Cmd {
 	}
 }
 
+// pdfsInBrowser tells whether the web UI shows PDFs in the browser instead of the OS's
+// viewer: pdf_viewer "browser", or no viewer on this machine (a Linux or BSD without a
+// desktop session, or without xdg-open).
+func pdfsInBrowser() bool {
+	if pdfViewer == "browser" {
+		return true
+	}
+	switch runtime.GOOS {
+	case "darwin", "windows":
+		return false
+	}
+	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return true
+	}
+	_, err := exec.LookPath("xdg-open")
+	return err != nil
+}
+
 // openWithOS opens target with the OS's default application, without waiting
 // for it.
 func openWithOS(target string) error {

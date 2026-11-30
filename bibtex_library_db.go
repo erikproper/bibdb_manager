@@ -327,6 +327,9 @@ func loadBibTeXSettings() {
 	}
 	defaultLangID = GetConfig(DefaultLangIDConfigKey, DefaultLangIDFallback)
 	SetConfig("version", AppVersion)
+	// Older programs refuse the library from now on (Erik, 2026-11-30): also those from
+	// before v30.222, which check only this minimum (and the shared copy's stamp).
+	requireVersion(AppVersion)
 }
 
 // configExchangePath returns the path of the config exchange CSV file.

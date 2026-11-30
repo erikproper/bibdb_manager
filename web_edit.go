@@ -243,21 +243,31 @@ func (w *TWebUI) handleEditSave(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]any{"ok": true, "message": "Nothing changed."})
 		return
 	}
-	out := &collectSink{}
-	done := make(chan []int, 1)
-	cwd, _ := os.Getwd()
-	if err := w.service.runWebJobs(cmds, cwd, out, func(codes []int) { done <- codes }); err != nil {
-		http.Error(rw, err.Error(), http.StatusConflict)
-		return
-	}
-	codes := <-done
-	failed := len(codes) < len(cmds) || (len(codes) > 0 && codes[len(codes)-1] != 0)
 	n := editChanges(req.Orig, req.New)
-	msg := fmt.Sprintf("Saved: %d change%s.", n, map[bool]string{true: "", false: "s"}[n == 1])
-	if failed {
-		msg = fmt.Sprintf("Not all saved: %s ended with code %d.", strings.Join(cmds[len(codes)-1], " "), codes[len(codes)-1])
-	}
-	writeJSON(rw, map[string]any{"ok": !failed, "message": msg, "output": strings.TrimSpace(out.text())})
+	cwd, _ := os.Getwd()
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{},
+		check: func() string { // a queued save: the entry may have changed while it waited
+			ro, err := openReadOnly()
+			if err != nil {
+				return "Not saved: " + err.Error()
+			}
+			defer ro.Close()
+			if now, ok := readEditState(ro, key); !ok || !sameEditState(now, req.Orig) {
+				return fmt.Sprintf("Not saved: %s changed while the save waited (another job or tab). The changes were: %s",
+					key, strings.Join(cmds[0], " "))
+			}
+			return ""
+		},
+		outcome: func(codes []int) (bool, string) {
+			if len(codes) == len(cmds) && codes[len(codes)-1] == 0 {
+				return true, fmt.Sprintf("Saved: %d change%s.", n, map[bool]string{true: "", false: "s"}[n == 1])
+			}
+			if len(codes) == 0 {
+				return false, "Not saved."
+			}
+			return false, fmt.Sprintf("Not all saved: %s ended with code %d.", strings.Join(cmds[len(codes)-1], " "), codes[len(codes)-1])
+		}}
+	w.answerSave(rw, v)
 }
 
 // sameEditState compares what the form was read with to what is stored now.
@@ -427,20 +437,31 @@ func (w *TWebUI) handleEditAuthorSave(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]any{"ok": true, "message": "Nothing changed."})
 		return
 	}
-	out := &collectSink{}
-	done := make(chan []int, 1)
 	cwd, _ := os.Getwd()
-	if err := w.service.runWebJobs(cmds, cwd, out, func(codes []int) { done <- codes }); err != nil {
-		http.Error(rw, err.Error(), http.StatusConflict)
-		return
-	}
-	codes := <-done
-	ok := len(codes) == len(cmds) && codes[len(codes)-1] == 0
-	msg := "Saved."
-	if !ok {
-		msg = fmt.Sprintf("Not all saved: %s ended with code %d.", strings.Join(cmds[len(codes)-1], " "), codes[len(codes)-1])
-	}
-	writeJSON(rw, map[string]any{"ok": ok, "message": msg, "output": strings.TrimSpace(out.text())})
+	origName := req.OrigName
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{},
+		check: func() string {
+			ro, err := openReadOnly()
+			if err != nil {
+				return "Not saved: " + err.Error()
+			}
+			defer ro.Close()
+			var now string
+			if ro.QueryRow(`SELECT name FROM contributors WHERE id = ?`, id).Scan(&now) != nil || now != origName {
+				return fmt.Sprintf("Not saved: contributor %s changed while the save waited (another job or tab).", id)
+			}
+			return ""
+		},
+		outcome: func(codes []int) (bool, string) {
+			if len(codes) == len(cmds) && codes[len(codes)-1] == 0 {
+				return true, "Saved."
+			}
+			if len(codes) == 0 {
+				return false, "Not saved."
+			}
+			return false, fmt.Sprintf("Not all saved: %s ended with code %d.", strings.Join(cmds[len(codes)-1], " "), codes[len(codes)-1])
+		}}
+	w.answerSave(rw, v)
 }
 
 // ---- merging entries or authors (marked in the web UI, compared in the Merge tab) ----

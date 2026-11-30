@@ -79,6 +79,10 @@ type TBibTeXFolders struct {
 	// an application name ("Firefox"), otherwise a command ("firefox"); see
 	// openInBrowser.
 	WebBrowser string `json:"web_browser,omitempty"`
+	// PDFViewer is where the web UI's "Open the PDF" shows a PDF (Erik, 2026-11-30):
+	// "" the OS's viewer on the service's machine, or the browser when it has none (a
+	// Linux without a desktop); "browser" always in the browser, wherever it runs.
+	PDFViewer string `json:"pdf_viewer,omitempty"`
 
 	// Old keys (before 30.11): read once, when the new ones are absent, and
 	// dropped from the file.
@@ -119,6 +123,7 @@ var (
 	fieldIcons         map[string]string     // set by loadBibTeXFolders; see webFieldIconLink
 	eprintPDF          map[string]TEprintPDF // set by loadBibTeXFolders; see eprintPDFSetting
 	webBrowser         = ""                  // set by loadBibTeXFolders; see openInBrowser
+	pdfViewer          = ""                  // set by loadBibTeXFolders; see pdfsInBrowser
 	displayFile        = ""                  // set by loadBibTeXFolders; see displayContent
 	displayCommand     = ""                  // set by loadBibTeXFolders; see displayContent
 	displayReopen      = true                // set by loadBibTeXFolders; see displayContent
@@ -280,6 +285,7 @@ func loadBibTeXFolders(settingsPath string) {
 	}
 	webColours = *f.Colours
 	webBrowser = f.WebBrowser
+	pdfViewer = f.PDFViewer
 	nrOfBackups = defaultNrOfBackups
 	if f.NrOfBackups != nil {
 		nrOfBackups = *f.NrOfBackups

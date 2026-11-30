@@ -7,13 +7,14 @@
  *
  * A PDF's own title (its metadata), as a plausibility check that a PDF is the
  * entry's (PROJECT.md step 25.3, Erik 2026-11-26): read from the file itself (the
- * Info dictionary's /Title, else the XMP dc:title), and compared with the entry's
+ * Info dictionary's /Title, else the XMP dc:title; also inside compressed object and
+ * metadata streams, v30.218), and compared with the entry's
  * title by their words. No title, or a useless one ("Microsoft Word - x.doc"):
  * no check. A wrong one can be waived per entry (MetaPropPdfTitleWaived).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
- * Version of: 26.11.2026
+ * Version of: 29.11.2026
  *
  */
 
@@ -21,9 +22,11 @@ package main
 
 import (
 	"bytes"
+	"compress/zlib"
 	"encoding/hex"
 	"fmt"
 	"html"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,13 +41,14 @@ var (
 	rePDFInfoRef  = regexp.MustCompile(`/Info\s+(\d+)\s+(\d+)\s+R`)
 	rePDFTitle    = regexp.MustCompile(`/Title\s*(\((?:\\.|[^\\)])*\)|<[0-9A-Fa-f\s]*>)`)
 	reXMPTitle    = regexp.MustCompile(`(?s)<dc:title>\s*<rdf:Alt>\s*<rdf:li[^>/]*>([^<]*)</rdf:li>`)
-	reUselessName = regexp.MustCompile(`(?i)^(microsoft (word|powerpoint)|untitled|title\b|document\d*$|pii:|lecture notes in|main title|paper\s*-|doi:|slide \d)|\.(docx?|pdf|dvi|tex|ps|rtf|indd|qxd)$|_`)
+	reUselessName = regexp.MustCompile(`(?i)^(microsoft (word|powerpoint)|powerpoint presentation$|internal document$|untitled|title\b|document\d*$|pii:|lecture notes in|main title|paper\s*-|doi:|slide \d)|\.(docx?|pdf|dvi|tex|ps|rtf|indd|qxd)$|_`)
 	// reSeriesPrefix is a series and volume before a PDF's title ("LNBIP 174 - ").
 	reSeriesPrefix = regexp.MustCompile(`^(LNCS|LNBIP|LNAI|IFIP AICT|CCIS|AISC|LNISO|LNI)\s*\d+\s*[-–:]\s*`)
 )
 
-// pdfTitle is the title in a PDF's metadata, or "" when it has none that can be
-// read without decompressing (an Info dictionary inside an object stream).
+// pdfTitle is the title in a PDF's metadata, or "" when it has none: the Info
+// dictionary's /Title (a plain object, or one inside a compressed object stream), else
+// the XMP dc:title (plain, or in a compressed metadata stream).
 func pdfTitle(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -53,6 +57,7 @@ func pdfTitle(path string) string {
 	if refs := rePDFInfoRef.FindAllSubmatch(data, -1); len(refs) > 0 {
 		ref := refs[len(refs)-1]
 		header := []byte(string(ref[1]) + " " + string(ref[2]) + " obj")
+		found := false
 		for from := 0; ; {
 			i := bytes.Index(data[from:], header)
 			if i < 0 {
@@ -60,23 +65,158 @@ func pdfTitle(path string) string {
 			}
 			at := from + i
 			if at == 0 || !isPDFDigit(data[at-1]) {
+				found = true
 				obj := data[at:]
 				if end := bytes.Index(obj, []byte("endobj")); end >= 0 {
 					obj = obj[:end]
 				}
-				if m := rePDFTitle.FindSubmatch(obj); m != nil {
-					if t := strings.TrimSpace(decodePDFString(m[1])); t != "" {
-						return t
-					}
+				if t := infoTitle(obj); t != "" {
+					return t
 				}
 			}
 			from = at + len(header)
+		}
+		if !found {
+			if n, err := strconv.Atoi(string(ref[1])); err == nil {
+				if t := infoTitle(pdfObjectInStreams(data, n)); t != "" {
+					return t
+				}
+			}
 		}
 	}
 	if m := reXMPTitle.FindSubmatch(data); m != nil {
 		return strings.TrimSpace(html.UnescapeString(string(m[1])))
 	}
+	for _, st := range pdfStreams(data, reXMPStreamDict) {
+		if m := reXMPTitle.FindSubmatch(st); m != nil {
+			return strings.TrimSpace(html.UnescapeString(string(m[1])))
+		}
+	}
 	return ""
+}
+
+// infoTitle is the /Title of an Info dictionary, or "".
+func infoTitle(obj []byte) string {
+	if m := rePDFTitle.FindSubmatch(obj); m != nil {
+		return strings.TrimSpace(decodePDFString(m[1]))
+	}
+	return ""
+}
+
+var (
+	reObjStmDict    = regexp.MustCompile(`/Type\s*/ObjStm`)
+	reXMPStreamDict = regexp.MustCompile(`/Subtype\s*/XML`)
+	reStreamN       = regexp.MustCompile(`/N\s+(\d+)`)
+	reStreamFirst   = regexp.MustCompile(`/First\s+(\d+)`)
+	reStreamLength  = regexp.MustCompile(`/Length\s+(\d+)(\s+\d+\s+R)?`)
+)
+
+// pdfObjectInStreams is object n as it is stored in one of the PDF's compressed object
+// streams (PDF 1.5), or nil: a stream's start lists its objects' numbers and offsets.
+func pdfObjectInStreams(data []byte, n int) []byte {
+	for _, st := range pdfStreamsWithDict(data, reObjStmDict) {
+		count, first := pdfDictInt(st.dict, reStreamN), pdfDictInt(st.dict, reStreamFirst)
+		if count <= 0 || first <= 0 || first > len(st.data) {
+			continue
+		}
+		nums := strings.Fields(string(st.data[:first]))
+		for i := 0; i+1 < len(nums) && i/2 < count; i += 2 {
+			if num, _ := strconv.Atoi(nums[i]); num != n {
+				continue
+			}
+			from, _ := strconv.Atoi(nums[i+1])
+			to := len(st.data) - first
+			if i+3 < len(nums) {
+				to, _ = strconv.Atoi(nums[i+3])
+			}
+			if from < 0 || to < from || first+to > len(st.data) {
+				return nil
+			}
+			return st.data[first+from : first+to]
+		}
+	}
+	return nil
+}
+
+func pdfDictInt(dict []byte, re *regexp.Regexp) int {
+	if m := re.FindSubmatch(dict); m != nil {
+		v, _ := strconv.Atoi(string(m[1]))
+		return v
+	}
+	return -1
+}
+
+type tPDFStream struct{ dict, data []byte }
+
+// pdfStreams are the (decompressed) contents of the PDF's streams whose dictionary
+// matches re.
+func pdfStreams(data []byte, re *regexp.Regexp) [][]byte {
+	var out [][]byte
+	for _, st := range pdfStreamsWithDict(data, re) {
+		out = append(out, st.data)
+	}
+	return out
+}
+
+// pdfStreamsWithDict are the PDF's streams whose dictionary matches re, with their
+// contents decompressed (FlateDecode; another filter: left out).
+func pdfStreamsWithDict(data []byte, re *regexp.Regexp) []tPDFStream {
+	var out []tPDFStream
+	kw := []byte("stream")
+	for from := 0; ; {
+		i := bytes.Index(data[from:], kw)
+		if i < 0 {
+			break
+		}
+		at := from + i
+		from = at + len(kw)
+		if at >= 3 && string(data[at-3:at]) == "end" {
+			continue // endstream
+		}
+		start := bytes.LastIndex(data[max(0, at-4096):at], []byte(" obj"))
+		if start < 0 {
+			continue
+		}
+		dict := data[max(0, at-4096)+start : at]
+		if !re.Match(dict) {
+			continue
+		}
+		body := at + len(kw)
+		if body < len(data) && data[body] == '\r' {
+			body++
+		}
+		if body < len(data) && data[body] == '\n' {
+			body++
+		}
+		end := -1
+		if m := reStreamLength.FindSubmatch(dict); m != nil && len(m[2]) == 0 {
+			if l, _ := strconv.Atoi(string(m[1])); l > 0 && body+l <= len(data) {
+				end = body + l
+			}
+		}
+		if end < 0 {
+			e := bytes.Index(data[body:], []byte("endstream"))
+			if e < 0 {
+				continue
+			}
+			end = body + e
+		}
+		raw := data[body:end]
+		switch {
+		case bytes.Contains(dict, []byte("/FlateDecode")):
+			r, err := zlib.NewReader(bytes.NewReader(raw))
+			if err != nil {
+				continue
+			}
+			dec, _ := io.ReadAll(io.LimitReader(r, 64<<20)) // what inflates before an error
+			r.Close()
+			out = append(out, tPDFStream{dict, dec})
+		case !bytes.Contains(dict, []byte("/Filter")):
+			out = append(out, tPDFStream{dict, raw})
+		}
+		from = end
+	}
+	return out
 }
 
 func isPDFDigit(b byte) bool { return b >= '0' && b <= '9' }

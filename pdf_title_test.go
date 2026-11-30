@@ -1,11 +1,18 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"compress/zlib"
+	"os"
+	"path/filepath"
+	"strconv"
+	"testing"
+)
 
 func TestDecodePDFString(t *testing.T) {
 	for in, want := range map[string]string{
 		`(Defining Quality: Alternatives and Implications)`: "Defining Quality: Alternatives and Implications",
-		`(A \(nested\) title\\x)`:                         `A (nested) title\x`,
+		`(A \(nested\) title\\x)`:                           `A (nested) title\x`,
 		`(Caf\351)`:                                         "Café",
 		`<FEFF00410042>`:                                    "AB",
 	} {
@@ -34,5 +41,40 @@ func TestTitlesPlausible(t *testing.T) {
 		if usablePDFTitle(junk) {
 			t.Errorf("usablePDFTitle(%q) = true", junk)
 		}
+	}
+}
+
+// An Info dictionary inside a compressed object stream (PDF 1.5), and an XMP title in a
+// compressed metadata stream: before, no title (no check).
+func TestPDFTitleCompressed(t *testing.T) {
+	deflate := func(s string) string {
+		var b bytes.Buffer
+		w := zlib.NewWriter(&b)
+		w.Write([]byte(s)) //nolint:errcheck
+		w.Close()
+		return b.String()
+	}
+	objs := "<< /Type /Catalog >><< /Title (Compressed Info Title) /Producer (x) >>"
+	header := "1 0 5 20 "
+	stm := deflate(header + objs)
+	pdf := "%PDF-1.5\n7 0 obj\n<< /Type /ObjStm /N 2 /First " + strconv.Itoa(len(header)) +
+		" /Filter /FlateDecode /Length " + strconv.Itoa(len(stm)) + " >>\nstream\n" + stm + "\nendstream\nendobj\n" +
+		"9 0 obj\n<< /Type /XRef /Root 1 0 R /Info 5 0 R >>\nstream\nxx\nendstream\nendobj\n%%EOF\n"
+	dir := t.TempDir()
+	path := filepath.Join(dir, "a.pdf")
+	os.WriteFile(path, []byte(pdf), 0o644) //nolint:errcheck
+	if got := pdfTitle(path); got != "Compressed Info Title" {
+		t.Errorf("Info in an object stream: %q", got)
+	}
+
+	xmp := deflate(`<x:xmpmeta><rdf:RDF><rdf:Description><dc:title><rdf:Alt><rdf:li xml:lang="x-default">An XMP Title</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>`)
+	pdf = "%PDF-1.5\n3 0 obj\n<< /Type /Metadata /Subtype /XML /Filter /FlateDecode /Length " + strconv.Itoa(len(xmp)) +
+		" >>\nstream\n" + xmp + "\nendstream\nendobj\n%%EOF\n"
+	os.WriteFile(path, []byte(pdf), 0o644) //nolint:errcheck
+	if got := pdfTitle(path); got != "An XMP Title" {
+		t.Errorf("XMP in a compressed stream: %q", got)
+	}
+	if usablePDFTitle("PowerPoint Presentation") || usablePDFTitle("Internal Document") {
+		t.Error("a placeholder title taken as a title")
 	}
 }
