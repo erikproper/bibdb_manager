@@ -351,7 +351,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
   <div class="selbar" hidden><b class="selname"></b><span class="selinfo muted"></span>
     <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="plain selclose">Close</button>
     <span class="selmsg"></span></div>
-  <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"><label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> in abstracts</label></div>
+  <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"><label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> include abstracts</label></div>
   <div class="searchinfo"><span class="count muted"></span><button class="toggle selonly" hidden title="Show only the selected entries (green and amber)">Selection</button>
     <select class="groupadd" title="Limit the list to the entries in a group"></select><span class="groupchips" style="display:inline-flex;gap:6px"></span>
     <button class="plain choosecols">Columns…</button><button class="plain resetcols">Default layout</button>
