@@ -633,7 +633,7 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 			return ""
 		},
 		outcome: func(codes []int) (bool, string) {
-			ok := len(codes) == len(cmds) && codes[len(codes)-1] == 0
+			ok := len(codes) > 0 && codes[len(codes)-1] == 0 // one code for all the commands (runWebSteps: one step; a failing one stops it)
 			stored := readStored(chosen)
 			proposalsMu.Lock()
 			defer proposalsMu.Unlock()
@@ -709,7 +709,7 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 			return ""
 		},
 		outcome: func(codes []int) (bool, string) {
-			ok := len(codes) == len(cmds) && codes[len(codes)-1] == 0
+			ok := len(codes) > 0 && codes[len(codes)-1] == 0 // one code for all the commands (runWebSteps: one step; a failing one stops it)
 			proposalsMu.Lock()
 			defer proposalsMu.Unlock()
 			if ok {
