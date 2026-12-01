@@ -153,6 +153,19 @@ func agentOutcome(result any) string {
 			if p, ok := r["proposal"].(TProposal); ok {
 				return fmt.Sprintf("proposal %s (%d rows), in the Dialogue tab", p.ID, len(p.Rows))
 			}
+		case r["sources"] != nil:
+			if list, ok := r["sources"].([]TAbstractSource); ok {
+				var with []string
+				for _, src := range list {
+					if src.Abstract != "" {
+						with = append(with, src.Source)
+					}
+				}
+				if len(with) == 0 {
+					return fmt.Sprintf("none of %d sources has an abstract", len(list))
+				}
+				return fmt.Sprintf("%d of %d sources have an abstract (%s)", len(with), len(list), strings.Join(with, ", "))
+			}
 		case r["suspects"] != nil:
 			return "suspects listed"
 		case r["id"] != nil && r["state"] != nil:

@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.254"
+const AppVersion = "30.257"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4195,6 +4195,7 @@ func main() {
 	flag.BoolVar(&cmdRestartService, "restart", false, "stop the service (when it runs) and start it again, opening its web UI (-ui=false: not)")
 	flag.BoolVar(&cmdOpenUI, "ui", false, "open the service's web UI in the browser (the service must run: -start)")
 	flag.BoolVar(&cmdMCP, "mcp", false, "serve the library to an AI agent as an MCP server on stdin/stdout (read-only; starts the service when it does not run)")
+	flag.BoolVar(&cmdYes, "yes", false, "with -mcp or -agent: the agent's proposals are applied at once, without review (each stays undoable in the web UI's Dialogue tab)")
 	flag.StringVar(&cmdAgentCall, "agent", "", "one agent call through the service, its JSON answer printed: -agent '{\"call\":\"entry\",\"args\":{\"key\":\"…\"}}'")
 	flag.BoolVar(&cmdSelect, "select", false, "open a Select tab in the web UI per .keys file of this folder's bib.config (optional arg: one file)")
 	flag.BoolVar(&cmdServiceStatus, "status", false, "tell whether the service runs, and which job")

@@ -49,6 +49,7 @@ type TAgentRequest struct {
 	Call   string          `json:"call"`
 	Args   json.RawMessage `json:"args,omitempty"`
 	Client string          `json:"client,omitempty"` // the agent: the MCP client's name (agent_activity.go)
+	Yes    bool            `json:"yes,omitempty"`    // -yes: proposals are applied at once, without review
 }
 
 // TAgentArgs are the arguments the calls take (each uses some).
@@ -76,6 +77,7 @@ type TAgentArgs struct {
 	DOI        string   `json:"doi,omitempty"`   // abstract_sources
 
 	client string // the agent making the call (set by the service, not by the agent)
+	yes    bool   // the agent runs with -yes: its proposals are applied at once
 }
 
 // agentCalls are the calls by name.
@@ -121,7 +123,7 @@ func (s *TService) runAgentCall(request string) (any, error) {
 			return nil, fmt.Errorf("%s: arguments: %s", req.Call, err)
 		}
 	}
-	args.client = req.Client
+	args.client, args.yes = req.Client, req.Yes
 	if args.client == "" {
 		args.client = agentClientUnnamed
 	}

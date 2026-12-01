@@ -71,10 +71,13 @@ func agentCallService(request string) (string, error) {
 // withAgentClient adds the client's name to a call that does not name one.
 func withAgentClient(request, client string) string {
 	var req TAgentRequest
-	if json.Unmarshal([]byte(request), &req) != nil || req.Client != "" {
+	if json.Unmarshal([]byte(request), &req) != nil {
 		return request
 	}
-	req.Client = client
+	if req.Client == "" {
+		req.Client = client
+	}
+	req.Yes = req.Yes || cmdYes
 	data, _ := json.Marshal(req)
 	return string(data)
 }
@@ -281,7 +284,7 @@ func mcpCallTool(name string, args json.RawMessage) map[string]any {
 	if _, known := agentCalls[call]; !ok || !known {
 		return mcpToolResult("no tool "+name, true)
 	}
-	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args, Client: mcpClient})
+	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args, Client: mcpClient, Yes: cmdYes})
 	answer, err := agentCallService(string(request))
 	if err != nil {
 		return mcpToolResult(err.Error(), true)

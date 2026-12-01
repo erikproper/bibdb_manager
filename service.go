@@ -58,6 +58,7 @@ var (
 	cmdOpenUI         bool
 	cmdMCP            bool   // -mcp: the MCP server for AI agents (agent_mcp.go)
 	cmdAgentCall      string // -agent <json>: one agent call, its JSON answer printed
+	cmdYes            bool   // -yes (with -mcp or -agent): an agent's proposals are applied at once
 
 	// relayingToService is set while the command line relays a job: Ctrl-C is
 	// then passed on to the job instead of handled here.

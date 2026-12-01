@@ -262,8 +262,40 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		"message": "Proposed: the person reviews it in the web UI's Dialogue tab (accept, reject or adjust per row); nothing changes until then. Ask bib_proposal for its outcome."}
 	if s != nil && s.web != nil {
 		answer["review"] = s.web.URL() + "#dialogue"
+		if a.yes {
+			answer["message"] = proposalApplyAtOnce(s, out)
+		}
 	}
 	return answer, nil
+}
+
+// proposalApplyAtOnce applies a proposal without review (the agent runs with -yes): its
+// rows without problems, as proposed. It runs through the save queue in the background;
+// the proposal stays undoable in the Dialogue tab.
+func proposalApplyAtOnce(s *TService, p TProposal) string {
+	accept := make([]bool, len(p.Rows))
+	values := make([]string, len(p.Rows))
+	n := 0
+	for i, row := range p.Rows {
+		values[i] = row.New
+		if row.Key != "" && len(row.Problems) == 0 {
+			accept[i] = true
+			n++
+		}
+	}
+	if n == 0 {
+		return "Proposed (-yes, but no row can be applied as it is): the person reviews it in the web UI's Dialogue tab."
+	}
+	v, err := proposalSave(p.ID, accept, values)
+	if err != nil {
+		return "Proposed (-yes, but not applied: " + err.msg + "): the person reviews it in the web UI's Dialogue tab."
+	}
+	go s.saveOrQueue(v) //nolint:errcheck
+	msg := fmt.Sprintf("Applied at once (-yes): %d row(s), through the save queue; ask bib_proposal for the outcome. The person can undo it in the web UI's Dialogue tab.", n)
+	if n < len(p.Rows) {
+		msg += fmt.Sprintf(" %d row(s) with problems are left for the person to review.", len(p.Rows)-n)
+	}
+	return msg
 }
 
 // agentProposal is one proposal (id), or the recent ones.
@@ -420,18 +452,33 @@ func readStored(rows []TProposalRow) []string {
 }
 
 func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool, values []string) {
+	v, err := proposalSave(id, accept, values)
+	if err != nil {
+		http.Error(rw, err.msg, err.status)
+		return
+	}
+	w.answerSave(rw, v)
+}
+
+// tProposalError is why a proposal cannot be applied, with its HTTP status.
+type tProposalError struct {
+	status int
+	msg    string
+}
+
+// proposalSave makes the save that applies a proposal's accepted rows (with their
+// values), for the web save queue.
+func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tProposalError) {
 	proposalsMu.Lock()
 	loadProposals()
 	p := findProposal(id)
 	if p == nil || p.State != proposalOpen {
 		proposalsMu.Unlock()
-		http.Error(rw, "no open proposal "+id, http.StatusNotFound)
-		return
+		return nil, &tProposalError{http.StatusNotFound, "no open proposal " + id}
 	}
 	if len(accept) != len(p.Rows) {
 		proposalsMu.Unlock()
-		http.Error(rw, "the proposal's rows changed; reload the Dialogue tab", http.StatusConflict)
-		return
+		return nil, &tProposalError{http.StatusConflict, "the proposal's rows changed; reload the Dialogue tab"}
 	}
 	var chosen []TProposalRow
 	var chosenAt []int
@@ -448,13 +495,11 @@ func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool,
 	}
 	if len(chosen) == 0 {
 		proposalsMu.Unlock()
-		http.Error(rw, "No row accepted (or every accepted value is the stored one): use Reject to close the proposal.", http.StatusBadRequest)
-		return
+		return nil, &tProposalError{http.StatusBadRequest, "No row accepted (or every accepted value is the stored one): use Reject to close the proposal."}
 	}
 	if stale := proposalStale(chosen, func(r TProposalRow) string { return r.Old }); stale != "" {
 		proposalsMu.Unlock()
-		http.Error(rw, "Not applied: changed since the proposal: "+stale+". Ask the agent for a fresh proposal.", http.StatusConflict)
-		return
+		return nil, &tProposalError{http.StatusConflict, "Not applied: changed since the proposal: " + stale + ". Ask the agent for a fresh proposal."}
 	}
 	p.State = proposalApplying
 	saveProposals()
@@ -505,7 +550,7 @@ func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool,
 			saveProposals()
 			return ok, p.Message
 		}}
-	w.answerSave(rw, v)
+	return v, nil
 }
 
 func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
