@@ -118,15 +118,81 @@ func loadProposals() {
 		fmt.Fprintf(os.Stderr, "%s: not readable; proposals start afresh\n", proposalsPath())
 		proposals = nil
 	}
+	found := false
+	defer func() {
+		if found {
+			saveProposals()
+		}
+	}()
 	for _, p := range proposals {
 		var n int
 		if fmt.Sscanf(p.ID, "p%d", &n); n > proposalCount {
 			proposalCount = n
 		}
-		if p.State == proposalApplying { // the service stopped while it applied
-			p.State, p.Message = proposalOpen, "The service stopped while this was applied; check the entries before applying again."
+		if p.State == proposalApplying || p.State == proposalOpen && p.Message == proposalInterrupted { // the service stopped while it applied
+			if proposalFoundApplied(p) {
+				p.State, p.Decided, p.Message = proposalApplied, time.Now(), "Applied (the library has it; the service stopped while it was applied)."
+				found = true
+			} else {
+				p.State, p.Message = proposalOpen, proposalInterrupted
+			}
 		}
 	}
+}
+
+const proposalInterrupted = "The service stopped while this was applied; check the entries before applying again."
+
+// proposalFoundApplied tells whether the library holds what p proposes (all its rows
+// without problems; a new entry: an entry with its DBLP key or its source key), and if
+// so records that in its rows: a proposal the service stopped applying may have been
+// applied before it stopped (Erik, 2026-12-01: 17 such were left open).
+func proposalFoundApplied(p *TProposal) bool {
+	ro, err := openReadOnly()
+	if err != nil {
+		return false
+	}
+	defer ro.Close()
+	if p.New != nil {
+		key := ""
+		if p.New.DBLP != "" {
+			key = agentDblpLibraryKey(ro, p.New.DBLP)
+		}
+		if key == "" && p.New.Alias != "" {
+			key = agentResolveKey(ro, p.New.Alias)
+		}
+		if key == "" {
+			return false
+		}
+		p.New.Key = key
+		for i := range p.Rows {
+			p.Rows[i].Key, p.Rows[i].Decision, p.Rows[i].Outcome = key, "accepted", "applied"
+		}
+		return true
+	}
+	var rows []TProposalRow
+	for _, row := range p.Rows {
+		if row.Key != "" && len(row.Problems) == 0 {
+			rows = append(rows, row)
+		}
+	}
+	if len(rows) == 0 {
+		return false
+	}
+	stored := readStored(rows)
+	for i, row := range rows {
+		if stored[i] != row.New {
+			return false
+		}
+	}
+	for i := range p.Rows {
+		row := &p.Rows[i]
+		if row.Key != "" && len(row.Problems) == 0 {
+			row.Value, row.Stored, row.Decision, row.Outcome = row.New, row.New, "accepted", "applied"
+		} else {
+			row.Decision = "rejected"
+		}
+	}
+	return true
 }
 
 // saveProposals writes them, dropping the oldest closed ones (proposalsMu held).

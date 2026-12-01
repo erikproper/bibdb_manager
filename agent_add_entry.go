@@ -298,6 +298,7 @@ func doAddEntry(args []string) {
 	if e.Alias != "" {
 		maybeCollectKeyAlias(&Library, e.Alias, key)
 	}
+	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(key)) // the checks do not run here
 	bibEntriesModified = true
 	resultf("%s%s\n", addedEntryPrefix, key)
 }
@@ -337,6 +338,7 @@ func doAddEntryFromDblp(e TEntryNew) {
 	if e.Alias != "" {
 		maybeCollectKeyAlias(&Library, e.Alias, key)
 	}
+	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(key)) // the checks do not run here
 	bibEntriesModified = true
 	resultf("%s%s\n", addedEntryPrefix, key)
 }

@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.269"
+const AppVersion = "30.272"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2177,6 +2177,9 @@ func setFieldByHand(key, field, value string) {
 		defer func() { abstractByPerson, abstractSource = false, "import" }()
 		setEntryAbstract(key, value)
 		return
+	}
+	if field == ToAppearField { // "yes": today's date; empty or "no": not to appear (any more)
+		value = NormaliseToAppear(nil, value)
 	}
 	entry := loadEntryFromDb(key)
 	if value == "" {

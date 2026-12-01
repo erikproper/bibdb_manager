@@ -276,6 +276,7 @@ func doLinkDblp(args []string) {
 	}
 	Library.ReadKeyNonDoublesFile()
 	Library.AssociateDblpKey(key, dblpKey)
+	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(Library.MapEntryKey(key)))
 	bibEntriesModified = true
 	resultf("Linked %s to DBLP:%s\n", Library.MapEntryKey(key), dblpKey)
 }
