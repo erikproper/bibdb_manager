@@ -1215,7 +1215,7 @@ class SearchView {
     // copy), and the PDF.
     // In the Search tab, last (just before the layout's columns, the year first), a tick
     // per entry for the merge tray (Erik, 2026-12-01).
-    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : grp ? [["member", 64], ["pdf", 42]] : [["pdf", 42], ["merge", 50]];
+    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : grp ? [["member", 56], ["pdf", 42]] : [["pdf", 42], ["merge", 50]];
     this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
     const el = this.el;
     el.gridbox.addEventListener("scroll", () => {
@@ -1279,6 +1279,7 @@ class SearchView {
       el.selonly.textContent = "Members"; el.selonly.title = "Show only the members of " + grp;
       for (const c of ["selsave", "selsync", "selgit"]) q(c).hidden = true;
       el.selname.textContent = "Group: " + grp;
+      this.only = true; el.selonly.classList.add("on"); // opens on its members; off: the whole library, to add to it
       el.selonly.onclick = () => { this.only = !this.only; el.selonly.classList.toggle("on", this.only); this.reload(); };
       el.grid.addEventListener("click", (e) => { const t = e.target.closest(".mtick"); if (t) { e.stopPropagation(); this.memberClick(t, e.shiftKey); } });
       q("selclose").onclick = () => this.closeSelect();
@@ -1304,7 +1305,7 @@ class SearchView {
         continue;
       }
       th.title = name === "sel" ? "Selected: sort on it" : name === "member" ? "Member of " + this.grp + ": sort on it (members first)" : "PDF: sort on having one";
-      th.innerHTML = (name === "sel" ? '<span class="headtick">✓</span>' : name === "member" ? "member" : PDFICON) +
+      th.innerHTML = (name === "sel" || name === "member" ? '<span class="headtick">✓</span>' : PDFICON) +
         (this.sortKey() === name ? ((this.selSort ? this.selDesc : layout.desc) ? " ▼" : " ▲") : "");
       th.onclick = () => this.sortOn(name);
       tr.appendChild(th);

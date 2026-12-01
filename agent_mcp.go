@@ -178,6 +178,11 @@ var mcpTools = []TMCPTool{
 		mcpObject(map[string][2]string{"offset": {"integer", "first entry (0-based)"}, "limit": {"integer", "entries to return (default 50, at most 1000)"}})},
 	{"bib_abstract_sources", "What machine-readable sources say about a DOI's abstract: Crossref, OpenAlex, and the DOI landing page's abstract meta tags (which publisher pages that are hard to read automatically still carry), each with its title, as LaTeX. Give an entry's key (its DOI is used) or a DOI. Compare them with the PDF before proposing.",
 		mcpObject(map[string][2]string{"key": {"string", "global key or alias (its DOI is used)"}, "doi": {"string", "a DOI"}})},
+	{"bib_wait", "Wait for the person to answer in the web UI's Dialogue tab, instead of asking them to say \"continue\": returns once no job has an open question and the proposal named (id) is no longer open or being applied, or when the time is up (default 300 s, at most 600 s; then call it again). Call it right after a proposal or link asks a question, or after asking the person to review a proposal; then read the outcome (it includes the proposal) and carry on.",
+		mcpObject(map[string][2]string{
+			"id":      {"string", "a proposal (p…) to wait for, too"},
+			"seconds": {"integer", "at most this long (default 300, at most 600)"},
+		})},
 	{"bib_dblp", "Look up the local DBLP store: by DBLP key (or part of one), by title (matched apart from case, accents and punctuation), by a library entry (key: its title; also says its current DBLP key), or by an author's DBLP name or ORCID, narrowed by words of the title or year (query). Each record: its DBLP key, type, fields, as BibTeX, its crossref parent, and library_key when the library already has it. Use it before bib_add_entry: a DBLP record gives a better entry than typed fields. Link a record to a library entry with bib_propose (field dblp, value the DBLP key): the entry is then merged with the record.",
 		mcpObject(map[string][2]string{
 			"dblp":  {"string", "a DBLP key (e.g. conf/er/Proper22), or part of one"},

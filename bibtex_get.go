@@ -977,9 +977,11 @@ func (l *TBibTeXLibrary) entryGetString(
 			continue
 		}
 
-		// URL handling: when include_url is false, skip url unless urldate is present.
+		// URL handling: when include_url is false, skip url unless urldate is present, or
+		// the entry is a @misc (a web page: online, webpage and electronic are misc), whose
+		// URL is what it cites (Erik, 2026-12-01).
 		if !isSubset && field == "url" && !cfg.IncludeURL {
-			if entry.FieldValue("urldate") == "" {
+			if entry.FieldValue("urldate") == "" && entry.EntryType() != "misc" {
 				continue
 			}
 		}

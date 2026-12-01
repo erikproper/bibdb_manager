@@ -49,21 +49,40 @@ type TAgentDblpRecord struct {
 	Type       string            `json:"type"`
 	Fields     map[string]string `json:"fields"`
 	BibTeX     string            `json:"bibtex"`
-	Parent     string            `json:"parent,omitempty"`      // its crossref, a DBLP key
+	Parent     string            `json:"parent,omitempty"`       // its crossref, a DBLP key
 	ParentName string            `json:"parent_title,omitempty"` // the parent's title
-	InLibrary  string            `json:"library_key,omitempty"` // the entry that holds this DBLP key
+	InLibrary  string            `json:"library_key,omitempty"`  // the entry that holds this DBLP key
 }
 
-// agentDblpLibraryKey is the library entry that holds dblpKey ("": none): an entry's
-// DBLP key is one of its old keys ("DBLP:…"), from the library's load on. Thorough also
-// reads the dblp fields (a full scan): for a key added since.
-func agentDblpLibraryKey(ro *sql.DB, dblpKey string, thorough bool) string {
-	if k := agentResolveKey(ro, KeyForDBLP(dblpKey)); k != "" || !thorough {
-		return k
+// agentDblpLibraryKeys are the library entries that hold these DBLP keys (DBLP key →
+// entry), from the dblp fields: one scan of bib_entries (no index on values; ≈ 0.2 s).
+func agentDblpLibraryKeys(ro *sql.DB, dblpKeys []string) map[string]string {
+	out := map[string]string{}
+	if len(dblpKeys) == 0 {
+		return out
 	}
-	var k string
-	ro.QueryRow(`SELECT entry_key FROM bib_entries WHERE field = 'dblp' AND value = ?`, dblpKey).Scan(&k) //nolint:errcheck
-	return k
+	args := make([]any, len(dblpKeys))
+	marks := make([]string, len(dblpKeys))
+	for i, k := range dblpKeys {
+		args[i], marks[i] = k, "?"
+	}
+	rows, err := ro.Query(`SELECT value, entry_key FROM bib_entries WHERE field = 'dblp' AND value IN (`+strings.Join(marks, ",")+`)`, args...)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d, k string
+		if rows.Scan(&d, &k) == nil {
+			out[d] = k
+		}
+	}
+	return out
+}
+
+// agentDblpLibraryKey is the library entry that holds dblpKey ("": none).
+func agentDblpLibraryKey(ro *sql.DB, dblpKey string) string {
+	return agentDblpLibraryKeys(ro, []string{dblpKey})[dblpKey]
 }
 
 // agentDblpBibTeX renders a DBLP entry as BibTeX.
@@ -84,15 +103,24 @@ func agentDblpBibTeX(dblpKey string, e *TBibTeXEntry) string {
 	return b.String()
 }
 
-// agentDblpRecord is dblpKey's record (nil: not in the store).
+// agentDblpRecord is dblpKey's record (nil: not in the store), with the entry that holds it.
 func agentDblpRecord(ro *sql.DB, dblpKey string) *TAgentDblpRecord {
+	r := agentDblpRecordOnly(dblpKey)
+	if r != nil {
+		r.InLibrary = agentDblpLibraryKey(ro, dblpKey)
+	}
+	return r
+}
+
+// agentDblpRecordOnly is dblpKey's record, without the library's entry.
+func agentDblpRecordOnly(dblpKey string) *TAgentDblpRecord {
 	e := dblpEntryFromStore(dblpKey)
 	if e == nil {
 		return nil
 	}
 	delete(e.Fields, "stream") // DBLP's own
 	r := &TAgentDblpRecord{DBLP: dblpKey, Type: e.Fields[EntryTypeField], Fields: map[string]string{},
-		BibTeX: agentDblpBibTeX(dblpKey, e), Parent: e.Fields["crossref"], InLibrary: agentDblpLibraryKey(ro, dblpKey, false)}
+		BibTeX: agentDblpBibTeX(dblpKey, e), Parent: e.Fields["crossref"]}
 	for f, v := range e.Fields {
 		if f != EntryTypeField {
 			r.Fields[f] = v
@@ -191,13 +219,21 @@ func agentDblp(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 			}
 		}
 		if len(records) < limit {
-			r := agentDblpRecord(ro, k)
+			r := agentDblpRecordOnly(k)
 			if r == nil {
 				continue
 			}
 			records = append(records, r)
 		}
 		total++
+	}
+	shown := make([]string, len(records))
+	for i, r := range records {
+		shown[i] = r.DBLP
+	}
+	held := agentDblpLibraryKeys(ro, shown)
+	for _, r := range records {
+		r.InLibrary = held[r.DBLP]
 	}
 	answer["records"], answer["total"] = records, total
 	if note != "" && total == 0 {
@@ -217,7 +253,7 @@ func agentDblpRowProblems(ro *sql.DB, key, value string) []string {
 	if readDblpJSONEntry(value) == nil {
 		return []string{"no DBLP record " + value + " in the local DBLP store (look it up with bib_dblp)"}
 	}
-	if other := agentDblpLibraryKey(ro, value, true); other != "" && other != key {
+	if other := agentDblpLibraryKey(ro, value); other != "" && other != key {
 		return []string{fmt.Sprintf("%s is already the DBLP key of %s: if that is the same publication, report the duplicate (bib_report_suspect)", value, other)}
 	}
 	return nil

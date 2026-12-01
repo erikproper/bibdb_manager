@@ -79,9 +79,10 @@ type TAgentArgs struct {
 	Type   string            `json:"type,omitempty"`   // add_entry: the entry type
 	Fields map[string]string `json:"fields,omitempty"` // add_entry: its fields
 
-	DBLP  string `json:"dblp,omitempty"`  // dblp, add_entry: a DBLP key
-	Title string `json:"title,omitempty"` // dblp: a title
-	ORCID string `json:"orcid,omitempty"` // dblp: an author's ORCID
+	DBLP    string `json:"dblp,omitempty"`    // dblp, add_entry: a DBLP key
+	Title   string `json:"title,omitempty"`   // dblp: a title
+	ORCID   string `json:"orcid,omitempty"`   // dblp: an author's ORCID
+	Seconds int    `json:"seconds,omitempty"` // wait: at most this long
 
 	client string // the agent making the call (set by the service, not by the agent)
 	yes    bool   // the agent runs with -yes: its proposals are applied at once
@@ -105,6 +106,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"abstract_sources": agentAbstractSources,
 	"add_entry":        agentAddEntry,
 	"dblp":             agentDblp,
+	"wait":             agentWait,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:

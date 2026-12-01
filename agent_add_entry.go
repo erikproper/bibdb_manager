@@ -109,9 +109,6 @@ func agentAddEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		if record = agentDblpRecord(ro, dblp); record == nil {
 			return nil, fmt.Errorf("add_entry: no DBLP record %s in the local DBLP store (look it up with bib_dblp)", dblp)
 		}
-		if record.InLibrary == "" {
-			record.InLibrary = agentDblpLibraryKey(ro, dblp, true)
-		}
 		if record.InLibrary != "" {
 			return map[string]any{"proposal": nil, "key": record.InLibrary,
 				"message": "Not proposed: DBLP:" + dblp + " is in the library as " + record.InLibrary + ": use that entry."}, nil
