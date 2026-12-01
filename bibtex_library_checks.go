@@ -746,6 +746,15 @@ func (l *TBibTeXLibrary) CheckDOIPresence(entry *TBibTeXEntry) {
 
 	if foundDOI == "" {
 		if l.tryGetDOIFromURL(entry.Key, "url", &foundDOI) {
+			// A DOI read from a URL is a guess: taken only once doi.org has a say (the
+			// doi_checks table keeps each answer, so a dud is known offline too); offline
+			// and not checked yet, it waits for a run online (Erik, 2026-12-01).
+			if doiCheckOnWrite && !doiChecked(foundDOI) && !onlineNow() {
+				return
+			}
+			if ok, _ := doiVerdict(entry.Key, foundDOI); !ok {
+				return // a URL whose DOI is not registered (e.g. ACM's 10.5555/…): nothing to say (Erik, 2026-12-01)
+			}
 			l.Progress("Entry %s: extracted DOI from URL: %s", entry.Key, foundDOI)
 			l.setEntryField(entry, "doi", foundDOI)
 		}

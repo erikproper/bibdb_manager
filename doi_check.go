@@ -306,26 +306,40 @@ var doiQuickClient = &http.Client{Timeout: 15 * time.Second}
 // (doi_checks, unless kept), or, when online and not checked yet, one doi.org says is
 // not registered. Any other case, also no clear answer, is taken.
 func doiAcceptable(key, doi string) bool {
+	ok, why := doiVerdict(key, doi)
+	if !ok {
+		messagef("Not storing DOI %s for %s: %s.\n", doi, key, why)
+	}
+	return ok
+}
+
+// doiChecked tells whether doi.org's answer about doi is known (the doi_checks table).
+func doiChecked(doi string) bool {
+	var status int
+	return bibQueryRow(`SELECT status FROM doi_checks WHERE doi = ?`, doi).Scan(&status) == nil && status != 0
+}
+
+// doiVerdict is doiAcceptable without a word: whether doi may be stored, and if not, why.
+func doiVerdict(key, doi string) (bool, string) {
 	if doi == "" || !doiCheckOnWrite {
-		return true
+		return true, ""
 	}
 	var stored string
 	if bibQueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = 'doi'`, key).Scan(&stored) == nil && stored == doi {
-		return true // unchanged
+		return true, "" // unchanged
 	}
 	var status, kept int
 	switch bibQueryRow(`SELECT status, kept FROM doi_checks WHERE doi = ?`, doi).Scan(&status, &kept) {
 	case nil:
 		if status == http.StatusNotFound && kept == 0 {
-			messagef("Not storing DOI %s for %s: not registered at doi.org (found by the DOI check).\n", doi, key)
-			return false
+			return false, "not registered at doi.org (found by the DOI check)"
 		}
 		if status != 0 {
-			return true
+			return true, ""
 		}
 	}
 	if !onlineNow() {
-		return true
+		return true, ""
 	}
 	status = doiStatusWith(doiQuickClient, doi, 2)
 	if status != 0 {
@@ -333,10 +347,9 @@ func doiAcceptable(key, doi string) bool {
 			ON CONFLICT(doi) DO UPDATE SET status = excluded.status, checked = excluded.checked`, doi, status, time.Now().Unix())
 	}
 	if status == http.StatusNotFound {
-		messagef("Not storing DOI %s for %s: doi.org says it is not registered.\n", doi, key)
-		return false
+		return false, "doi.org says it is not registered"
 	}
-	return true
+	return true, ""
 }
 
 var (
