@@ -123,6 +123,10 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/actions/", w.handleActions)
 	mux.HandleFunc(prefix+"/api/live", w.handleLive)
 	mux.HandleFunc(prefix+"/api/jobs", w.handleJobs)
+	mux.HandleFunc(prefix+"/api/agentcalls", w.handleAgentCalls)
+	mux.HandleFunc(prefix+"/api/proposals", w.handleProposals)
+	mux.HandleFunc(prefix+"/api/abstracts/", w.handleAbstracts)
+	mux.HandleFunc(prefix+"/api/proposal/", w.handleProposal)
 	mux.HandleFunc(prefix+"/api/job/", w.handleJob)
 	mux.HandleFunc(prefix+"/api/qpdf", w.handleQuestionPDF)
 	mux.HandleFunc(prefix+"/api/dblpsearch", w.handleDBLPSearch)
@@ -629,13 +633,13 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	hasAbstract := false
 	if a := entryAbstract(ro, key); a != "" { // in a table of its own (abstracts.go), shown with the fields
+		hasAbstract = true
 		fields = append(fields, webField{Name: AbstractField, Value: a})
 		sort.SliceStable(fields, func(i, j int) bool { return fields[i].Name < fields[j].Name })
 	}
-	if n := entryAbstractCandidates(ro, key); n > 0 {
-		fields = append(fields, webField{Name: "abstract (other)", Value: fmt.Sprintf("%d other abstract%s from imports, not decided on yet", n, map[bool]string{true: "", false: "s"}[n == 1])})
-	}
+	otherAbstracts := entryAbstractCandidates(ro, key) // decided on in the pop-up's Abstract line, not a field
 	var groups []string
 	if gRows, err := ro.Query(`SELECT group_name FROM bib_groups WHERE entry_key = ? ORDER BY group_name`, key); err == nil {
 		for gRows.Next() {
@@ -662,6 +666,8 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"Groups":      groups,
 		"HasPDF":      pdfErr == nil,
 		"PDFSource":   map[bool]string{true: "", false: webPDFSource(ro, key)}[pdfErr == nil],
+		"HasAbstract": hasAbstract,
+		"Others":      otherAbstracts,
 	})
 }
 

@@ -11,12 +11,13 @@
  * it) with a JSON call; the answer is one JSON object. The MCP server (agent_mcp.go,
  * -mcp) offers these calls as tools.
  *
- * Ground rules (PROJECT.md, step 19): read-only (writes come as proposals, 19.3); global
+ * Ground rules (PROJECT.md, step 19): an agent does not write; it proposes (19.3); global
  * keys (EP-…) as identifiers, aliases as labels; the shape is versioned (agentAPIVersion),
  * so a renamed table never breaks an agent. Reads go through read-only connections, as
  * the web UI's do.
  *
- * Calls: where, jobs, entry, search, resolve, paper, author, pdf_text.
+ * Calls: where, jobs, entry, search, resolve, paper, author, pdf_text; propose and
+ * proposal (agent_proposals.go: changes as proposals the person decides on).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -35,6 +36,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // agentAPIVersion is the version of the answers' shape: raised when a field changes
@@ -43,8 +45,9 @@ const agentAPIVersion = 1
 
 // TAgentRequest is one call: its name and arguments.
 type TAgentRequest struct {
-	Call string          `json:"call"`
-	Args json.RawMessage `json:"args,omitempty"`
+	Call   string          `json:"call"`
+	Args   json.RawMessage `json:"args,omitempty"`
+	Client string          `json:"client,omitempty"` // the agent: the MCP client's name (agent_activity.go)
 }
 
 // TAgentArgs are the arguments the calls take (each uses some).
@@ -59,6 +62,13 @@ type TAgentArgs struct {
 	Name      string `json:"name,omitempty"`
 	From      int    `json:"from,omitempty"` // pdf_text: first page (1-based)
 	To        int    `json:"to,omitempty"`   // pdf_text: last page
+
+	ID       string            `json:"id,omitempty"` // proposal: which one
+	Reason   string            `json:"reason,omitempty"`
+	Evidence string            `json:"evidence,omitempty"`
+	Changes  []TProposalChange `json:"changes,omitempty"`
+
+	client string // the agent making the call (set by the service, not by the agent)
 }
 
 // agentCalls are the calls by name.
@@ -71,6 +81,8 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"paper":    agentPaper,
 	"author":   agentAuthor,
 	"pdf_text": agentPDFText,
+	"propose":  agentPropose,
+	"proposal": agentProposal,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:
@@ -92,15 +104,35 @@ func (s *TService) runAgentCall(request string) (any, error) {
 	if err := json.Unmarshal([]byte(request), &req); err != nil {
 		return nil, fmt.Errorf("not a call: %s", err)
 	}
-	call, ok := agentCalls[req.Call]
-	if !ok {
-		return nil, fmt.Errorf("no call %q", req.Call)
-	}
 	var args TAgentArgs
 	if len(req.Args) > 0 {
 		if err := json.Unmarshal(req.Args, &args); err != nil {
 			return nil, fmt.Errorf("%s: arguments: %s", req.Call, err)
 		}
+	}
+	args.client = req.Client
+	if args.client == "" {
+		args.client = agentClientUnnamed
+	}
+	started := time.Now()
+	result, err := s.runAgentCallWith(req.Call, args)
+	rec := TAgentCall{Time: started, Client: req.Client, Call: req.Call, What: agentWhat(args), Ms: time.Since(started).Milliseconds()}
+	if rec.Client == "" {
+		rec.Client = agentClientUnnamed
+	}
+	if err != nil {
+		rec.Outcome, rec.Failed = err.Error(), true
+	} else {
+		rec.Outcome = agentOutcome(result)
+	}
+	recordAgentCall(rec)
+	return result, err
+}
+
+func (s *TService) runAgentCallWith(name string, args TAgentArgs) (any, error) {
+	call, ok := agentCalls[name]
+	if !ok {
+		return nil, fmt.Errorf("no call %q", name)
 	}
 	ro, err := openReadOnly()
 	if err != nil {

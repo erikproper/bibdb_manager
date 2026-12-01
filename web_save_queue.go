@@ -33,6 +33,7 @@ type TWebSave struct {
 	id      string
 	cmds    [][]string
 	dir     string
+	from    string // the task's trigger ("": web UI)
 	out     *collectSink
 	check   func() string                           // just before it runs: why not (the entry changed), or ""
 	outcome func(codes []int) (ok bool, msg string) // the message for the tab
@@ -94,7 +95,7 @@ func (s *TService) saveOrQueue(v *TWebSave) (queued bool, err error) {
 // startWebSave starts the save's commands as one task; ended is called when it is
 // over. An error: the service is busy.
 func (s *TService) startWebSave(v *TWebSave, ended func()) error {
-	return s.runWebSteps([]tWebStep{{args: v.cmds[0], check: v.check}}, v.cmds[1:], v.dir, v.out, func(codes []int) {
+	return s.runWebSteps([]tWebStep{{args: v.cmds[0], check: v.check, from: v.from}}, v.cmds[1:], v.dir, v.out, func(codes []int) {
 		ok, msg := v.outcome(codes)
 		v.mu.Lock()
 		v.done, v.ok, v.message, v.output = true, ok, msg, strings.TrimSpace(v.out.text())

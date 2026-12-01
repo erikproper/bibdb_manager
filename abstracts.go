@@ -30,6 +30,9 @@ import (
 	"crypto/md5"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -220,4 +223,65 @@ func entryAbstractCandidates(conn *sql.DB, key string) int {
 	var n int
 	conn.QueryRow(`SELECT COUNT(*) FROM entry_abstract_candidates WHERE entry_key = ?`, key).Scan(&n) //nolint:errcheck
 	return n
+}
+
+// TWebAbstract is an abstract as the web UI shows it.
+type TWebAbstract struct {
+	MD5    string `json:"md5"`
+	Text   string `json:"text"`
+	Source string `json:"source"`
+	When   int64  `json:"when"`
+}
+
+// handleAbstracts serves an entry's abstract and its candidates (GET
+// /api/abstracts/<key>), and decides on a candidate (POST, {"action": "choose" |
+// "dismiss", "md5": … | "all"}): a task, as an edit is.
+func (w *TWebUI) handleAbstracts(rw http.ResponseWriter, r *http.Request) {
+	key := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/abstracts/")
+	if r.Method == http.MethodPost {
+		var req struct {
+			Action string `json:"action"`
+			MD5    string `json:"md5"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) != nil || req.MD5 == "" ||
+			(req.Action != "choose" && req.Action != "dismiss") || (req.Action == "choose" && req.MD5 == "all") {
+			http.Error(rw, "not a valid request", http.StatusBadRequest)
+			return
+		}
+		cmd := []string{"-" + req.Action + "_abstract", key, req.MD5}
+		cwd, _ := os.Getwd()
+		v := &TWebSave{cmds: [][]string{cmd}, dir: cwd, out: &collectSink{},
+			outcome: func(codes []int) (bool, string) {
+				if len(codes) == 1 && codes[0] == 0 {
+					return true, map[string]string{"choose": "This abstract is the entry's now; the old one is kept among the others.",
+						"dismiss": "Dropped."}[req.Action]
+				}
+				return false, "Not done: see the task's report in the Activity tab."
+			}}
+		w.answerSave(rw, v)
+		return
+	}
+	ro, err := openReadOnly()
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer ro.Close()
+	out := map[string]any{"key": key}
+	var cur TWebAbstract
+	if ro.QueryRow(`SELECT md5, abstract, source, updated FROM entry_abstracts WHERE entry_key = ?`, key).Scan(&cur.MD5, &cur.Text, &cur.Source, &cur.When) == nil {
+		out["current"] = cur
+	}
+	others := []TWebAbstract{}
+	if rows, err := ro.Query(`SELECT md5, abstract, source, added FROM entry_abstract_candidates WHERE entry_key = ? ORDER BY added DESC`, key); err == nil {
+		for rows.Next() {
+			var a TWebAbstract
+			if rows.Scan(&a.MD5, &a.Text, &a.Source, &a.When) == nil {
+				others = append(others, a)
+			}
+		}
+		rows.Close()
+	}
+	out["others"] = others
+	writeJSON(rw, out)
 }

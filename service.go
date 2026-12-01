@@ -29,6 +29,7 @@ import (
 	"os/signal"
 	"runtime"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -136,7 +137,7 @@ func handleServiceCommands() bool {
 		runMCPServer()
 		return true
 	case cmdAgentCall != "":
-		answer, err := agentCallService(cmdAgentCall)
+		answer, err := agentCallService(withAgentClient(cmdAgentCall, "terminal"))
 		if err != nil {
 			messagef("%s\n", err)
 			endRun(1)
@@ -990,6 +991,23 @@ func jobTitle(args []string) string {
 	}
 	if len(args) == 0 {
 		return "Check"
+	}
+	if len(args) == 3 && args[0] == "-edit_entry" { // the key and the fields, not the edit's JSON
+		var edit TEntryEdit
+		if json.Unmarshal([]byte(args[2]), &edit) == nil {
+			var what []string
+			for f := range edit.Set {
+				what = append(what, f)
+			}
+			sort.Strings(what)
+			for _, g := range edit.Join {
+				what = append(what, "+"+g)
+			}
+			for _, g := range edit.Leave {
+				what = append(what, "−"+g)
+			}
+			return fmt.Sprintf("Edit entry: %s (%s)", args[1], strings.Join(what, ", "))
+		}
 	}
 	title, rest := "", args
 	for name, a := range webActions { // the longest command of an action that the job starts with

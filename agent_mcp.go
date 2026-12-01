@@ -9,7 +9,7 @@
  * Model Context Protocol (JSON-RPC 2.0, one message per line on stdin/stdout), so that an
  * AI agent (a Claude shell, ChatGPT) reads the library through tools. Each tool call is
  * one agent call to the running service (agent_api.go), which is started when it does
- * not run. Read-only: writes come as proposals (19.3).
+ * not run. An agent writes nothing: it proposes changes (bib_propose, agent_proposals.go).
  *
  * For Claude Code:
  *   claude mcp add --scope user bibdb -- $HOME/go/bin/bibdb_manager -base $HOME/BiBTeX/ErikProper -mcp
@@ -68,6 +68,17 @@ func agentCallService(request string) (string, error) {
 	}
 }
 
+// withAgentClient adds the client's name to a call that does not name one.
+func withAgentClient(request, client string) string {
+	var req TAgentRequest
+	if json.Unmarshal([]byte(request), &req) != nil || req.Client != "" {
+		return request
+	}
+	req.Client = client
+	data, _ := json.Marshal(req)
+	return string(data)
+}
+
 // --- the tools ---
 
 // TMCPTool is a tool as MCP lists it.
@@ -119,6 +130,19 @@ var mcpTools = []TMCPTool{
 			"from": {"integer", "first page (default 1)"},
 			"to":   {"integer", "last page (default from+1)"},
 		}, "key")},
+	{"bib_propose", "Propose changes to library entries; the person reviews them in the web UI (accept, reject or adjust per row) and nothing changes until then. Give a reason and the evidence (e.g. the DOI landing page, Crossref, the PDF's first page). Each change: key (global key or alias), field (e.g. title, doi, pages, journal, entrytype, abstract), value (\"\" removes the field). The manager checks each row (entry exists, field fits the type), normalises the values as for any edit, and records the source as this agent. Answers the proposal's id and what the manager found per row.",
+		map[string]any{"type": "object", "required": []string{"reason", "changes"}, "properties": map[string]any{
+			"reason":   map[string]any{"type": "string", "description": "why these changes"},
+			"evidence": map[string]any{"type": "string", "description": "where the new values come from (URLs, sources, quotes)"},
+			"changes": map[string]any{"type": "array", "description": "the changes", "items": map[string]any{
+				"type": "object", "required": []string{"key", "field", "value"}, "properties": map[string]any{
+					"key":   map[string]any{"type": "string", "description": "global key (EP-…) or alias"},
+					"field": map[string]any{"type": "string", "description": "field name (lower case)"},
+					"value": map[string]any{"type": "string", "description": "the new value; empty removes the field"},
+				}}},
+		}}},
+	{"bib_proposal", "A proposal's state and outcome per row (id), or the recent proposals (no id): open, applied (with what the library stored), rejected, failed or undone.",
+		mcpObject(map[string][2]string{"id": {"string", "the proposal's id (p…); none: the recent ones"}})},
 }
 
 // --- JSON-RPC ---
@@ -134,6 +158,10 @@ type mcpError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
+
+// mcpClient is the agent this server serves (its MCP client's name and version, from
+// initialize): each call names it, for the Activity tab.
+var mcpClient = "MCP client"
 
 // mcpProtocolVersions are the MCP versions understood, the latest first.
 var mcpProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
@@ -176,8 +204,15 @@ func handleMCP(msg mcpMessage) (any, *mcpError) {
 	case "initialize":
 		var p struct {
 			ProtocolVersion string `json:"protocolVersion"`
+			ClientInfo      struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"clientInfo"`
 		}
 		json.Unmarshal(msg.Params, &p) //nolint:errcheck
+		if p.ClientInfo.Name != "" {
+			mcpClient = strings.TrimSpace(p.ClientInfo.Name + " " + p.ClientInfo.Version)
+		}
 		version := mcpProtocolVersions[0]
 		for _, v := range mcpProtocolVersions {
 			if v == p.ProtocolVersion {
@@ -188,7 +223,7 @@ func handleMCP(msg mcpMessage) (any, *mcpError) {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "bibdb_manager", "version": AppVersion},
-			"instructions": "The BibTeX library of " + bibTeXBaseName + ", read-only. Identify entries by their global key (EP-…); " +
+			"instructions": "The BibTeX library of " + bibTeXBaseName + ". You read it; you change nothing yourself: bib_propose proposes changes, which the person reviews in the web UI. Identify entries by their global key (EP-…); " +
 				"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text.",
 		}, nil
 	case "ping":
@@ -214,7 +249,7 @@ func mcpCallTool(name string, args json.RawMessage) map[string]any {
 	if _, known := agentCalls[call]; !ok || !known {
 		return mcpToolResult("no tool "+name, true)
 	}
-	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args})
+	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args, Client: mcpClient})
 	answer, err := agentCallService(string(request))
 	if err != nil {
 		return mcpToolResult(err.Error(), true)

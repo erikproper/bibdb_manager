@@ -208,6 +208,15 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 #actjobs td { font-size: 13px; vertical-align: top; }
 #actjobs tr[data-job] { cursor: pointer; }
 #actjobs tr.sel td { background: var(--hover); }
+#actagents td { font-size: 13px; vertical-align: top; }
+.prop { border-top: 1px solid var(--border); padding: 10px 0; }
+.prop:first-child { border-top: none; }
+.prop table td { font-size: 13px; vertical-align: top; }
+.prop td.pold { color: var(--muted, #777); white-space: pre-wrap; max-width: 260px; }
+.prop td input[type=text], .prop td textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.prop .pprob { color: var(--danger); font-size: 12px; }
+.prop .pbar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+#actagents td.failed { color: var(--danger, #c0392b); }
 .report { flex: 1; min-height: 0; overflow: auto; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .report .rstep { font-weight: 600; margin-top: 6px; }
 .report .rwarn { color: var(--warn); }
@@ -323,7 +332,9 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="action" id="dlgopen" hidden>Answer the question</button>
         <button class="action danger" id="dlgstop" hidden title="Stop the job, as Ctrl-C does">Stop</button></div>
     </div>
+    <div class="card" id="propcard" hidden><h2>Proposals from agents <span class="muted" style="font-size:12px">(nothing changes until you apply)</span></h2><div id="props"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
+    <div class="card" id="proprecentcard" hidden><h2>Recent proposals</h2><table class="list" id="proprecent"></table></div>
   </div></section>
   <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div>
     <div class="card"><h2>Homework</h2><div id="homework"><p class="muted">Loading…</p></div></div></div></section>
@@ -345,6 +356,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
           <div class="rsection" id="dlgoutcard" hidden><h3 id="dlgouttitle">Result</h3><div id="dlgout"></div></div></div></div>
       <div class="actside">
         <div class="card"><h2>Tasks so far <span class="muted" style="font-size:12px">(click one for its report)</span></h2><table class="list" id="actjobs"></table></div>
+        <div class="card"><h2>Agents <span class="muted" style="font-size:12px">(what AI agents read, through the bibdb tools)</span></h2><table class="list" id="actagents"><tr><td class="muted">No agent calls since the service started.</td></tr></table></div>
       </div>
     </div>
   </section>
@@ -664,7 +676,59 @@ if (window.EventSource) new EventSource(BASE + "/api/live");
 // ---- The Dialogue tab: the job's questions as pop-ups, its warnings and answers (its result
 // and output are in the Activity tab) ----
 let dlg = null, qOpen = false, qShown = ""; // qShown: the question the pop-up shows (its line and position)
+// ---- proposals from agents (agent_proposals.go): reviewed here, applied as one task ----
+let propSig = "";
+async function loadProposals() {
+  let d;
+  try { d = await get("/api/proposals", "json"); } catch (e) { return; }
+  const sig = JSON.stringify(d.open.map((p) => [p.id, p.state, p.message])) + JSON.stringify(d.recent.map((p) => [p.id, p.state]));
+  if (sig === propSig) return; // re-rendering would lose what is being decided
+  propSig = sig;
+  $("propcard").hidden = !d.open.length;
+  $("props").innerHTML = d.open.map(proposalHTML).join("");
+  for (const el of $("props").querySelectorAll(".prop")) wireProposal(el);
+  $("proprecentcard").hidden = !d.recent.length;
+  $("proprecent").innerHTML = d.recent.map((p) => '<tr><td class="year">' + esc(new Date(p.decided || p.created).toLocaleString()) + "</td><td><b>" + esc(p.id) + "</b> " + esc(p.reason) +
+    '<br><span class="muted">' + esc(p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
+    (p.state === "applied" ? '<button class="plain" data-undo="' + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
+  for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
+}
+function proposalHTML(p) {
+  const rows = p.rows.map((r, i) => {
+    const long = r.field === "abstract" || (r.new || "").length > 80 || (r.old || "").length > 80;
+    const input = long ? '<textarea rows="4" data-v="' + i + '">' + esc(r.new) + "</textarea>" : '<input type="text" data-v="' + i + '" value="' + esc(r.new) + '">';
+    return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (r.key && !(r.problems || []).length ? " checked" : "") + (r.key ? "" : " disabled") + "></td>" +
+      "<td>" + (r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : esc(r.asked_key)) + '<br><span class="muted">' + esc(r.title || "") + "</span></td>" +
+      '<td class="field">' + esc(r.field) + '</td><td class="pold">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + "</td><td>" + input +
+      ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
+  }).join("");
+  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b> from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
+    (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
+    (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
+    '<table class="list"><tr><th></th><th>entry</th><th>field</th><th>now</th><th>proposed (you may adjust it)</th></tr>' + rows + "</table>" +
+    '<div class="pbar"><button class="action" data-do="apply"' + (p.state !== "open" ? " disabled" : "") + '>Apply the ticked rows</button><button class="plain" data-do="reject">Reject all</button><span class="muted pmsg">' + (p.state === "applying" ? "Applying…" : "") + "</span></div></div>";
+}
+function wireProposal(el) {
+  const id = el.dataset.id, say = (m) => { el.querySelector(".pmsg").textContent = m; };
+  for (const a of el.querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
+  el.querySelector('[data-do="reject"]').onclick = () => proposalPost(id, "reject", null, say);
+  el.querySelector('[data-do="apply"]').onclick = () => {
+    const rows = [...el.querySelectorAll("[data-a]")].map((c) => ({ accept: c.checked, value: el.querySelector('[data-v="' + c.dataset.a + '"]').value }));
+    proposalPost(id, "apply", { rows }, say);
+  };
+}
+async function proposalPost(id, action, body, say) {
+  say(action === "apply" ? "Applying…" : action === "undo" ? "Undoing…" : "Rejecting…");
+  try {
+    const r = await fetch(BASE + "/api/proposal/" + encodeURIComponent(id) + "/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    if (!r.ok) { say(await r.text()); return; }
+    const d = await awaitSave(await r.json(), say);
+    say(d.message || "");
+  } catch (e) { lost(e); say(String(e.message || e)); }
+  propSig = ""; loadProposals();
+}
 async function loadActions() {
+  loadProposals();
   try { dlg = await get("/api/actions", "json"); } catch (e) { lost(e); return; }
   const d = dlg;
   // Only a question belongs here (Erik, 2026-11-28): what runs is in the Activity tab.
@@ -974,7 +1038,17 @@ async function awaitSave(d, say) {
 const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
 let actSel = "", actShown = "", actNext = -1, actCurrent = ""; // actSel: a task clicked ("" follows the current one)
 function stateOf(x) { return !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
+// loadAgentCalls lists what the agents read (agent_activity.go), the latest first.
+async function loadAgentCalls() {
+  let calls;
+  try { calls = await get("/api/agentcalls", "json"); } catch (e) { return; }
+  if (!calls.length) return;
+  $("actagents").innerHTML = calls.slice(0, 50).map((c) => '<tr title="' + esc(c.ms + " ms") + '"><td class="year">' + esc(new Date(c.time).toLocaleTimeString()) +
+    "</td><td>" + esc(c.call) + (c.what ? " " + esc(c.what) : "") + '<br><span class="muted">' + esc(c.client) + "</span></td>" +
+    '<td class="key' + (c.failed ? " failed" : "") + '">' + esc(c.outcome) + "</td></tr>").join("");
+}
 async function loadActivity() {
+  loadAgentCalls();
   let list;
   try { list = await get("/api/jobs", "json"); } catch (e) { lost(e); return; }
   const run = list.find((x) => !x.ended);
@@ -1799,6 +1873,8 @@ class EditView {
     q("edgroups").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { b.closest(".groupchip").remove(); this.mark(); } });
     q("edgroupadd").onchange = () => { addGroup(q("edgroupadd").value); q("edgroupadd").value = ""; };
     q("edgroupnew").onkeydown = (e) => { if (e.key === "Enter") { addGroup(q("edgroupnew").value); q("edgroupnew").value = ""; } };
+    q("edabstract").onclick = () => this.showAbstract();
+    if (this.wantAbstract) { this.wantAbstract = false; this.showAbstract(); }
     this.mark();
   }
   groups() { return [...this.panel.querySelectorAll(".edgroups .groupchip")].map((c) => c.dataset.group).sort(); }
@@ -1837,6 +1913,20 @@ class EditView {
       if (!pre) { pre = document.createElement("pre"); pre.className = "edout"; this.panel.querySelector(".editbar").appendChild(pre); }
       pre.textContent = output;
     } else if (pre) pre.remove();
+  }
+  // showAbstract brings up the abstract's box (added when the entry has none), large.
+  showAbstract() {
+    let tr = this.panel.querySelector('table.edit tr[data-field="abstract"]');
+    if (tr && tr.classList.contains("removed")) tr.classList.remove("removed");
+    if (!tr) {
+      tr = document.createElement("tr");
+      tr.dataset.field = "abstract";
+      tr.innerHTML = '<td class="field">abstract</td><td><textarea class="edval" rows="8"></textarea></td><td style="width:32px"><button class="plain edremove" title="Remove this field">×</button></td>';
+      tr.querySelector(".edremove").onclick = () => { tr.remove(); this.mark(); };
+      this.panel.querySelector("table.edit").appendChild(tr);
+    }
+    const ta = tr.querySelector("textarea");
+    ta.rows = 8; ta.scrollIntoView({ block: "center" }); ta.focus();
   }
   async save() {
     if (!this.dirty()) { this.say("Nothing changed."); return; }
@@ -1947,8 +2037,9 @@ function openEditAuthor(id) {
   closePopup();
   showTab(name);
 }
-function openEdit(key) {
+function openEdit(key, abstract) {
   const name = "edit-" + key;
+  if (views[name] && abstract) views[name].showAbstract();
   if (!views[name]) {
     const b = document.createElement("button");
     b.dataset.tab = name;
@@ -1962,9 +2053,36 @@ function openEdit(key) {
     panel.hidden = true;
     document.querySelector("main").appendChild(panel);
     views[name] = new EditView(panel, key);
+    if (abstract) views[name].wantAbstract = true;
   }
   closePopup();
   showTab(name);
+}
+
+// showAbstracts compares an entry's abstract with the others kept for it (from imports, or
+// an older one): use one, drop one, or drop them all (each a task, as an edit is).
+async function showAbstracts(key, box) {
+  let d;
+  try { d = await get("/api/abstracts/" + encodeURIComponent(key), "json"); } catch (e) { lost(e); return; }
+  const when = (t) => t ? new Date(t * 1000).toLocaleDateString() : "";
+  const block = (a, title, buttons) => '<div class="card absitem"><div class="line"><b>' + esc(title) + '</b><span class="muted">' + esc(a.source || "unknown source") +
+    (a.when ? ", " + esc(when(a.when)) : "") + "</span>" + buttons + '</div><div style="white-space:pre-wrap;font-size:13px">' + esc(a.text) + "</div></div>";
+  box.innerHTML = (d.current ? block(d.current, "The entry's abstract", "") : '<p class="muted">The entry has no abstract.</p>') +
+    d.others.map((a, i) => block(a, "Other " + (i + 1), '<span style="flex:1"></span><button class="action" data-absdo="choose" data-md5="' + esc(a.md5) + '">Use this one</button><button class="plain" data-absdo="dismiss" data-md5="' + esc(a.md5) + '">Drop it</button>')).join("") +
+    (d.others.length > 1 ? '<div class="line"><span style="flex:1"></span><button class="plain" data-absdo="dismiss" data-md5="all">Drop all the others</button></div>' : "") +
+    '<div class="muted absmsg"></div>';
+  box.hidden = false;
+  for (const b of box.querySelectorAll("[data-absdo]")) b.onclick = async () => {
+    const say = (m) => { box.querySelector(".absmsg").textContent = m; };
+    say("Working…");
+    try {
+      const r = await fetch(BASE + "/api/abstracts/" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: b.dataset.absdo, md5: b.dataset.md5 }) });
+      if (!r.ok) { say(await r.text()); return; }
+      const res = await awaitSave(await r.json(), say);
+      toast(res.message || "Done.");
+      openEntry(key); // shown afresh
+    } catch (e) { lost(e); say(String(e.message || e)); }
+  };
 }
 
 // ---- pop-ups: an entry, an author; Back goes to the previous one ----
@@ -2105,9 +2223,11 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overl
 
 // ---- clicks inside fragments ----
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-editauthor],[data-copy],[data-mark],[data-start],#stop");
+  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-editauthor],[data-copy],[data-mark],[data-start],#stop");
   if (!el) return;
   e.preventDefault();
+  if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
+  if (el.dataset.abstracts) { showAbstracts(el.dataset.abstracts, el.closest(".line").nextElementSibling); return; }
   if (el.dataset.start) { // an action on this entry or author
     if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
     startAction(el.dataset.start, el.dataset.given ? JSON.parse(el.dataset.given) : []);
@@ -2226,6 +2346,8 @@ else showTab(location.hash.slice(1) || "search");
 <div class="line"><span class="label">Groups</span>{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="muted">none</span>{{end}}</div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
 {{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
+<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
+<div class="abscmp" hidden></div>
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>
   <table>
@@ -2253,11 +2375,12 @@ else showTab(location.hash.slice(1) || "search");
   <table class="edit">
     <tr><td class="field">entry type</td><td><select class="edtype">{{range .Types}}<option{{if eq . $.Type}} selected{{end}}>{{.}}</option>{{end}}</select></td><td></td></tr>
     {{range .Fields}}<tr data-field="{{.Name}}"><td class="field" title="{{if .Required}}required for this type{{end}}">{{.Name}}{{if .Required}} *{{end}}</td>
-      <td><textarea class="edval" rows="{{if .Long}}2{{else}}1{{end}}">{{.Value}}</textarea>{{if .Output}}<div class="out">output: {{.Output}}</div>{{end}}</td>
+      <td><textarea class="edval" rows="{{if eq .Name "abstract"}}8{{else if .Long}}2{{else}}1{{end}}">{{.Value}}</textarea>{{if .Output}}<div class="out">output: {{.Output}}</div>{{end}}</td>
       <td style="width:32px"><button class="plain edremove" title="Remove this field">×</button></td></tr>
     {{end}}
   </table>
   <div class="line" style="margin-top:10px"><select class="edadd" data-bytype="{{.AddableByType}}"><option value="">Add a field…</option>{{range .Addable}}<option>{{.}}</option>{{end}}</select>
+    <button class="plain edabstract" title="Add or edit the abstract (LaTeX)">Abstract</button>
     <span class="muted">* required for the type. A changed field is shown in orange; Save runs bib.field for each.</span></div>
 </div>
 <div class="card"><h2>Groups</h2>

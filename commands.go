@@ -507,6 +507,30 @@ func init() {
 			},
 		},
 		{
+			name:     "choose_abstract",
+			kind:     commandWrite,
+			selected: func() bool { return cmdChooseAbstract },
+			run: func(args []string) {
+				if len(args) != 2 {
+					messageln("Usage: -choose_abstract <key> <md5 of a candidate>")
+					endRun(1)
+				}
+				doChooseAbstract(args)
+			},
+		},
+		{
+			name:     "dismiss_abstract",
+			kind:     commandWrite,
+			selected: func() bool { return cmdDismissAbstract },
+			run: func(args []string) {
+				if len(args) != 2 {
+					messageln("Usage: -dismiss_abstract <key> <md5 of a candidate | all>")
+					endRun(1)
+				}
+				doDismissAbstract(args)
+			},
+		},
+		{
 			name:     "harvest_abstracts",
 			kind:     commandWrite,
 			selected: func() bool { return cmdHarvestAbstracts },

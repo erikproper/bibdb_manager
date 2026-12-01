@@ -145,3 +145,37 @@ func doAddAbstract(args []string) {
 		messagef("Abstract of %s set\n", key)
 	}
 }
+
+// doChooseAbstract makes a candidate key's abstract (-choose_abstract <key> <md5>): by
+// hand, so the one stored becomes a candidate; it keeps the candidate's source.
+func doChooseAbstract(args []string) {
+	if !openLibraryToUpdate() {
+		return
+	}
+	key := resolveUserKey(args[0])
+	var text, source string
+	if bibQueryRow(`SELECT abstract, source FROM entry_abstract_candidates WHERE entry_key = ? AND md5 = ?`, key, args[1]).Scan(&text, &source) != nil {
+		messagef("choose_abstract: %s has no other abstract %s\n", args[0], args[1])
+		endRun(1)
+	}
+	defer func() { abstractSource, abstractByPerson = "import", false }()
+	abstractSource, abstractByPerson = source, true
+	setEntryAbstract(key, text)
+	messagef("Abstract of %s: the one from %s; the old one is kept as a candidate\n", key, source)
+}
+
+// doDismissAbstract drops a candidate of key's abstract, or all (-dismiss_abstract <key>
+// <md5|all>).
+func doDismissAbstract(args []string) {
+	if !openLibraryToUpdate() {
+		return
+	}
+	key := resolveUserKey(args[0])
+	if args[1] == "all" {
+		dbExecSave("dismissAbstract: all", `DELETE FROM entry_abstract_candidates WHERE entry_key = ?`, key)
+		messagef("Other abstracts of %s dropped\n", key)
+		return
+	}
+	dbExecSave("dismissAbstract", `DELETE FROM entry_abstract_candidates WHERE entry_key = ? AND md5 = ?`, key, args[1])
+	messagef("Other abstract %s of %s dropped\n", args[1], key)
+}

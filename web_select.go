@@ -629,6 +629,7 @@ type tWebStep struct {
 	run   func() int
 	then  func(code int) string
 	check func() string // a command's: just before it runs, why it may not (said in its report), or ""
+	from  string        // the task's trigger ("": web UI)
 }
 
 // runWebTasks runs the steps one after the other, each as a task of its own, in one go
@@ -651,6 +652,12 @@ func (s *TService) runWebSteps(steps []tWebStep, more [][]string, dir string, ou
 		}
 		return []string{"(" + st.title + ")"}
 	}
+	fromOf := func(st tWebStep) string {
+		if st.from != "" {
+			return st.from
+		}
+		return "web UI"
+	}
 	titleOf := func(st tWebStep) string {
 		if st.args != nil {
 			return jobTitle(st.args)
@@ -663,7 +670,7 @@ func (s *TService) runWebSteps(steps []tWebStep, more [][]string, dir string, ou
 		s.mu.Unlock()
 		return fmt.Errorf("The service is busy (%s); try again when it is done", running)
 	}
-	job := newJob(titleOf(steps[0]), "web UI")
+	job := newJob(titleOf(steps[0]), fromOf(steps[0]))
 	s.busy, s.ownJob, s.jobStop, s.jobArgs, s.jobFrom = true, false, nil, argsOf(steps[0]), time.Now()
 	s.job = job
 	s.mu.Unlock()
@@ -676,7 +683,7 @@ func (s *TService) runWebSteps(steps []tWebStep, more [][]string, dir string, ou
 		for i, st := range steps {
 			if i > 0 { // the previous task's last lines are in its report: a task of its own
 				flushServiceStderr()
-				job = newJob(titleOf(st), "web UI")
+				job = newJob(titleOf(st), fromOf(st))
 				s.mu.Lock()
 				s.job, s.jobStop = job, nil
 				s.mu.Unlock()

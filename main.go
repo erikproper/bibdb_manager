@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.246"
+const AppVersion = "30.249"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2125,9 +2125,15 @@ func doSetField(args []string) {
 }
 
 // setFieldByHand sets (value "": removes) a field as -set_field does.
+// abstractSourceByHand is the source an abstract set by hand is kept with ("": "edit").
+var abstractSourceByHand string
+
 func setFieldByHand(key, field, value string) {
 	if field == AbstractField { // by hand: it replaces the stored one (abstracts.go)
 		abstractByPerson, abstractSource = true, "edit"
+		if abstractSourceByHand != "" {
+			abstractSource = abstractSourceByHand
+		}
 		defer func() { abstractByPerson, abstractSource = false, "import" }()
 		setEntryAbstract(key, value)
 		return
@@ -2155,9 +2161,10 @@ func setFieldByHand(key, field, value string) {
 // TEntryEdit is what -edit_entry applies (the web UI's Save, 22.3c): fields to
 // set ("" removes one; "entrytype" for the type), groups to join and leave.
 type TEntryEdit struct {
-	Set   map[string]string `json:"set"`
-	Join  []string          `json:"join"`
-	Leave []string          `json:"leave"`
+	Set    map[string]string `json:"set"`
+	Join   []string          `json:"join"`
+	Leave  []string          `json:"leave"`
+	Source string            `json:"source,omitempty"` // each value's source ("agent: …", agent_proposals.go); "": by hand
 }
 
 // doEditEntry is -edit_entry <key> <json>: an entry's changes in one write
@@ -2181,12 +2188,26 @@ func doEditEntry(args []string) {
 		fields = append(fields, f)
 	}
 	sort.Strings(fields)
+	if edit.Source != "" { // an abstract set by this edit is kept with this source
+		abstractSourceByHand = edit.Source
+		defer func() { abstractSourceByHand = "" }()
+	}
 	if v, ok := edit.Set["entrytype"]; ok && v != "" { // the type first: it decides what fits
 		setFieldByHand(key, "entrytype", v)
 	}
 	for _, f := range fields {
 		if f != "entrytype" {
 			setFieldByHand(key, f, edit.Set[f])
+		}
+	}
+	if edit.Source != "" { // where the values came from (lineage), e.g. an agent's proposal
+		for _, f := range fields {
+			if f == AbstractField || f == "author" || f == "editor" {
+				continue
+			}
+			if v := Library.EntryFieldValueity(key, f); v != "" {
+				Library.setLineage(key, f, v, edit.Source, false)
+			}
 		}
 	}
 	for _, g := range edit.Leave {
@@ -4089,6 +4110,8 @@ var (
 	cmdSetField                 bool
 	cmdHarvestAbstracts         bool
 	cmdAddAbstract              bool
+	cmdChooseAbstract           bool
+	cmdDismissAbstract          bool
 	cmdCheckDOIs                bool
 	cmdCheckURLs                bool
 	cmdEditEntry                bool
@@ -4233,6 +4256,8 @@ func main() {
 	flag.BoolVar(&cmdURLCheckFromStart, "url_check_from_start", false, "with -check_urls: begin at the first URL, not where the last check stopped")
 	flag.BoolVar(&cmdCheckDOIs, "check_dois", false, "check at doi.org that the DOIs are registered (going on where the last check stopped)")
 	flag.BoolVar(&cmdDOICheckFromStart, "doi_check_from_start", false, "with -check_dois: begin at the first DOI, not where the last check stopped")
+	flag.BoolVar(&cmdChooseAbstract, "choose_abstract", false, "make one of an entry's other abstracts its abstract: -choose_abstract <key> <md5> (the old one is kept as a candidate)")
+	flag.BoolVar(&cmdDismissAbstract, "dismiss_abstract", false, "drop one of an entry's other abstracts, or all: -dismiss_abstract <key> <md5|all>")
 	flag.BoolVar(&cmdAddAbstract, "add_abstract", false, "set an entry's abstract from a file: -add_abstract <key> <file> (the old one is kept as a candidate)")
 	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
 	flag.BoolVar(&cmdSetField, "set_field", false, "set a field on an entry: -set_field <key> <field> [<value>] (omit value to clear)")

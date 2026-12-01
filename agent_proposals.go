@@ -1,0 +1,558 @@
+/*
+ *
+ * Module:    bibdb_manager
+ * Component:
+ * - service
+ *   - agent_proposals
+ *
+ * Proposals (step 19.3, Erik, 2026-12-01): an agent never writes the library; it proposes a
+ * change set (entry, field, new value; a reason and the evidence), and the person decides.
+ *
+ * - The agent proposes (agent call "propose", MCP tool bib_propose). The manager checks
+ *   each row against the library: the entry exists (keys and aliases resolved), the field
+ *   fits the entry's type, a type is a known one, the value is not the stored one; it
+ *   records the current value with it. The answer: the proposal's id, its rows with what
+ *   the manager found, and where the person reviews it.
+ * - The person reviews it in the web UI's Dialogue tab (Proposals from agents): per row
+ *   accept, reject or adjust the value; Apply, or Reject all.
+ * - Apply is one task (the edit form's save path, -edit_entry per entry), its trigger
+ *   "agent: <client>" in the Activity tab. The manager normalises and maps the values as
+ *   for any edit; each value's source is recorded as "agent: <client> (proposal pN)". Just
+ *   before it runs it checks that no entry changed since the proposal.
+ * - Undo sets the old values back, when the entries still hold what the proposal stored.
+ * - The agent reads the outcome (agent call "proposal", bib_proposal).
+ *
+ * Proposals are kept in <local DB folder>/<library>.proposals.json (not in the library:
+ * they are not the library's data, and are written outside its write sessions).
+ *
+ * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
+ *
+ * Version of: 01.12.2026
+ *
+ */
+
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	proposalsExtension = ".proposals.json"
+	proposalsRetained  = 200 // closed proposals kept (open ones always)
+	proposalRowsMax    = 500
+
+	proposalOpen     = "open"
+	proposalApplying = "applying"
+	proposalApplied  = "applied"
+	proposalRejected = "rejected"
+	proposalFailed   = "failed"
+	proposalUndone   = "undone"
+)
+
+// TProposalChange is a row as an agent proposes it.
+type TProposalChange struct {
+	Key   string `json:"key"`
+	Field string `json:"field"`
+	Value string `json:"value"` // "" removes the field
+}
+
+// TProposalRow is a row as the manager keeps it.
+type TProposalRow struct {
+	Asked    string   `json:"asked_key"` // the key as the agent gave it
+	Key      string   `json:"key"`       // the global key ("" when there is no such entry)
+	Title    string   `json:"title,omitempty"`
+	Field    string   `json:"field"`
+	Old      string   `json:"old"`
+	New      string   `json:"new"`
+	Problems []string `json:"problems,omitempty"` // why it cannot be applied as it is
+	Decision string   `json:"decision,omitempty"` // accepted, rejected
+	Value    string   `json:"value,omitempty"`    // the value accepted (the person may adjust it)
+	Stored   string   `json:"stored,omitempty"`   // what the library stored (normalised)
+	Outcome  string   `json:"outcome,omitempty"`
+}
+
+// TProposal is a change set from an agent.
+type TProposal struct {
+	ID       string         `json:"id"`
+	Client   string         `json:"client"`
+	Created  time.Time      `json:"created"`
+	Reason   string         `json:"reason"`
+	Evidence string         `json:"evidence,omitempty"`
+	State    string         `json:"state"`
+	Decided  time.Time      `json:"decided,omitzero"`
+	Message  string         `json:"message,omitempty"`
+	Rows     []TProposalRow `json:"rows"`
+}
+
+var (
+	proposalsMu     sync.Mutex
+	proposals       []*TProposal // oldest first
+	proposalsLoaded bool
+	proposalCount   int
+)
+
+func proposalsPath() string { return localDBFolder + bibTeXBaseName + proposalsExtension }
+
+// loadProposals reads the kept proposals, once (proposalsMu held).
+func loadProposals() {
+	if proposalsLoaded {
+		return
+	}
+	proposalsLoaded = true
+	data, err := os.ReadFile(proposalsPath())
+	if err != nil {
+		return
+	}
+	if json.Unmarshal(data, &proposals) != nil {
+		fmt.Fprintf(os.Stderr, "%s: not readable; proposals start afresh\n", proposalsPath())
+		proposals = nil
+	}
+	for _, p := range proposals {
+		var n int
+		if fmt.Sscanf(p.ID, "p%d", &n); n > proposalCount {
+			proposalCount = n
+		}
+		if p.State == proposalApplying { // the service stopped while it applied
+			p.State, p.Message = proposalOpen, "The service stopped while this was applied; check the entries before applying again."
+		}
+	}
+}
+
+// saveProposals writes them, dropping the oldest closed ones (proposalsMu held).
+func saveProposals() {
+	closed := 0
+	for _, p := range proposals {
+		if p.State != proposalOpen {
+			closed++
+		}
+	}
+	if closed > proposalsRetained {
+		kept := proposals[:0]
+		for _, p := range proposals {
+			if p.State != proposalOpen && closed > proposalsRetained {
+				closed--
+				continue
+			}
+			kept = append(kept, p)
+		}
+		proposals = kept
+	}
+	data, _ := json.MarshalIndent(proposals, "", "  ")
+	tmp := proposalsPath() + ".tmp"
+	if os.WriteFile(tmp, data, 0o600) == nil {
+		os.Rename(tmp, proposalsPath()) //nolint:errcheck
+	}
+}
+
+func findProposal(id string) *TProposal {
+	for _, p := range proposals {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
+}
+
+// copyProposal is p as it is now, for an answer outside the lock.
+func copyProposal(p *TProposal) TProposal {
+	c := *p
+	c.Rows = append([]TProposalRow{}, p.Rows...)
+	return c
+}
+
+// --- proposing (agent calls) ---
+
+var reFieldName = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
+
+// proposalNotFields are what a proposal cannot change: the key, and what the manager
+// keeps itself.
+var proposalNotFields = map[string]bool{"key": true, "entry_key": true, LocalURLField: true}
+
+func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	if strings.TrimSpace(a.Reason) == "" {
+		return nil, fmt.Errorf("propose: give a reason (why these changes)")
+	}
+	if len(a.Changes) == 0 {
+		return nil, fmt.Errorf("propose: no changes")
+	}
+	if len(a.Changes) > proposalRowsMax {
+		return nil, fmt.Errorf("propose: at most %d changes in one proposal", proposalRowsMax)
+	}
+	p := &TProposal{Client: a.client, Created: time.Now(), Reason: strings.TrimSpace(a.Reason),
+		Evidence: strings.TrimSpace(a.Evidence), State: proposalOpen}
+	states := map[string]*TEditState{}
+	newType := map[string]string{}
+	for _, c := range a.Changes { // a type change first: it decides which fields fit
+		if strings.ToLower(strings.TrimSpace(c.Field)) == "entrytype" {
+			if k := agentResolveKey(ro, c.Key); k != "" {
+				newType[k] = strings.ToLower(strings.TrimSpace(c.Value))
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range a.Changes {
+		row := TProposalRow{Asked: c.Key, Field: strings.ToLower(strings.TrimSpace(c.Field)), New: strings.TrimSpace(c.Value)}
+		row.Key = agentResolveKey(ro, c.Key)
+		switch {
+		case row.Key == "":
+			row.Problems = append(row.Problems, "no such entry: "+c.Key)
+		case !reFieldName.MatchString(row.Field) || proposalNotFields[row.Field]:
+			row.Problems = append(row.Problems, "not a field that can be proposed: "+c.Field)
+		}
+		if row.Key != "" {
+			st := states[row.Key]
+			if st == nil {
+				if read, ok := readEditState(ro, row.Key); ok {
+					st = &read
+					states[row.Key] = st
+				}
+			}
+			if st != nil {
+				row.Old = st.Fields[row.Field]
+				if row.Field == "entrytype" {
+					row.Old = st.Type
+				}
+				row.Title = st.Fields["title"]
+				typ := st.Type
+				if t := newType[row.Key]; t != "" {
+					typ = t
+				}
+				switch {
+				case row.Field == "entrytype":
+					if _, known := BibTeXAllowedEntryFields[row.New]; !known {
+						row.Problems = append(row.Problems, "not a known entry type: "+row.New)
+					}
+				case row.New != "" && row.Field != AbstractField && !BibTeXAllowedEntryFields[typ].Set().Contains(row.Field):
+					row.Problems = append(row.Problems, fmt.Sprintf("@%s has no field %s", typ, row.Field))
+				}
+			}
+		}
+		if row.Key != "" && row.New == row.Old {
+			continue // nothing to change
+		}
+		if id := row.Key + "\x00" + row.Field; seen[id] && row.Key != "" {
+			row.Problems = append(row.Problems, "proposed twice in this proposal (the first is kept)")
+		} else {
+			seen[id] = true
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	if len(p.Rows) == 0 {
+		return map[string]any{"proposal": nil, "message": "Nothing to propose: every value is already the stored one."}, nil
+	}
+	proposalsMu.Lock()
+	loadProposals()
+	proposalCount++
+	p.ID = fmt.Sprintf("p%d", proposalCount)
+	proposals = append(proposals, p)
+	saveProposals()
+	out := copyProposal(p)
+	proposalsMu.Unlock()
+	answer := map[string]any{"proposal": out,
+		"message": "Proposed: the person reviews it in the web UI's Dialogue tab (accept, reject or adjust per row); nothing changes until then. Ask bib_proposal for its outcome."}
+	if s != nil && s.web != nil {
+		answer["review"] = s.web.URL() + "#dialogue"
+	}
+	return answer, nil
+}
+
+// agentProposal is one proposal (id), or the recent ones.
+func agentProposal(_ *TService, _ *sql.DB, a TAgentArgs) (any, error) {
+	proposalsMu.Lock()
+	defer proposalsMu.Unlock()
+	loadProposals()
+	if a.ID != "" {
+		p := findProposal(a.ID)
+		if p == nil {
+			return nil, fmt.Errorf("no proposal %s", a.ID)
+		}
+		return copyProposal(p), nil
+	}
+	var list []map[string]any
+	for i := len(proposals) - 1; i >= 0 && len(list) < 20; i-- {
+		p := proposals[i]
+		list = append(list, map[string]any{"id": p.ID, "client": p.Client, "created": p.Created, "state": p.State,
+			"reason": p.Reason, "rows": len(p.Rows)})
+	}
+	return map[string]any{"proposals": list}, nil
+}
+
+// --- the web UI ---
+
+// handleProposals lists the open proposals and the recent closed ones (GET /api/proposals).
+func (w *TWebUI) handleProposals(rw http.ResponseWriter, _ *http.Request) {
+	proposalsMu.Lock()
+	loadProposals()
+	open, recent := []TProposal{}, []TProposal{}
+	for i := len(proposals) - 1; i >= 0; i-- {
+		switch p := proposals[i]; {
+		case p.State == proposalOpen || p.State == proposalApplying:
+			open = append(open, copyProposal(p))
+		case len(recent) < 20:
+			recent = append(recent, copyProposal(p))
+		}
+	}
+	proposalsMu.Unlock()
+	writeJSON(rw, map[string]any{"open": open, "recent": recent})
+}
+
+// handleProposal decides on a proposal: POST /api/proposal/<id>/apply (the rows: accept
+// and value each), /reject, /undo.
+func (w *TWebUI) handleProposal(rw http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(rw, "not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/proposal/"), "/")
+	switch action {
+	case "apply":
+		var req struct {
+			Rows []struct {
+				Accept bool   `json:"accept"`
+				Value  string `json:"value"`
+			} `json:"rows"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4<<20)).Decode(&req) != nil {
+			http.Error(rw, "not a valid request", http.StatusBadRequest)
+			return
+		}
+		accept := make([]bool, len(req.Rows))
+		values := make([]string, len(req.Rows))
+		for i, row := range req.Rows {
+			accept[i], values[i] = row.Accept, row.Value
+		}
+		w.applyProposal(rw, id, accept, values)
+	case "reject":
+		proposalsMu.Lock()
+		loadProposals()
+		p := findProposal(id)
+		if p == nil || p.State != proposalOpen {
+			proposalsMu.Unlock()
+			http.Error(rw, "no open proposal "+id, http.StatusNotFound)
+			return
+		}
+		p.State, p.Decided, p.Message = proposalRejected, time.Now(), "Rejected."
+		for i := range p.Rows {
+			p.Rows[i].Decision = "rejected"
+		}
+		saveProposals()
+		proposalsMu.Unlock()
+		writeJSON(rw, map[string]any{"ok": true, "message": "Proposal " + id + " rejected."})
+	case "undo":
+		w.undoProposal(rw, id)
+	default:
+		http.NotFound(rw, r)
+	}
+}
+
+// proposalStale says which rows' entries no longer hold the value the proposal (or, for
+// an undo, the apply) found: "" when none.
+func proposalStale(rows []TProposalRow, expect func(TProposalRow) string) string {
+	ro, err := openReadOnly()
+	if err != nil {
+		return err.Error()
+	}
+	defer ro.Close()
+	var changed []string
+	for _, row := range rows {
+		st, ok := readEditState(ro, row.Key)
+		now := st.Fields[row.Field]
+		if row.Field == "entrytype" {
+			now = st.Type
+		}
+		if !ok || now != expect(row) {
+			changed = append(changed, row.Key+" "+row.Field)
+		}
+	}
+	return strings.Join(changed, ", ")
+}
+
+// proposalEdits groups rows into one -edit_entry per entry, with source as each value's
+// source; value gives a row's value.
+func proposalEdits(rows []TProposalRow, source string, value func(TProposalRow) string) [][]string {
+	edits := map[string]*TEntryEdit{}
+	var keys []string
+	for _, row := range rows {
+		e := edits[row.Key]
+		if e == nil {
+			e = &TEntryEdit{Set: map[string]string{}, Source: source}
+			edits[row.Key] = e
+			keys = append(keys, row.Key)
+		}
+		e.Set[row.Field] = value(row)
+	}
+	sort.Strings(keys)
+	var cmds [][]string
+	for _, k := range keys {
+		data, _ := json.Marshal(edits[k])
+		cmds = append(cmds, []string{"-edit_entry", k, string(data)})
+	}
+	return cmds
+}
+
+// readStored is what the library holds now for each row (after an apply or undo).
+func readStored(rows []TProposalRow) []string {
+	out := make([]string, len(rows))
+	ro, err := openReadOnly()
+	if err != nil {
+		return out
+	}
+	defer ro.Close()
+	for i, row := range rows {
+		if st, ok := readEditState(ro, row.Key); ok {
+			out[i] = st.Fields[row.Field]
+			if row.Field == "entrytype" {
+				out[i] = st.Type
+			}
+		}
+	}
+	return out
+}
+
+func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool, values []string) {
+	proposalsMu.Lock()
+	loadProposals()
+	p := findProposal(id)
+	if p == nil || p.State != proposalOpen {
+		proposalsMu.Unlock()
+		http.Error(rw, "no open proposal "+id, http.StatusNotFound)
+		return
+	}
+	if len(accept) != len(p.Rows) {
+		proposalsMu.Unlock()
+		http.Error(rw, "the proposal's rows changed; reload the Dialogue tab", http.StatusConflict)
+		return
+	}
+	var chosen []TProposalRow
+	var chosenAt []int
+	for i := range p.Rows {
+		row := p.Rows[i]
+		if !accept[i] || row.Key == "" {
+			continue
+		}
+		row.Value = strings.TrimSpace(values[i])
+		if row.Value == row.Old {
+			continue
+		}
+		chosen, chosenAt = append(chosen, row), append(chosenAt, i)
+	}
+	if len(chosen) == 0 {
+		proposalsMu.Unlock()
+		http.Error(rw, "No row accepted (or every accepted value is the stored one): use Reject to close the proposal.", http.StatusBadRequest)
+		return
+	}
+	if stale := proposalStale(chosen, func(r TProposalRow) string { return r.Old }); stale != "" {
+		proposalsMu.Unlock()
+		http.Error(rw, "Not applied: changed since the proposal: "+stale+". Ask the agent for a fresh proposal.", http.StatusConflict)
+		return
+	}
+	p.State = proposalApplying
+	saveProposals()
+	client := p.Client
+	proposalsMu.Unlock()
+
+	source := fmt.Sprintf("agent: %s (proposal %s)", client, id)
+	cmds := proposalEdits(chosen, source, func(r TProposalRow) string { return r.Value })
+	cwd, _ := os.Getwd()
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: "agent: " + client + ", proposal " + id,
+		check: func() string {
+			if stale := proposalStale(chosen, func(r TProposalRow) string { return r.Old }); stale != "" {
+				return "Not applied: changed while the proposal waited: " + stale
+			}
+			return ""
+		},
+		outcome: func(codes []int) (bool, string) {
+			ok := len(codes) == len(cmds) && codes[len(codes)-1] == 0
+			stored := readStored(chosen)
+			proposalsMu.Lock()
+			defer proposalsMu.Unlock()
+			p.Decided = time.Now()
+			for i := range p.Rows {
+				p.Rows[i].Decision = "rejected"
+			}
+			for n, i := range chosenAt {
+				row := &p.Rows[i]
+				row.Decision, row.Value, row.Stored = "accepted", chosen[n].Value, stored[n]
+				switch {
+				case !ok:
+					row.Outcome = "not applied"
+				case row.Stored == row.Value:
+					row.Outcome = "applied"
+				default:
+					row.Outcome = "applied; the library stored it as: " + row.Stored
+				}
+			}
+			if ok {
+				p.State = proposalApplied
+				p.Message = fmt.Sprintf("Applied: %d change%s.", len(chosen), map[bool]string{true: "", false: "s"}[len(chosen) == 1])
+			} else {
+				p.State = proposalFailed
+				p.Message = "Not applied: see the task's report in the Activity tab."
+				if len(codes) == 0 {
+					p.Message = "Not applied: the entries changed before it could run."
+				}
+			}
+			saveProposals()
+			return ok, p.Message
+		}}
+	w.answerSave(rw, v)
+}
+
+func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
+	proposalsMu.Lock()
+	loadProposals()
+	p := findProposal(id)
+	if p == nil || p.State != proposalApplied {
+		proposalsMu.Unlock()
+		http.Error(rw, "no applied proposal "+id, http.StatusNotFound)
+		return
+	}
+	var rows []TProposalRow
+	for _, row := range p.Rows {
+		if row.Decision == "accepted" {
+			rows = append(rows, row)
+		}
+	}
+	proposalsMu.Unlock()
+	if stale := proposalStale(rows, func(r TProposalRow) string { return r.Stored }); stale != "" {
+		http.Error(rw, "Cannot undo: changed since the proposal was applied: "+stale, http.StatusConflict)
+		return
+	}
+	cmds := proposalEdits(rows, "undo of proposal "+id, func(r TProposalRow) string { return r.Old })
+	cwd, _ := os.Getwd()
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: "web UI: undo of proposal " + id,
+		check: func() string {
+			if stale := proposalStale(rows, func(r TProposalRow) string { return r.Stored }); stale != "" {
+				return "Not undone: changed since the proposal was applied: " + stale
+			}
+			return ""
+		},
+		outcome: func(codes []int) (bool, string) {
+			ok := len(codes) == len(cmds) && codes[len(codes)-1] == 0
+			proposalsMu.Lock()
+			defer proposalsMu.Unlock()
+			if ok {
+				p.State, p.Message = proposalUndone, "Undone: the old values are back."
+				for i := range p.Rows {
+					if p.Rows[i].Decision == "accepted" {
+						p.Rows[i].Outcome = "undone"
+					}
+				}
+			} else {
+				p.Message = "Not undone: see the task's report in the Activity tab."
+			}
+			saveProposals()
+			return ok, p.Message
+		}}
+	w.answerSave(rw, v)
+}
