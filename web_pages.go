@@ -1203,7 +1203,9 @@ class SearchView {
     this.only = false; this.started = false; this.seenLayout = -1;
     // The fixed columns, before those of the layout: in a Select tab the selection (tick and
     // copy), and the PDF.
-    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : [["pdf", 42]];
+    // In the Search tab, last (just before the layout's columns, the year first), a tick
+    // per entry for the merge tray (Erik, 2026-12-01).
+    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : [["pdf", 42], ["merge", 50]];
     this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
     const el = this.el;
     el.gridbox.addEventListener("scroll", () => {
@@ -1236,8 +1238,12 @@ class SearchView {
     });
     el.grid.addEventListener("click", (e) => {
       const tr = e.target.closest("tbody tr[data-key]");
-      if (!tr || e.target.closest(".tick, button, a") || String(window.getSelection())) return;
+      if (!tr || e.target.closest(".tick, .mergetick, button, a") || String(window.getSelection())) return;
       openEntry(tr.dataset.key);
+    });
+    el.grid.addEventListener("change", (e) => {
+      const box = e.target.closest(".mergetick");
+      if (box) markForMerge("entries", box.closest("tr[data-key]").dataset.key);
     });
     el.groupadd.onchange = () => { const g = el.groupadd.value; if (g) { this.groups.add(g); this.reload(); } };
     q("resetcols").onclick = () => { layout = JSON.parse(JSON.stringify(defaultLayout)); saveLayout(); this.reload(); };
@@ -1271,6 +1277,12 @@ class SearchView {
     for (const [name] of this.fixed) {
       const th = document.createElement("th");
       th.className = "op";
+      if (name === "merge") { // not sorted on: the tray is the browser's
+        th.title = "Tick the entries to merge (the tray at the bottom); with two or more, Merge in the tray or an entry's pop-up";
+        th.textContent = "merge";
+        tr.appendChild(th);
+        continue;
+      }
       th.title = name === "sel" ? "Selected: sort on it" : "PDF: sort on having one";
       th.innerHTML = (name === "sel" ? '<span class="headtick">✓</span>' : PDFICON) +
         (this.sortKey() === name ? ((this.selSort ? this.selDesc : layout.desc) ? " ▼" : " ▲") : "");
@@ -1372,7 +1384,8 @@ class SearchView {
       html.push('<tr data-key="' + esc(r.k) + '">' + (this.sel ? '<td class="op">' + this.tickHTML(r.t) + this.copyHTML(r) + "</td>" : "") + '<td class="op">' +
         (r.pdf ? '<button class="rowpdf" data-pdf="' + esc(r.k) + '" title="Open the PDF">' + PDFICON + "</button><span></span>"
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
-               : r.link ? fieldIconHTML(r.link) : "") + "</td>");
+               : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
+        (this.sel ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>"));
       for (const c of layout.cols) {
         const v = r.cells[c] || "";
         html.push("<td" + (r.inh[c] ? ' class="inh"' : "") + ' title="' + esc(v) + '">' + esc(v) + "</td>");
@@ -1720,6 +1733,17 @@ function showTray() {
       else openMerge(b.dataset.kind); }); }
   t.innerHTML = trayHTML();
   t.className = mergeTray.entries.length || mergeTray.authors.length ? "show" : "";
+  showMergeState();
+}
+// showMergeState puts the tray in the Search tab's merge ticks and enables the pop-ups'
+// Merge buttons (two or more marked).
+function showMergeState() {
+  for (const box of document.querySelectorAll("input.mergetick")) box.checked = mergeTray.entries.includes(box.closest("tr[data-key]").dataset.key);
+  for (const b of document.querySelectorAll("button[data-mergenow]")) {
+    const n = mergeTray[b.dataset.mergenow].length;
+    b.disabled = n < 2;
+    b.textContent = n >= 2 ? "Merge (" + n + ")" : "Merge";
+  }
 }
 function markForMerge(kind, key) {
   const list = mergeTray[kind];
@@ -2111,6 +2135,7 @@ function popup(title, html, push) {
   if (!push) stack = [];
   $("mtitle").textContent = title;
   $("mbody").innerHTML = html;
+  showMergeState();
   $("mbody").scrollTop = 0;
   for (const a of $("mbody").querySelectorAll('a[href^="http"]')) { a.target = "_blank"; a.rel = "noopener"; }
   $("mback").style.visibility = stack.length > 1 ? "visible" : "hidden";
@@ -2243,7 +2268,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overl
 
 // ---- clicks inside fragments ----
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-editauthor],[data-copy],[data-mark],[data-start],#stop");
+  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -2263,6 +2288,7 @@ document.addEventListener("click", async (e) => {
     return;
   }
   if (el.dataset.mark) { markForMerge(el.dataset.mark, el.dataset.key); return; }
+  if (el.dataset.mergenow) { closePopup(); openMerge(el.dataset.mergenow); return; }
   if (el.dataset.getpdf) { downloadPDF(el.dataset.getpdf); return; }
   if (el.dataset.copy) {
     try { await navigator.clipboard.writeText(el.dataset.copy); toast("Copied: " + el.dataset.copy); }
@@ -2368,6 +2394,7 @@ else showTab(location.hash.slice(1) || "search");
 {{define "entry"}}
 <div class="line"><button class="plain" data-edit="{{.Key}}" title="Edit this entry in an edit tab">Edit</button>
   <button class="plain" data-mark="entries" data-key="{{.Key}}" title="Collect it for a merge (the tray at the bottom)">Mark for merge</button>
+  <button class="plain" data-mergenow="entries" disabled title="Compare and merge the marked entries (two or more)">Merge</button>
   <button class="plain" data-start="check_entry" data-given="{{given .Key}}" title="Run the checks on this entry (in the Activity tab)">Check</button>
   <span style="flex:1"></span>
   <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
@@ -2443,7 +2470,8 @@ else showTab(location.hash.slice(1) || "search");
 
 {{define "author"}}
 <div class="line"><button class="plain" data-editauthor="{{.ID}}" title="Edit this contributor in an edit tab">Edit</button>
-  <button class="plain" data-mark="authors" data-key="{{.ID}}" title="Collect them for a merge (the tray at the bottom)">Mark for merge</button></div>
+  <button class="plain" data-mark="authors" data-key="{{.ID}}" title="Collect them for a merge (the tray at the bottom)">Mark for merge</button>
+  <button class="plain" data-mergenow="authors" disabled title="Compare and merge the marked contributors (two or more)">Merge</button></div>
 <div class="card">
   <h2>{{tex .Name}} <span class="muted key">{{.ID}}</span></h2>
   <table class="list">
