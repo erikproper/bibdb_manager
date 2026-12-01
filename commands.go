@@ -483,6 +483,12 @@ func init() {
 			},
 		},
 		{
+			name:     "check_urls",
+			kind:     commandWrite,
+			selected: func() bool { return cmdCheckURLs },
+			run:      func(args []string) { doCheckURLs() },
+		},
+		{
 			name:     "check_dois",
 			kind:     commandWrite,
 			selected: func() bool { return cmdCheckDOIs },

@@ -53,6 +53,8 @@ var movedOptions = map[string]string{
 	"pdf_check_from_start":       "Tasks, PDF: Check from the start",
 	"doi_check_from_start":       "Tasks, DOI: Check from the start",
 	"check_dois":                 "Tasks, DOI: Check",
+	"check_urls":                 "Tasks, URL: Check",
+	"url_check_from_start":       "Tasks, URL: Check from the start",
 	"merge_contributors":         "a contributor's pop-up, Mark for merge",
 	"merge_orcid_duplicates":     "Tasks, Contributors: Merge ORCID duplicates",
 	"remove_from_group":          "an entry's Edit tab, Groups",

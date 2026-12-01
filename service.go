@@ -778,8 +778,8 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 
 	// An interactive check or fix asked for at a terminal runs in the web UI's Actions
 	// tab (Erik, 2026-11-24): its questions as pop-ups there, its summaries in the log.
-	// The command line says so and is free again. A run without a person (a script)
-	// stays on its terminal: it waits for the result.
+	// The command line says so, and waits until it is done (v30.242). A run without a
+	// person (a script) stays on its terminal: it waits for the result.
 	// -merge_entries at a terminal (Erik, 2026-11-24: two keys from a LaTeX source on the
 	// clipboard) opens the Merge tab with those entries side by side, the last one kept:
 	// checked there before the merge.
@@ -808,15 +808,24 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 		if len(args) >= 2 && args[0] == "-base" {
 			args = args[2:]
 		}
-		if err := s.runActionsJob(actionFromCommandLine[name], [][]string{args}, false, nil, req.Cwd); err != nil {
+		// The terminal waits until it is done (Erik, 2026-11-30: back at the prompt, a
+		// sync must be finished), and ends with its outcome and exit code.
+		ended := make(chan int, 1)
+		if err := s.runActionsJob(actionFromCommandLine[name], [][]string{args}, false, func(code int) { ended <- code }, req.Cwd); err != nil {
 			refuse(out, "%s\n", err)
 			return
 		}
 		routed = true
-		out.send(serviceFrame{T: "info", D: fmt.Sprintf("Started in the web UI (%s): its progress and report are in the Activity tab, its questions in the Dialogue tab.\n",
+		out.send(serviceFrame{T: "info", D: fmt.Sprintf("Running in the web UI (%s): its progress and report are in the Activity tab, its questions in the Dialogue tab. Waiting until it is done ...\n",
 			actionFromCommandLine[name])}) //nolint:errcheck
 		s.openWebTab(out, "activity")
-		out.send(serviceFrame{T: "exit"})                               //nolint:errcheck
+		code := <-ended
+		outcome := "done"
+		if code != 0 {
+			outcome = fmt.Sprintf("ended with exit code %d; see its report in the Activity tab", code)
+		}
+		out.send(serviceFrame{T: "info", D: fmt.Sprintf("%s: %s.\n", actionFromCommandLine[name], outcome)}) //nolint:errcheck
+		out.send(serviceFrame{T: "exit", Code: code})                                                        //nolint:errcheck
 		return
 	}
 

@@ -77,6 +77,7 @@ button.action { background: var(--primary); color: var(--primary-text); border: 
                 padding: 8px 16px; font-size: 14px; cursor: pointer; }
 button.action.danger { background: var(--danger); }
 button.action.due { background: var(--warn); color: #000; } /* running it makes sense again (tasks_due.go) */
+a.deadlink { color: var(--bad, #c62828); text-decoration: line-through dotted; } /* a dead URL or unregistered DOI (url_check.go, doi_check.go) */
 button.action:disabled, button.plain:disabled { opacity: .45; cursor: default; }
 button.plain { background: transparent; color: var(--primary); border: 1px solid var(--border); border-radius: 8px;
                padding: 4px 12px; font-size: 13px; cursor: pointer; }
@@ -295,6 +296,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     <div class="card"><h2>DOI</h2><div class="actbtns">
         <button class="plain" data-action="check_dois" title="Check at doi.org that the DOIs are registered, going on where the last check stopped (Stop when it is enough); the number: DOIs found not registered">Check</button>
         <button class="plain" data-action="check_dois_new" title="Check the DOIs from the first one again">Check from the start</button></div>
+    </div>
+    <div class="card"><h2>URL</h2><div class="actbtns">
+        <button class="plain" data-action="check_urls" title="Visit the URLs, going on where the last check stopped (Stop when it is enough): a dead one (404, 410, no such host) that is not needed to find the publication can be dropped; the number: dead URLs not kept">Check</button>
+        <button class="plain" data-action="check_urls_new" title="Check the URLs from the first one again">Check from the start</button></div>
     </div>
     <div class="card"><h2>DBLP</h2><div class="actbtns">
         <button class="plain" data-action="update_dblp" title="Import the DBLP export into the local DBLP cache (downloaded from dblp_url, or from Downloads)">Update cache</button>
@@ -638,7 +643,7 @@ async function pollState() {
   for (const b of document.querySelectorAll("[data-action]")) {
     if (!b.dataset.label) b.dataset.label = b.textContent;
     const n = st.counts ? st.counts[b.dataset.action] : undefined;
-    const pct = st.counts ? (b.dataset.action === "check_pdfs" ? st.counts.check_pdfs_done : b.dataset.action === "check_dois" ? st.counts.check_dois_done : undefined) : undefined; // where the PDF or DOI check goes on
+    const pct = st.counts ? (b.dataset.action === "check_pdfs" ? st.counts.check_pdfs_done : b.dataset.action === "check_dois" ? st.counts.check_dois_done : b.dataset.action === "check_urls" ? st.counts.check_urls_done : undefined) : undefined; // where the PDF or DOI check goes on
     b.textContent = b.dataset.label + (n !== undefined ? " (" + n.toLocaleString() + ")" : "") + (pct !== undefined ? " (" + pct + "% done)" : "");
     // Lit when running it makes sense again (tasks_due.go): entries changed since its last run.
     const due = st.due ? st.due[b.dataset.action] : undefined;
@@ -2226,7 +2231,7 @@ else showTab(location.hash.slice(1) || "search");
   <table>
     {{if .Authors}}<tr><td class="field">author</td><td class="eq">=</td><td>{{"{"}}{{template "people" .Authors}}{{"},"}}</td></tr>{{end}}
     {{if .Editors}}<tr><td class="field">editor</td><td class="eq">=</td><td>{{"{"}}{{template "people" .Editors}}{{"},"}}</td></tr>{{end}}
-    {{range .Fields}}<tr><td class="field">{{.Name}}</td><td class="eq">=</td><td>{{"{"}}{{if .Entry}}<a href="#" data-entry="{{.Entry}}">{{.Value}}</a>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener">{{.Value}}</a>{{else}}{{.Value}}{{end}}{{"},"}}</td></tr>{{end}}
+    {{range .Fields}}<tr><td class="field">{{.Name}}</td><td class="eq">=</td><td>{{"{"}}{{if .Entry}}<a href="#" data-entry="{{.Entry}}">{{.Value}}</a>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener"{{if .Dead}} class="deadlink" title="{{.Dead}}"{{end}}>{{.Value}}</a>{{else}}{{.Value}}{{end}}{{"},"}}</td></tr>{{end}}
     {{if .GroupsField}}<tr><td class="field">groups</td><td class="eq">=</td><td>{{"{"}}{{.GroupsField}}{{"},"}}</td></tr>{{end}}
   </table>
   <div>}</div>

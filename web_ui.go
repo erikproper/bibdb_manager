@@ -563,7 +563,10 @@ func webContributorNames(ro *sql.DB) map[string]string {
 
 // webField is a field on the entry pop-up: a link out (Link), or to another
 // entry's pop-up (Entry).
-type webField struct{ Name, Value, Link, Entry string }
+type webField struct {
+	Name, Value, Link, Entry string
+	Dead                     string // why the link is dead (url_checks, doi_checks): shown in red
+}
 
 func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/frag/entry/")
@@ -604,6 +607,27 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 	if entryType == "" && len(fields) == 0 {
 		http.NotFound(rw, r)
 		return
+	}
+	{ // dead links in red (url_check.go, doi_check.go)
+		var urls, dois []string
+		for _, f := range fields {
+			switch {
+			case f.Name == "doi":
+				dois = append(dois, f.Value)
+			case f.Link != "" && (f.Name == "url" || strings.HasPrefix(f.Name, "url")):
+				urls = append(urls, f.Value)
+			}
+		}
+		dead := deadLinks(ro, urls, dois)
+		for i, f := range fields {
+			if dead[f.Value] {
+				if f.Name == "doi" {
+					fields[i].Dead = "Not registered at doi.org (DOI check)"
+				} else {
+					fields[i].Dead = "Dead: the site answers 404 or 410, or the host does not exist (URL check)"
+				}
+			}
+		}
 	}
 	if a := entryAbstract(ro, key); a != "" { // in a table of its own (abstracts.go), shown with the fields
 		fields = append(fields, webField{Name: AbstractField, Value: a})

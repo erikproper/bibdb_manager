@@ -88,6 +88,10 @@ func NormaliseDOIValue(l *TBibTeXLibrary, rawDOI string) string {
 			trimmedDOI = decoded
 		}
 	}
+	// A DOI taken from a publisher's page URL keeps the page's tail ("…00283.x/full",
+	// Wiley), and one copied from a sentence its full stop ("…05284363."): neither is
+	// part of the DOI (Erik, 2026-11-30: 8 such, all unregistered as stored).
+	trimmedDOI = reDOIPageTail.ReplaceAllString(trimmedDOI, "")
 	// 10.5555 is the ACM Digital Library's prefix for what has no DOI (its URLs carry
 	// it): never registered, so not a DOI (Erik, 2026-11-30: 653 such, none resolved).
 	if strings.HasPrefix(trimmedDOI, unregisteredDOIPrefix) {
@@ -99,6 +103,9 @@ func NormaliseDOIValue(l *TBibTeXLibrary, rawDOI string) string {
 
 // unregisteredDOIPrefix is the ACM Digital Library's DOI-like prefix for items without a DOI.
 const unregisteredDOIPrefix = "10.5555/"
+
+// reDOIPageTail is a publisher page's tail, or a full stop, at the end of a DOI.
+var reDOIPageTail = regexp.MustCompile(`(/(full|abstract|abs|pdf|epdf|pdfdirect)|\.)$`)
 
 func NormaliseURLValue(l *TBibTeXLibrary, rawURL string) string {
 	var trimmedURL string

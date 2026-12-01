@@ -179,6 +179,7 @@ var tablesNotInMemory = map[string]bool{
 	"entry_abstracts":           true, // abstracts.go: read from the database when shown
 	"entry_abstract_candidates": true,
 	"doi_checks":                true, // doi_check.go: read from the database when shown
+	"url_checks":                true, // url_check.go
 	"table_modification_times":  true,
 	"entry_warnings":            true,
 	// Erik, 2026-11-29: these made the next job load the library afresh (about 30 s)

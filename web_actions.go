@@ -275,6 +275,8 @@ var webActions = map[string]TWebAction{
 	"check_pdfs_new":  {"Check PDFs from the start", []string{"-pdf_check_from_start", "-check_pdfs"}, nil},
 	"check_dois":      {"Check DOIs", []string{"-check_dois"}, nil},
 	"check_dois_new":  {"Check DOIs from the start", []string{"-doi_check_from_start", "-check_dois"}, nil},
+	"check_urls":      {"Check URLs", []string{"-check_urls"}, nil},
+	"check_urls_new":  {"Check URLs from the start", []string{"-url_check_from_start", "-check_urls"}, nil},
 	"get_pdfs":        {"Get PDFs from URLs", []string{"-get_pdfs"}, nil},
 	"get_arxiv":       {"Get PDFs from arXiv", []string{"-get_eprint_pdfs", "arXiv"}, nil},
 	"get_pdf":         {"Download PDF", []string{"-get_pdf"}, []string{"an entry's key"}},
@@ -542,6 +544,15 @@ func refreshActionCounts(busy bool) {
 			if p, ok := doiCheckPercent(ro, next); ok {
 				counts["check_dois_done"] = p
 			}
+		}
+		if ro.QueryRow(`SELECT value FROM config WHERE key = ?`, configURLCheckNext).Scan(&next) == nil && next != "" {
+			if p, ok := urlCheckPercent(ro, next); ok {
+				counts["check_urls_done"] = p
+			}
+		}
+		var deadURLs int
+		if ro.QueryRow(`SELECT COUNT(*) FROM url_checks WHERE status = 404 AND kept = 0`).Scan(&deadURLs) == nil && deadURLs > 0 {
+			counts["check_urls"] = deadURLs
 		}
 		var broken int
 		if ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 404 AND kept = 0`).Scan(&broken) == nil && broken > 0 {
