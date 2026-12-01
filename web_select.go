@@ -534,6 +534,25 @@ func (w *TWebUI) handleSelect(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(nil)
+	case "candidates": // the selected entries with DBLP candidates (-1: not known yet)
+		keys, known := s.dblpCandidates()
+		n := len(keys)
+		if !known {
+			n = -1
+		}
+		reply(map[string]any{"candidates": n})
+	case "match": // run the DBLP match for them, questions in the Dialogue tab
+		keys, _ := s.dblpCandidates()
+		if len(keys) == 0 {
+			http.Error(rw, "No selected entry has DBLP candidates.", http.StatusConflict)
+			return
+		}
+		title := fmt.Sprintf("DBLP candidates of %d entr%s in %s", len(keys), map[bool]string{true: "y", false: "ies"}[len(keys) == 1], s.File.Name)
+		if err := w.service.runActionsJob(title, [][]string{append([]string{"-fix_candidates"}, keys...)}, false, nil); err != nil {
+			http.Error(rw, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(map[string]any{"started": len(keys)})
 	case "gitpush":
 		// Three tasks in a row, each with its report (Erik, 2026-11-29): save the .keys
 		// file, sync the .bib file, commit and push the two.
@@ -965,4 +984,26 @@ func (w *TWebUI) handleSelStates(rw http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	writeJSON(rw, out)
+}
+
+// dblpCandidates are the selected entries without a DBLP key that have DBLP candidates;
+// known is false while the library is not loaded, or busy being written.
+func (s *TSelectSession) dblpCandidates() (keys []string, known bool) {
+	s.mu.Lock()
+	var selected []string
+	for _, k := range s.order {
+		if e := s.entries[k]; e != nil && e.State == selectOn {
+			selected = append(selected, k)
+		}
+	}
+	s.mu.Unlock()
+	if serviceLibraryLevel == libraryNotLoaded || !libraryLock.TryRLock() {
+		return nil, false
+	}
+	defer libraryLock.RUnlock()
+	defer func() { recover() }() //nolint:errcheck // a count that needs more than the loaded library is left out
+	if entryCache == nil {
+		return nil, false
+	}
+	return dblpCandidateKeys(selected), true
 }

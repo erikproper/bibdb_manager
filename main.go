@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.266"
+const AppVersion = "30.269"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -1669,6 +1669,30 @@ func countUnresolvedGroups() int {
 	return n
 }
 
+// dblpCandidateKeys are those of keys without a DBLP key that have a DBLP title candidate
+// not yet dismissed (as countDblpCandidates counts them).
+func dblpCandidateKeys(keys []string) []string {
+	var out []string
+	for _, key := range keys {
+		key = Library.MapEntryKey(key)
+		if !Library.EntryExists(key) || Library.EntryFieldValueity(key, DBLPField) != "" {
+			continue
+		}
+		hash := libraryTitleHash(Library.EntryFieldValueity(key, TitleField))
+		if hash == "" {
+			continue
+		}
+		existing := Library.NonDoubleEntries[key]
+		for _, c := range readDblpTitleLinks(hash) {
+			if !existing.Set().Contains(KeyForDBLP(c)) {
+				out = append(out, key)
+				break
+			}
+		}
+	}
+	return out
+}
+
 func countDblpCandidates() int {
 	n := 0
 	forEachBibEntryKey(func(key string) bool {
@@ -1771,10 +1795,26 @@ func reportHomework() {
 // keys already claimed by one variation in the bucket are not offered to another
 // (variation-aware exclusion). Within each bucket, entries that have no DBLP key
 // are offered candidates; entries that already have one are skipped.
-func doFixCandidates() {
+// doFixCandidates is -fix_candidates [key...]: the DBLP candidates of the entries without a
+// DBLP key, offered title bucket by title bucket; with keys, only those entries (a Select
+// tab's "Match DBLP candidates").
+func doFixCandidates(only ...string) {
 	if openLibraryToUpdate() {
+		buckets := Library.TitleIndex
+		var wanted TStringSet
+		if len(only) > 0 {
+			wanted = TStringSetNew()
+			buckets = TStringSetMap{}
+			for _, k := range cleanKeys(only) {
+				k = Library.MapEntryKey(k)
+				if idx := TeXStringIndexer(Library.EntryFieldValueity(k, TitleField)); idx != "" && Library.EntryExists(k) {
+					wanted.Add(k)
+					buckets[idx] = Library.TitleIndex[idx]
+				}
+			}
+		}
 	outer:
-		for _, keySet := range Library.TitleIndex {
+		for _, keySet := range buckets {
 			// Collect canonicals that still need a DBLP key; build exclusion set
 			// from canonicals that already have one.
 			exclusions := TStringSetNew()
@@ -1785,7 +1825,7 @@ func doFixCandidates() {
 				}
 				if d := Library.EntryFieldValueity(k, DBLPField); d != "" {
 					exclusions.Add(normalizeDblpKey(d))
-				} else {
+				} else if len(only) == 0 || wanted.Contains(k) {
 					needDblp = append(needDblp, k)
 				}
 			}

@@ -66,13 +66,14 @@ type TBibGetConfig struct {
 	IncludeURL          bool     `json:"include_url"`
 	DefaultLangIDs      []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
 	UrldateAsNote       bool     `json:"urldate_as_note"`
-	Hyphenations        bool     `json:"hyphenations"`     // insert \- hints from global_folder/hyphenations.csv
-	HarvestTransfer     string   `json:"harvest_transfer"` // harvest: base name of target bib to append resolved keys into
-	PruneResolved       bool     `json:"prune_resolved"`   // harvest: rewrite source bib keeping only pending/skip-content entries
-	TrustedSubset       bool     `json:"trusted_subset"`   // subset: apply changes/adds/deletes without confirmation
-	PDFFiles            string   `json:"pdf_files"`        // subset/full: "" | "global" | "local"
-	Format              string   `json:"format"`           // output dialect: "bibdesk" (default) | "jabref"
-	SyncGroups          []string `json:"groups"`           // group names to sync to main DB; all others stay local
+	ToAppearAsNote      bool     `json:"to_appear_as_note"` // follow: an entry with toappear gets "To appear" in its note
+	Hyphenations        bool     `json:"hyphenations"`      // insert \- hints from global_folder/hyphenations.csv
+	HarvestTransfer     string   `json:"harvest_transfer"`  // harvest: base name of target bib to append resolved keys into
+	PruneResolved       bool     `json:"prune_resolved"`    // harvest: rewrite source bib keeping only pending/skip-content entries
+	TrustedSubset       bool     `json:"trusted_subset"`    // subset: apply changes/adds/deletes without confirmation
+	PDFFiles            string   `json:"pdf_files"`         // subset/full: "" | "global" | "local"
+	Format              string   `json:"format"`            // output dialect: "bibdesk" (default) | "jabref"
+	SyncGroups          []string `json:"groups"`            // group names to sync to main DB; all others stay local
 
 	// Runtime-only (not serialised): all group assignments per canonical key, pre-built
 	// from the .sync state before the write phase. When non-nil, entryGetString uses this
@@ -143,6 +144,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"shorten", json.RawMessage(`false`)},
 		{"shorten_file", json.RawMessage(`""`)},
 		{"urldate_as_note", json.RawMessage(`false`)},
+		{"to_appear_as_note", json.RawMessage(`true`)},
 		{"hyphenations", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
@@ -164,10 +166,11 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		}
 	}
 	cfg := TBibGetConfig{
-		KeyMapping:  true,
-		IncludeDOI:  true,
-		IncludeISBN: true,
-		IncludeURL:  true,
+		KeyMapping:     true,
+		IncludeDOI:     true,
+		IncludeISBN:    true,
+		IncludeURL:     true,
+		ToAppearAsNote: true,
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		messageln("Cannot parse bib.config:", err)
@@ -885,14 +888,20 @@ func (l *TBibTeXLibrary) entryGetString(
 	result += "@" + entry.EntryType() + "{" + outputKey + ",\n"
 
 	// When urldate_as_note is set, fold urldate into the note field.
-	var urldateNote string
-	if cfg.UrldateAsNote {
-		if urldate := entry.FieldValue("urldate"); urldate != "" {
-			if note := entry.FieldValue("note"); note == "" {
-				urldateNote = "Last visited on: " + urldate
-			} else {
-				urldateNote = note + ", last visited on: " + urldate
-			}
+	// When to_appear_as_note is set, an entry with toappear says "To appear" in its note
+	// (Erik, 2026-12-01); before a folded urldate.
+	var urldateNote string // the note as written, when something is folded into it
+	foldedUrldate := false
+	{
+		note, folded := entry.FieldValue("note"), false
+		if cfg.ToAppearAsNote && NormaliseToAppear(nil, entry.FieldValue(ToAppearField)) != "" {
+			note, folded = joinNote(note, "To appear"), true
+		}
+		if urldate := entry.FieldValue("urldate"); cfg.UrldateAsNote && urldate != "" {
+			note, folded, foldedUrldate = joinNote(note, "Last visited on: "+urldate), true, true
+		}
+		if folded {
+			urldateNote = note
 		}
 	}
 
@@ -987,7 +996,11 @@ func (l *TBibTeXLibrary) entryGetString(
 		}
 
 		// urldate_as_note: suppress urldate and original note (written merged after loop).
-		if cfg.UrldateAsNote && urldateNote != "" && (field == "urldate" || field == "note") {
+		if urldateNote != "" && (field == "note" || field == "urldate" && foldedUrldate) {
+			continue
+		}
+		// toappear: folded into the note, or (follow mode, to_appear_as_note off) not written.
+		if field == ToAppearField && cfg.Mode == "follow" {
 			continue
 		}
 
@@ -1607,7 +1620,7 @@ func doGetWithConfig(cfg TBibGetConfig, baseDir string) {
 
 // defaultSyncConfig returns a TBibGetConfig with sensible defaults.
 func defaultSyncConfig() TBibGetConfig {
-	return TBibGetConfig{KeyMapping: true, IncludeDOI: true, IncludeISBN: true, IncludeURL: true}
+	return TBibGetConfig{KeyMapping: true, IncludeDOI: true, IncludeISBN: true, IncludeURL: true, ToAppearAsNote: true}
 }
 
 // renameLegacyConfigKeys drops a bib.config's retired settings, and tells whether it
@@ -1649,6 +1662,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.IncludeResearchgate = true
 		cfg.IncludeAbstract = true
 		cfg.UrldateAsNote = false
+		cfg.ToAppearAsNote = false // the toappear field is written as it is
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false
@@ -2178,4 +2192,12 @@ func appendToKeysFile(alias, canonicalKey string) {
 	}
 	defer f.Close()
 	fmt.Fprintln(f, keysLine(alias, canonicalKey, Library.PreferredKey(canonicalKey)))
+}
+
+// joinNote adds more to a note: "more" alone, or "note, more" (more's first letter lower case).
+func joinNote(note, more string) string {
+	if note == "" {
+		return more
+	}
+	return note + ", " + strings.ToLower(more[:1]) + more[1:]
 }

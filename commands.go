@@ -292,7 +292,7 @@ func init() {
 			kind:     commandWrite,
 			selected: func() bool { return cmdFixCandidates },
 			run: func(args []string) {
-				doFixCandidates()
+				doFixCandidates(args...)
 			},
 		},
 		{

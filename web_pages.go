@@ -378,7 +378,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
 </template>
 <template id="searchtpl">
   <div class="selbar" hidden><b class="selname"></b><span class="selinfo muted"></span>
-    <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="plain selclose">Close</button>
+    <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="action selmatch" hidden>Match DBLP candidates</button><button class="plain selclose">Close</button>
     <span class="selmsg"></span></div>
   <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"><label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> include abstracts</label></div>
   <div class="searchinfo"><span class="count muted"></span><button class="toggle selonly" hidden title="Show only the selected entries (green and amber)">Selection</button>
@@ -1271,8 +1271,10 @@ class SearchView {
       q("selsave").onclick = () => this.selAction("save");
       q("selsync").onclick = () => this.selAction("sync");
       q("selgit").onclick = () => this.selAction("gitpush");
+      q("selmatch").onclick = () => this.matchDblp();
       q("selclose").onclick = () => this.closeSelect();
       this.setInfo(sel);
+      this.checkCandidates();
     }
     if (grp) { // a group's tab: the member ticks; "Members" shows only the members
       el.selbar.hidden = false; el.selonly.hidden = false;
@@ -1288,7 +1290,26 @@ class SearchView {
   }
   show() {
     if (!this.started || this.seenLayout !== layoutVersion) { this.started = true; this.reload(); }
+    if (this.sel) this.checkCandidates(); // a match may have run meanwhile
     this.el.q.focus();
+  }
+  // checkCandidates shows "Match DBLP candidates" only when selected entries have DBLP
+  // candidates (soon after a tick: the ticks may come in a row).
+  checkCandidates(later) {
+    clearTimeout(this.candTimer);
+    this.candTimer = setTimeout(async () => {
+      const b = this.panel.querySelector(".selmatch");
+      try {
+        const d = await this.post("candidates"), n = d.candidates || 0;
+        if (n < 0) { b.hidden = true; this.checkCandidates(true); return; } // the library is loading or busy: again soon
+        b.hidden = n === 0;
+        b.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " DBLP candidates (same title) without a DBLP key: offer them (questions in the Dialogue tab)";
+      } catch (e) { b.hidden = true; }
+    }, later ? 5000 : 0);
+  }
+  async matchDblp() {
+    try { await this.post("match"); this.panel.querySelector(".selmatch").hidden = true; showTab("dialogue"); loadActions(); }
+    catch (e) { lost(e); alert(e.message || e); }
   }
   header() {
     this.seenLayout = layoutVersion;
@@ -1554,11 +1575,12 @@ class SearchView {
       if (slot && row) slot.outerHTML = this.copyHTML(row);
       if (this.only) this.markOnlyStale(true);
       this.setInfo(d.info);
+      this.checkCandidates(true);
       if (d.error) alert(d.error);
     } catch (e) { lost(e); alert(e.message || e); }
   }
   async selAction(action) {
-    try { const d = await this.post(action); this.setInfo(d.info); if (action === "save" || action === "sync" || action === "gitpush") this.reload(); }
+    try { const d = await this.post(action); this.setInfo(d.info); if (action === "save" || action === "sync" || action === "gitpush") { this.reload(); this.checkCandidates(true); } }
     catch (e) { lost(e); alert(e.message || e); }
   }
   async closeSelect() {

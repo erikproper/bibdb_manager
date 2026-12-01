@@ -233,6 +233,8 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 					if _, known := BibTeXAllowedEntryFields[row.New]; !known {
 						row.Problems = append(row.Problems, "not a known entry type: "+row.New)
 					}
+				case row.Field == ToAppearField:
+					row.New = NormaliseToAppear(nil, row.New)
 				case row.Field == DBLPField:
 					row.New = normalizeDblpKey(row.New)
 					row.Problems = append(row.Problems, agentDblpRowProblems(ro, row.Key, row.New)...)

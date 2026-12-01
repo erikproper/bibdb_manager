@@ -98,6 +98,7 @@ const (
 	IgnoreField         = ""
 	PreferredAliasField = "preferredalias"
 	DBLPField           = "dblp"
+	ToAppearField       = "toappear" // "yes": accepted, not yet published (Erik, 2026-12-01)
 	TitleField          = "title"
 	GroupsField         = "groups"
 	JabrefFileField     = "file"
@@ -227,7 +228,7 @@ func init() {
 		DBLPField, "researchgate", "abstract", "keywords",
 		"eprinttype", "eprint", "langid",
 		"url", "urldate", "urloriginal",
-		"withdrawn")
+		"withdrawn", ToAppearField)
 
 	// Needed for what?? Legacy? Import??
 	//BibTeXImportFields.Unite(BibTeXAllowedFields)

@@ -16,6 +16,7 @@
 package main
 
 import (
+	"time"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -370,6 +371,22 @@ func NormaliseGroupsValue(l *TBibTeXLibrary, groups string) string {
 	return groupSet.Stringify()
 }
 
+// NormaliseToAppear is the date an entry became "to appear" (YYYY-MM-DD; Erik, 2026-12-01:
+// after six months the checks ask to check whether it is out). A date stays; any yes
+// ("yes", "true", "to appear", "forthcoming", "in press", …) is today; anything else is no
+// field.
+func NormaliseToAppear(_ *TBibTeXLibrary, value string) string {
+	v := strings.ToLower(strings.Trim(strings.TrimSpace(value), "{}.()"))
+	if IsValidDate(v) {
+		return v
+	}
+	switch v {
+	case "yes", "y", "true", "1", "on", "to appear", "forthcoming", "in press", "accepted":
+		return time.Now().Format(time.DateOnly)
+	}
+	return ""
+}
+
 // langIDAliases map the other names of a language to its babel name (Erik, 2026-12-01:
 // "en", "eng" and "English" are all english, so the default is dropped for each).
 var langIDAliases = map[string]string{
@@ -538,6 +555,7 @@ func init() {
 	fieldNormalisers["issn"] = NormaliseISSNValue
 	fieldNormalisers["journal"] = NormaliseTitleString
 	fieldNormalisers["langid"] = NormaliseLanguageID
+	fieldNormalisers[ToAppearField] = NormaliseToAppear
 	fieldNormalisers["number"] = NormaliseNumberValue
 	fieldNormalisers["organization"] = NormaliseLiteralString
 	fieldNormalisers["pages"] = NormalisePagesValue

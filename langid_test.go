@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestSyncLangID(t *testing.T) {
 	saved := defaultLangID
@@ -29,5 +32,20 @@ func TestSyncLangID(t *testing.T) {
 	}
 	if got := NormaliseLanguageID(nil, "Dut"); got != "dutch" {
 		t.Errorf("NormaliseLanguageID(Dut) = %q, want dutch", got)
+	}
+}
+
+func TestJoinNoteAndToAppear(t *testing.T) {
+	if got := joinNote("", "To appear"); got != "To appear" {
+		t.Errorf("joinNote empty = %q", got)
+	}
+	if got := joinNote("Extended abstract", "To appear"); got != "Extended abstract, to appear" {
+		t.Errorf("joinNote = %q", got)
+	}
+	today := time.Now().Format(time.DateOnly)
+	for in, want := range map[string]string{"yes": today, "True": today, "To appear.": today, "(Forthcoming)": today, "2026-05-01": "2026-05-01", "no": "", "": ""} {
+		if got := NormaliseToAppear(nil, in); got != want {
+			t.Errorf("NormaliseToAppear(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
