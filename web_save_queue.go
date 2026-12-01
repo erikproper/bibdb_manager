@@ -37,6 +37,7 @@ type TWebSave struct {
 	out     *collectSink
 	check   func() string                           // just before it runs: why not (the entry changed), or ""
 	outcome func(codes []int) (ok bool, msg string) // the message for the tab
+	asks    bool                                    // it may ask (a merge with a DBLP record): run as the Actions tab's job, its questions answered in the web UI
 
 	mu      sync.Mutex
 	done    bool
@@ -74,7 +75,11 @@ func (s *TService) saveOrQueue(v *TWebSave) (queued bool, err error) {
 	if s.stopping.Load() {
 		return false, fmt.Errorf("The service is stopping; your changes are not saved")
 	}
-	if !waiting {
+	if !waiting && v.asks { // not waited for: it may wait for an answer in the web UI
+		if err := s.startWebSave(v, func() {}); err == nil {
+			return true, nil
+		}
+	} else if !waiting {
 		done := make(chan struct{})
 		if err := s.startWebSave(v, func() { close(done) }); err == nil {
 			<-done
@@ -95,6 +100,19 @@ func (s *TService) saveOrQueue(v *TWebSave) (queued bool, err error) {
 // startWebSave starts the save's commands as one task; ended is called when it is
 // over. An error: the service is busy.
 func (s *TService) startWebSave(v *TWebSave, ended func()) error {
+	if v.asks {
+		return s.runActionsJob(jobTitle(v.cmds[0]), v.cmds, false, func(code int) {
+			codes := make([]int, len(v.cmds))
+			for i := range codes {
+				codes[i] = code
+			}
+			ok, msg := v.outcome(codes)
+			v.mu.Lock()
+			v.done, v.ok, v.message, v.output = true, ok, msg, strings.TrimSpace(v.out.text())
+			v.mu.Unlock()
+			ended()
+		})
+	}
 	return s.runWebSteps([]tWebStep{{args: v.cmds[0], check: v.check, from: v.from}}, v.cmds[1:], v.dir, v.out, func(codes []int) {
 		ok, msg := v.outcome(codes)
 		v.mu.Lock()
@@ -173,6 +191,8 @@ func (w *TWebUI) answerSave(rw http.ResponseWriter, v *TWebSave) {
 	switch {
 	case err != nil:
 		http.Error(rw, err.Error(), http.StatusConflict)
+	case queued && v.asks:
+		writeJSON(rw, map[string]any{"ok": true, "queued": v.id, "message": "Running; it may ask: answer in the Dialogue tab."})
 	case queued:
 		writeJSON(rw, map[string]any{"ok": true, "queued": v.id, "message": w.service.queuedSaveMessage()})
 	default:

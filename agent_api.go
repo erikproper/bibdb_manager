@@ -79,6 +79,10 @@ type TAgentArgs struct {
 	Type   string            `json:"type,omitempty"`   // add_entry: the entry type
 	Fields map[string]string `json:"fields,omitempty"` // add_entry: its fields
 
+	DBLP  string `json:"dblp,omitempty"`  // dblp, add_entry: a DBLP key
+	Title string `json:"title,omitempty"` // dblp: a title
+	ORCID string `json:"orcid,omitempty"` // dblp: an author's ORCID
+
 	client string // the agent making the call (set by the service, not by the agent)
 	yes    bool   // the agent runs with -yes: its proposals are applied at once
 }
@@ -100,6 +104,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"other_abstracts":  agentOtherAbstracts,
 	"abstract_sources": agentAbstractSources,
 	"add_entry":        agentAddEntry,
+	"dblp":             agentDblp,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:
@@ -405,7 +410,7 @@ func agentSearch(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	if a.Group != "" {
 		groups = []string{a.Group}
 	}
-	page, err := webIndexPage(a.Query, a.Abstracts, groups, nil, false, "", false, nil, max(a.Offset, 0), limit, false)
+	page, err := webIndexPage(a.Query, a.Abstracts, groups, nil, "", false, "", false, nil, max(a.Offset, 0), limit, false)
 	if err != nil {
 		return nil, err
 	}

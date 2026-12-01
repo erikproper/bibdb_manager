@@ -384,6 +384,7 @@ type TWebRow struct {
 	Link      *TFieldIconLink `json:"lk,omitempty"` // neither: a field's link with an icon (ResearchGate)
 	Tick      int             `json:"t,omitempty"`  // in a Select tab: selectOn, selectKept
 	Local     string          `json:"l,omitempty"`  // in a Select tab: the entry's local key in the .keys file
+	Member    bool            `json:"m,omitempty"`  // in a group's tab: the entry is a member (web_groups.go)
 }
 
 // TWebPage is a page of the Search table.
@@ -397,7 +398,10 @@ type TWebPage struct {
 
 // page filters (every word of query must occur), sorts (on sortOn; "": the
 // default order) and returns the rows from offset, with the given columns.
-func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectSession, onlySelected bool, sortOn string, desc bool, columns []string, offset, limit int, withFields bool) (TWebPage, error) {
+//
+// memberOf (a group's tab, web_groups.go): each row says whether it is a member; with
+// onlySelected only the members are listed, and sortOn "member" puts them first.
+func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectSession, memberOf string, onlySelected bool, sortOn string, desc bool, columns []string, offset, limit int, withFields bool) (TWebPage, error) {
 	x, err := webIndexFor(true)
 	if x == nil {
 		if err == nil {
@@ -435,7 +439,11 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 			cols = append(cols, c)
 		}
 	}
-	if !known[sortOn] && sortOn != "pdf" && !(sortOn == "sel" && sel != nil) {
+	var members map[string]bool
+	if memberOf != "" {
+		members = groupMemberSet(memberOf)
+	}
+	if !known[sortOn] && sortOn != "pdf" && !(sortOn == "sel" && sel != nil) && !(sortOn == "member" && members != nil) {
 		sortOn = ""
 	}
 
@@ -448,6 +456,9 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 	if sel != nil && (onlySelected || sortOn == "sel") {
 		groupKey += "\x00sel:" + sel.ID + ":" + fmt.Sprint(onlySelected) + ":" + fmt.Sprint(sel.version())
 	}
+	if members != nil && (onlySelected || sortOn == "member") {
+		groupKey += "\x00member:" + memberOf + ":" + fmt.Sprint(onlySelected) + ":" + fmt.Sprint(groupMembersVersion.Load(), len(members))
+	}
 	if r := x.last; r.order == nil || r.query != queryKey || r.groups != groupKey || r.sortOn != sortOn || r.desc != desc {
 		order := x.filter(query, inAbstracts)
 		if sel != nil && onlySelected {
@@ -455,6 +466,15 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 			kept := order[:0]
 			for _, i := range order {
 				if chosen[i] {
+					kept = append(kept, i)
+				}
+			}
+			order = kept
+		}
+		if members != nil && onlySelected {
+			kept := order[:0]
+			for _, i := range order {
+				if members[x.keys[i]] {
 					kept = append(kept, i)
 				}
 			}
@@ -484,6 +504,13 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 					sortKeys[i] = string(rune('a' + []int{2, 0, 1}[sel.state(x.keys[i])]))
 				}
 				sel.mu.Unlock()
+			} else if sortOn == "member" { // members first (ascending)
+				for _, i := range order {
+					sortKeys[i] = "b"
+					if members[x.keys[i]] {
+						sortKeys[i] = "a"
+					}
+				}
 			} else if sortOn == "pdf" { // entries with a PDF first (ascending)
 				withPDF := entriesWithPDF()
 				for _, i := range order {
@@ -554,6 +581,7 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 				}
 			}
 		}
+		row.Member = members[row.Key]
 		if sel != nil {
 			sel.mu.Lock()
 			row.Tick = sel.state(row.Key)

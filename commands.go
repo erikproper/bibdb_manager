@@ -573,6 +573,31 @@ func init() {
 			},
 		},
 		{
+			name:     "group_members",
+			kind:     commandWrite,
+			selected: func() bool { return cmdGroupMembers },
+			run: func(args []string) {
+				if len(args) != 1 {
+					messageln("Usage: -group_members <json>")
+					endRun(1)
+				}
+				doGroupMembers(args)
+			},
+		},
+		{
+			name:     "link_dblp",
+			kind:     commandWrite,
+			selected: func() bool { return cmdLinkDblp },
+			run: func(args []string) {
+				requireNoDblpImport()
+				if len(args) != 2 {
+					messageln("Usage: -link_dblp <key> <dblp key>")
+					endRun(1)
+				}
+				doLinkDblp(args)
+			},
+		},
+		{
 			name:     "add_entry",
 			kind:     commandWrite,
 			selected: func() bool { return cmdAddEntry },

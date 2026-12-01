@@ -73,7 +73,7 @@ var agentCallTitles = map[string]string{
 	"pdf_text": "Read the PDF text", "propose": "Proposed changes", "proposal": "Looked up a proposal",
 	"report_suspect": "Reported a suspected error", "suspects": "Looked up suspected errors",
 	"other_abstracts": "Listed entries with other abstracts", "abstract_sources": "Looked up abstract sources",
-	"add_entry": "Proposed a new entry",
+	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP",
 }
 
 // recordAgentCall makes c an entry of the Activity tab (a finished task with its source)
@@ -111,6 +111,15 @@ func agentWhat(a TAgentArgs) string {
 		what = a.Kind + ": " + strings.TrimSpace(strings.Join(a.Keys, " ")+" "+a.Key)
 	case a.Type != "" && a.Fields != nil:
 		what = fmt.Sprintf("@%s %s: %s", a.Type, a.Key, a.Fields["title"])
+	case a.DBLP != "":
+		what = "DBLP:" + a.DBLP
+		if a.Key != "" {
+			what = a.Key + " ← " + what
+		}
+	case a.Title != "":
+		what = fmt.Sprintf("title %q", a.Title)
+	case a.ORCID != "":
+		what = "ORCID " + a.ORCID
 	case len(a.Changes) > 0:
 		what = fmt.Sprintf("%d change(s): %s", len(a.Changes), a.Reason)
 	case a.ID != "":

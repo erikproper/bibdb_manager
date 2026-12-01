@@ -993,6 +993,18 @@ func jobTitle(args []string) string {
 	if len(args) == 0 {
 		return "Check"
 	}
+	if len(args) == 2 && args[0] == "-group_members" { // the group and the counts, not the JSON
+		var g TGroupMembers
+		if json.Unmarshal([]byte(args[1]), &g) == nil {
+			return fmt.Sprintf("Group %s: +%d, −%d", g.Group, len(g.Add), len(g.Remove))
+		}
+	}
+	if len(args) == 2 && args[0] == "-add_entry" {
+		var e TEntryNew
+		if json.Unmarshal([]byte(args[1]), &e) == nil {
+			return "New entry: @" + e.Type + " " + e.Fields["title"]
+		}
+	}
 	if len(args) == 3 && args[0] == "-edit_entry" { // the key and the fields, not the edit's JSON
 		var edit TEntryEdit
 		if json.Unmarshal([]byte(args[2]), &edit) == nil {

@@ -23,7 +23,7 @@ const webPages = `
   --shadow: 0 2px 2px rgba(0,0,0,.14), 0 1px 5px rgba(0,0,0,.12);
 }
 @media (prefers-color-scheme: dark) {
-  :root { {{.ColoursDark}} --shadow: 0 2px 2px rgba(0,0,0,.5); }
+  :root { {{.ColoursDark}} --shadow: 0 2px 2px rgba(0,0,0,.5); color-scheme: dark; /* native controls dark too */ }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -213,7 +213,8 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .prop:first-child { border-top: none; }
 .prop table td { font-size: 13px; vertical-align: top; }
 .prop td.pold { color: var(--muted, #777); white-space: pre-wrap; max-width: 260px; }
-.prop td input[type=text], .prop td textarea { width: 100%; box-sizing: border-box; font: inherit; }
+.prop td input[type=text], .prop td textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 4px 6px;
+       border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .prop .pprob { color: var(--danger); font-size: 12px; }
 .prop .pbar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 .sus { border-top: 1px solid var(--border); padding: 8px 0; font-size: 13px; }
@@ -267,6 +268,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     <button data-tab="status">Status</button>
     <button data-tab="search">Search</button>
     <button data-tab="tables">Tables</button>
+    <button data-tab="groups">Groups</button>
     <button data-tab="dialogue">Dialogue<span class="waiting idle" title="No question waiting"></span></button>
     <button data-tab="tasks">Tasks</button>
     <button data-tab="activity">Activity<span class="led" id="led" title=""></span></button>
@@ -282,6 +284,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
   <section class="panel" id="panel-tables" hidden><div class="narrow">
     <p class="muted" style="font-size:13px;margin:0 0 12px">Each table can have a tab of its own: choose the ones to show in the tab bar.</p>
     <div id="tablelist"><p class="muted">Loading…</p></div></div></section>
+  <section class="panel" id="panel-groups" hidden><div class="narrow">
+    <p class="muted" style="font-size:13px;margin:0 0 12px">A group chosen here gets a tab of its own: the entries with a member tick (shift-click ticks a range). A new group is made by giving it a first member.</p>
+    <div class="card"><div style="display:flex;gap:6px;align-items:center"><input type="text" id="newgroup" placeholder="New group name" style="flex:1"><button class="action" id="newgroupgo">Open</button></div></div>
+    <div class="card"><h2>Groups</h2><div id="grouplist" style="display:flex;flex-wrap:wrap;gap:6px"><p class="muted">Loading…</p></div></div></div></section>
   <section class="panel" id="panel-tasks" hidden><div class="narrow">
     <div class="card"><h2>Checks</h2><div class="actbtns">
         <button class="plain" data-action="check" title="Check the library">Check</button>
@@ -439,12 +445,13 @@ $("tabs").addEventListener("click", (e) => {
 });
 // ---- the order of the tabs: the fixed ones can be dragged (the order is kept in the
 // preferences); the Select, edit and author tabs always follow Search, in their order.
-const linkedTab = (name) => /^(sel|edit|author|merge|tbl)-/.test(name);
+const linkedTab = (name) => /^(sel|edit|author|merge|tbl|grp)-/.test(name);
 function arrangeTabs() {
   const bar = $("tabs");
   const all = [...bar.querySelectorAll("button[data-tab]")];
   const fixed = all.filter((b) => !linkedTab(b.dataset.tab));
-  const linked = all.filter((b) => linkedTab(b.dataset.tab) && !/^tbl-/.test(b.dataset.tab));
+  const linked = all.filter((b) => linkedTab(b.dataset.tab) && !/^(tbl|grp)-/.test(b.dataset.tab));
+  const grouptabs = all.filter((b) => /^grp-/.test(b.dataset.tab)); // follow the Groups tab
   const tables = all.filter((b) => /^tbl-/.test(b.dataset.tab)); // follow the Tables tab, in the order chosen there
   const rank = (b) => /^sel-/.test(b.dataset.tab) ? 0 : 1; // the Select tabs first, then the edit tabs
   linked.sort((a, b) => rank(a) - rank(b));
@@ -458,6 +465,7 @@ function arrangeTabs() {
     bar.appendChild(b);
     if (b.dataset.tab === "search") for (const l of linked) bar.appendChild(l);
     if (b.dataset.tab === "tables") for (const t of tables) bar.appendChild(t);
+    if (b.dataset.tab === "groups") for (const t of grouptabs) bar.appendChild(t);
   }
 }
 let draggedTab = "";
@@ -1194,8 +1202,8 @@ function esc(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "
 const views = {}; // by tab name
 
 class SearchView {
-  constructor(panel, sel) { // sel: a Select tab's info, or null
-    this.panel = panel; this.sel = sel;
+  constructor(panel, sel, grp) { // sel: a Select tab's info, or null; grp: a group's tab (its name), or null
+    this.panel = panel; this.sel = sel; this.grp = grp || null; this.lastTick = -1;
     panel.appendChild($("searchtpl").content.cloneNode(true));
     const q = (c) => panel.querySelector("." + c);
     this.el = { q: q("q"), count: q("count"), groupadd: q("groupadd"), groupchips: q("groupchips"), gridbox: q("gridbox"),
@@ -1207,7 +1215,7 @@ class SearchView {
     // copy), and the PDF.
     // In the Search tab, last (just before the layout's columns, the year first), a tick
     // per entry for the merge tray (Erik, 2026-12-01).
-    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : [["pdf", 42], ["merge", 50]];
+    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : grp ? [["member", 64], ["pdf", 42]] : [["pdf", 42], ["merge", 50]];
     this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
     const el = this.el;
     el.gridbox.addEventListener("scroll", () => {
@@ -1266,6 +1274,16 @@ class SearchView {
       q("selclose").onclick = () => this.closeSelect();
       this.setInfo(sel);
     }
+    if (grp) { // a group's tab: the member ticks; "Members" shows only the members
+      el.selbar.hidden = false; el.selonly.hidden = false;
+      el.selonly.textContent = "Members"; el.selonly.title = "Show only the members of " + grp;
+      for (const c of ["selsave", "selsync", "selgit"]) q(c).hidden = true;
+      el.selname.textContent = "Group: " + grp;
+      el.selonly.onclick = () => { this.only = !this.only; el.selonly.classList.toggle("on", this.only); this.reload(); };
+      el.grid.addEventListener("click", (e) => { const t = e.target.closest(".mtick"); if (t) { e.stopPropagation(); this.memberClick(t, e.shiftKey); } });
+      q("selclose").onclick = () => this.closeSelect();
+      this.memberInfo();
+    }
   }
   show() {
     if (!this.started || this.seenLayout !== layoutVersion) { this.started = true; this.reload(); }
@@ -1285,8 +1303,8 @@ class SearchView {
         tr.appendChild(th);
         continue;
       }
-      th.title = name === "sel" ? "Selected: sort on it" : "PDF: sort on having one";
-      th.innerHTML = (name === "sel" ? '<span class="headtick">✓</span>' : PDFICON) +
+      th.title = name === "sel" ? "Selected: sort on it" : name === "member" ? "Member of " + this.grp + ": sort on it (members first)" : "PDF: sort on having one";
+      th.innerHTML = (name === "sel" ? '<span class="headtick">✓</span>' : name === "member" ? "member" : PDFICON) +
         (this.sortKey() === name ? ((this.selSort ? this.selDesc : layout.desc) ? " ▼" : " ▲") : "");
       th.onclick = () => this.sortOn(name);
       tr.appendChild(th);
@@ -1328,9 +1346,9 @@ class SearchView {
     this.header();
     this.renderRows(0);
   }
-  sortKey() { return this.selSort ? "sel" : layout.sort; }
+  sortKey() { return this.selSort ? (this.grp ? "member" : "sel") : layout.sort; }
   sortOn(c) {
-    if (c === "sel") { // a Select tab's own sorting, not in the shared layout
+    if (c === "sel" || c === "member") { // a Select or group tab's own sorting, not in the shared layout
       if (this.selSort) this.selDesc = !this.selDesc; else { this.selSort = true; this.selDesc = false; }
       this.header(); this.fetchRows(true); return;
     }
@@ -1372,6 +1390,42 @@ class SearchView {
     if (r.t !== 1 || !r.l) return '<span class="copyslot"></span>';
     return '<button class="copykey" data-copy="' + esc(r.l) + '" title="Copy ' + esc(r.l) + ' to the clipboard">' + COPYICON + "</button>";
   }
+  // ---- a group's tab: the member ticks ----
+  memberHTML(on) { return '<span class="tick mtick' + (on ? " on" : "") + '" title="' + (on ? "Member; click to take it out" : "Not a member; click to add it") + ' (shift-click: the range from the last one clicked)">✓</span>'; }
+  // memberClick adds the row to the group or takes it out; with shift, the rows from the
+  // last one clicked to this one all get this row's new state.
+  async memberClick(tick, shift) {
+    const n = +tick.closest("tr[data-n]").dataset.n, want = !this.rows[n].m;
+    let from = n, to = n;
+    if (shift && this.lastTick >= 0 && this.lastTick < this.rows.length) { from = Math.min(n, this.lastTick); to = Math.max(n, this.lastTick); }
+    this.lastTick = n;
+    const keys = [];
+    for (let i = from; i <= to; i++) if (this.rows[i].m !== want) keys.push(i);
+    if (!keys.length) return;
+    if (keys.length > 1 && !confirm((want ? "Add " : "Take ") + keys.length + " entries " + (want ? "to " : "out of ") + this.grp + "?")) return;
+    const body = { [want ? "add" : "remove"]: keys.map((i) => this.rows[i].k) };
+    for (const i of keys) this.rows[i].m = want; // shown at once; set back when the save fails
+    this.paintMembers(keys);
+    const say = (m) => { this.el.selmsg.textContent = m; };
+    say("Saving…");
+    try {
+      const r = await fetch(BASE + "/api/group/" + encodeURIComponent(this.grp), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (!r.ok) throw new Error(await r.text());
+      const d = await awaitSave(await r.json(), say);
+      if (!d.ok) throw new Error(d.message || "not saved");
+      say(d.message || "");
+    } catch (e) {
+      lost(e); for (const i of keys) this.rows[i].m = !want; this.paintMembers(keys); say(String(e.message || e));
+    }
+    this.memberInfo();
+    groupsChanged();
+  }
+  paintMembers(list) {
+    for (const i of list) { const t = this.el.grid.querySelector('tr[data-n="' + i + '"] .mtick'); if (t) t.outerHTML = this.memberHTML(this.rows[i].m); }
+  }
+  async memberInfo() {
+    try { const g = (await get("/api/groups", "json") || []).find((x) => x.name === this.grp); this.el.selinfo.textContent = (g ? g.n : 0) + " members"; } catch (e) { /* shown next time */ }
+  }
   tickHTML(state) {
     const cls = state === 1 ? "tick on" : state === 2 ? "tick kept" : "tick";
     const title = state === 1 ? "Selected; click to unselect" : state === 2 ? "Unselected, its local key kept until saved; click to select it again" : "Click to select";
@@ -1383,11 +1437,12 @@ class SearchView {
     const html = [];
     for (let n = from; n < this.rows.length; n++) {
       const r = this.rows[n];
-      html.push('<tr data-key="' + esc(r.k) + '">' + (this.sel ? '<td class="op">' + this.tickHTML(r.t) + this.copyHTML(r) + "</td>" : "") + '<td class="op">' +
+      html.push('<tr data-key="' + esc(r.k) + '" data-n="' + n + '">' + (this.sel ? '<td class="op">' + this.tickHTML(r.t) + this.copyHTML(r) + "</td>" : "") +
+        (this.grp ? '<td class="op">' + this.memberHTML(r.m) + "</td>" : "") + '<td class="op">' +
         (r.pdf ? '<button class="rowpdf" data-pdf="' + esc(r.k) + '" title="Open the PDF">' + PDFICON + "</button><span></span>"
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
                : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
-        (this.sel ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>"));
+        (this.sel || this.grp ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>"));
       for (const c of layout.cols) {
         const v = r.cells[c] || "";
         html.push("<td" + (r.inh[c] ? ' class="inh"' : "") + ' title="' + esc(v) + '">' + esc(v) + "</td>");
@@ -1409,6 +1464,7 @@ class SearchView {
                                     desc: (this.selSort ? this.selDesc : layout.desc) ? "1" : "0",
                                     cols: layout.cols.join(","), from, n: PAGE });
     if (this.sel) { p.set("sel", this.sel.id); if (this.only) p.set("only", "1"); }
+    if (this.grp) { p.set("member", this.grp); if (this.only) p.set("only", "1"); }
     if (this.el.inabs.checked) p.set("abs", "1");
     if (!fields.length) p.set("fields", "1");
     try {
@@ -1421,7 +1477,7 @@ class SearchView {
         const cells = {}, inh = {};
         layout.cols.forEach((c, i) => { cells[c] = r.c[i]; });
         for (const i of r.i || []) inh[layout.cols[i]] = true;
-        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "" };
+        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "", m: !!r.m };
       });
       if (reset) this.rows = got; else this.rows.push(...got);
       this.renderRows(reset ? 0 : this.rows.length - got.length);
@@ -1437,6 +1493,7 @@ class SearchView {
     const p = new URLSearchParams({ q: this.query, groups: [...this.groups].join("\n"), sort: this.sortKey(),
       desc: (this.selSort ? this.selDesc : layout.desc) ? "1" : "0", cols: layout.cols.join(","), from: 0, n: Math.min(n, 5000) });
     if (this.sel) { p.set("sel", this.sel.id); if (this.only) p.set("only", "1"); }
+    if (this.grp) { p.set("member", this.grp); if (this.only) p.set("only", "1"); }
     try {
       const d = await get("/api/entries?" + p, "json");
       if (my !== this.gen) return;
@@ -1446,7 +1503,7 @@ class SearchView {
         const cells = {}, inh = {};
         layout.cols.forEach((c, i) => { cells[c] = r.c[i]; });
         for (const i of r.i || []) inh[layout.cols[i]] = true;
-        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "" };
+        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "", m: !!r.m };
       });
       this.renderRows(0);
       this.el.gridbox.scrollTop = top;
@@ -1504,6 +1561,7 @@ class SearchView {
     catch (e) { lost(e); alert(e.message || e); }
   }
   async closeSelect() {
+    if (this.grp) { save("grouptabs", shownGroups().filter((n) => n !== this.grp)); dropGroupTab(this.grp); renderGroupsTab(); return; }
     if (this.sel.changes > 0) {
       popup("Close " + this.sel.name, '<p>' + this.sel.changes + " change" + (this.sel.changes === 1 ? "" : "s") + " to " + esc(this.sel.name) +
         ".keys not saved.</p><p><button class=\"action\" id=\"cs-save\">Save and close</button> <button class=\"action danger\" id=\"cs-discard\">Close without saving</button> <button class=\"plain\" id=\"cs-cancel\">Cancel</button></p>", false);
@@ -1717,6 +1775,59 @@ async function setupTables() {
   for (const name of shownTables()) addTableTab(name);
   arrangeTabs();
   renderTablesTab();
+}
+
+// ---- the Groups tab: the groups; a group chosen there gets a tab (kept in the preferences) ----
+let groupList = [];
+const shownGroups = () => load("grouptabs", []);
+const groupTabName = (g) => "grp-" + g;
+function addGroupTab(g) {
+  const name = groupTabName(g);
+  if (views[name]) return;
+  const b = document.createElement("button");
+  b.dataset.tab = name; b.className = "seltab";
+  b.innerHTML = "Group: " + esc(g) + '<span class="tabx" title="Close this tab (it can be opened again in the Groups tab)">×</span>';
+  $("tabs").appendChild(b);
+  const panel = document.createElement("section");
+  panel.className = "panel fill"; panel.id = "panel-" + name; panel.hidden = true;
+  document.querySelector("main").appendChild(panel);
+  views[name] = new SearchView(panel, null, g);
+  onShow[name] = () => views[name].show();
+}
+function dropGroupTab(g) {
+  const name = groupTabName(g);
+  const b = document.querySelector('.tabs button[data-tab="' + CSS.escape(name) + '"]');
+  if (b) b.remove();
+  if ($("panel-" + name)) $("panel-" + name).remove();
+  delete views[name]; delete onShow[name];
+  if (current === name) showTab("groups");
+}
+function openGroupTab(g) {
+  g = g.trim();
+  if (!g) return;
+  if (!shownGroups().includes(g)) save("grouptabs", [...shownGroups(), g]);
+  addGroupTab(g); arrangeTabs(); renderGroupsTab(); showTab(groupTabName(g));
+}
+function renderGroupsTab() {
+  const shown = new Set(shownGroups());
+  $("grouplist").innerHTML = groupList.length ? groupList.map((g) => '<button class="toggle' + (shown.has(g.name) ? " on" : "") + '" data-grp="' + esc(g.name) + '">' + esc(g.name) +
+    ' <span class="muted">' + g.n + "</span></button>").join("") : '<p class="muted">No groups yet.</p>';
+  for (const b of $("grouplist").querySelectorAll("button[data-grp]")) b.onclick = () => {
+    const g = b.dataset.grp;
+    if (shown.has(g)) { views[groupTabName(g)] ? showTab(groupTabName(g)) : openGroupTab(g); } else openGroupTab(g);
+  };
+}
+async function groupsChanged() {
+  try { groupList = await get("/api/groups", "json") || []; } catch (e) { return; }
+  renderGroupsTab();
+}
+async function setupGroups() {
+  for (const g of shownGroups()) addGroupTab(g);
+  arrangeTabs();
+  $("newgroupgo").onclick = () => { openGroupTab($("newgroup").value); $("newgroup").value = ""; };
+  $("newgroup").addEventListener("keydown", (e) => { if (e.key === "Enter") $("newgroupgo").click(); });
+  onShow["groups"] = groupsChanged;
+  await groupsChanged();
 }
 
 // ---- merging: marked entries or authors gather in a tray; the Merge tab compares them ----
@@ -2334,6 +2445,7 @@ document.addEventListener("click", async (e) => {
 (async () => {
 await loadPrefs();
 await setupTables();
+await setupGroups();
 mergeTray = Object.assign({ entries: [], authors: [] }, load("mergetray", {}));
 showTray();
 for (const b of $("tabs").querySelectorAll("button[data-tab]")) if (!linkedTab(b.dataset.tab)) b.draggable = true;

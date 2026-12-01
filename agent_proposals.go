@@ -233,6 +233,9 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 					if _, known := BibTeXAllowedEntryFields[row.New]; !known {
 						row.Problems = append(row.Problems, "not a known entry type: "+row.New)
 					}
+				case row.Field == DBLPField:
+					row.New = normalizeDblpKey(row.New)
+					row.Problems = append(row.Problems, agentDblpRowProblems(ro, row.Key, row.New)...)
 				case row.New != "" && row.Field != AbstractField && !BibTeXAllowedEntryFields[typ].Set().Contains(row.Field):
 					row.Problems = append(row.Problems, fmt.Sprintf("@%s has no field %s", typ, row.Field))
 				}
@@ -424,7 +427,12 @@ func proposalStale(rows []TProposalRow, expect func(TProposalRow) string) string
 func proposalEdits(rows []TProposalRow, source string, value func(TProposalRow) string) [][]string {
 	edits := map[string]*TEntryEdit{}
 	var keys []string
+	var links [][]string
 	for _, row := range rows {
+		if row.Field == DBLPField && value(row) != "" { // a DBLP key is linked, not just set
+			links = append(links, []string{"-link_dblp", row.Key, value(row)})
+			continue
+		}
 		e := edits[row.Key]
 		if e == nil {
 			e = &TEntryEdit{Set: map[string]string{}, Source: source}
@@ -439,7 +447,7 @@ func proposalEdits(rows []TProposalRow, source string, value func(TProposalRow) 
 		data, _ := json.Marshal(edits[k])
 		cmds = append(cmds, []string{"-edit_entry", k, string(data)})
 	}
-	return cmds
+	return append(cmds, links...)
 }
 
 // readStored is what the library holds now for each row (after an apply or undo).
@@ -530,7 +538,11 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	source := fmt.Sprintf("agent: %s (proposal %s)", client, id)
 	cmds := proposalEdits(chosen, source, func(r TProposalRow) string { return r.Value })
 	cwd, _ := os.Getwd()
-	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: "agent: " + client + ", proposal " + id,
+	asks := false
+	for _, c := range cmds {
+		asks = asks || c[0] == "-link_dblp"
+	}
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: "agent: " + client + ", proposal " + id, asks: asks,
 		check: func() string {
 			if stale := proposalStale(chosen, func(r TProposalRow) string { return r.Old }); stale != "" {
 				return "Not applied: changed while the proposal waited: " + stale

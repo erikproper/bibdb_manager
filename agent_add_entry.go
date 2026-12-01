@@ -39,6 +39,7 @@ type TProposalNew struct {
 	Type  string `json:"type"`
 	Alias string `json:"alias,omitempty"` // its key in the source file
 	Key   string `json:"key,omitempty"`   // the key it got, once added
+	DBLP  string `json:"dblp,omitempty"`  // added from this DBLP record
 }
 
 // TEntryNew is -add_entry's argument.
@@ -47,6 +48,7 @@ type TEntryNew struct {
 	Alias  string            `json:"alias,omitempty"`
 	Fields map[string]string `json:"fields"`
 	Source string            `json:"source,omitempty"`
+	DBLP   string            `json:"dblp,omitempty"` // add the DBLP record; Fields only fill in
 }
 
 const addedEntryPrefix = "Added entry: "
@@ -101,6 +103,36 @@ func agentLikelyPresent(ro *sql.DB, doi, title string) []string {
 }
 
 func agentAddEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	dblp := normalizeDblpKey(strings.TrimSpace(a.DBLP))
+	var record *TAgentDblpRecord
+	if dblp != "" {
+		if record = agentDblpRecord(ro, dblp); record == nil {
+			return nil, fmt.Errorf("add_entry: no DBLP record %s in the local DBLP store (look it up with bib_dblp)", dblp)
+		}
+		if record.InLibrary == "" {
+			record.InLibrary = agentDblpLibraryKey(ro, dblp, true)
+		}
+		if record.InLibrary != "" {
+			return map[string]any{"proposal": nil, "key": record.InLibrary,
+				"message": "Not proposed: DBLP:" + dblp + " is in the library as " + record.InLibrary + ": use that entry."}, nil
+		}
+		a.Type = record.Type
+		merged := map[string]string{}
+		allowed := BibTeXAllowedEntryFields[record.Type].Set()
+		for f, v := range record.Fields {
+			if allowed.Contains(f) { // DBLP's own (e.g. stream) are not shown
+				merged[f] = v
+			}
+		}
+		for f, v := range a.Fields { // the agent's own fields only fill in (e.g. an abstract)
+			f = strings.ToLower(strings.TrimSpace(f))
+			if merged[f] == "" {
+				merged[f] = v
+			}
+		}
+		delete(merged, "crossref") // added with the entry, as a library entry
+		a.Fields = merged
+	}
 	typ := strings.ToLower(strings.TrimSpace(a.Type))
 	if _, known := BibTeXAllowedEntryFields[typ]; !known {
 		return nil, fmt.Errorf("add_entry: not a known entry type: %q", a.Type)
@@ -139,7 +171,7 @@ func agentAddEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 				". Check them with bib_entry. If one is this publication, use it. If none is (e.g. a different paper with the same title), call again with their keys in keys."}, nil
 	}
 	p := &TProposal{Client: a.client, Reason: strings.TrimSpace(a.Reason), Evidence: strings.TrimSpace(a.Evidence),
-		State: proposalOpen, New: &TProposalNew{Type: typ, Alias: alias}}
+		State: proposalOpen, New: &TProposalNew{Type: typ, Alias: alias, DBLP: dblp}}
 	names := make([]string, 0, len(fields))
 	for f := range fields {
 		names = append(names, f)
@@ -170,7 +202,7 @@ func agentAddEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 
 // newEntrySave makes the save that adds a new-entry proposal's accepted rows as an entry.
 func newEntrySave(p *TProposal, chosen []TProposalRow, chosenAt []int, dir string) *TWebSave {
-	e := TEntryNew{Type: p.New.Type, Alias: p.New.Alias, Fields: map[string]string{},
+	e := TEntryNew{Type: p.New.Type, Alias: p.New.Alias, DBLP: p.New.DBLP, Fields: map[string]string{},
 		Source: fmt.Sprintf("agent: %s (proposal %s)", p.Client, p.ID)}
 	for _, row := range chosen {
 		e.Fields[row.Field] = row.Value
@@ -232,11 +264,15 @@ func doAddEntry(args []string) {
 		messagef("add_entry: not a valid entry: %s\n", err)
 		endRun(1)
 	}
-	if _, known := BibTeXAllowedEntryFields[e.Type]; !known || e.Fields["title"] == "" {
+	if _, known := BibTeXAllowedEntryFields[e.Type]; e.DBLP == "" && (!known || e.Fields["title"] == "") {
 		messagef("add_entry: a known type and a title are needed\n")
 		endRun(1)
 	}
 	if !openLibraryToUpdate() {
+		return
+	}
+	if e.DBLP != "" {
+		doAddEntryFromDblp(e)
 		return
 	}
 	abstract := e.Fields[AbstractField]
@@ -259,6 +295,45 @@ func doAddEntry(args []string) {
 			}
 			if v := Library.EntryFieldValueity(key, f); v != "" {
 				Library.setLineage(key, f, v, e.Source, false)
+			}
+		}
+	}
+	if e.Alias != "" {
+		maybeCollectKeyAlias(&Library, e.Alias, key)
+	}
+	bibEntriesModified = true
+	resultf("%s%s\n", addedEntryPrefix, key)
+}
+
+// doAddEntryFromDblp adds e's DBLP record as -add_dblp_entry does (with its crossref
+// parent); e's other fields fill in what the record lacks.
+func doAddEntryFromDblp(e TEntryNew) {
+	Library.ReadKeyNonDoublesFile()
+	key := Library.LookupDBLPKey(e.DBLP)
+	if key == "" {
+		if key = Library.MaybeAddDBLPEntry(e.DBLP); key == "" {
+			messagef("add_entry: could not add DBLP:%s\n", e.DBLP)
+			endRun(1)
+		}
+		Library.MarkDblpKeyMissing(key, e.DBLP)
+	}
+	key = Library.MapEntryKey(key)
+	for f, v := range e.Fields {
+		if f == "crossref" || f == DBLPField || Library.EntryFieldValueity(key, f) != "" {
+			continue
+		}
+		if f == AbstractField {
+			if entryAbstract(nil, key) == "" {
+				abstractSourceByHand = e.Source
+				setFieldByHand(key, AbstractField, v)
+				abstractSourceByHand = ""
+			}
+			continue
+		}
+		Library.SetEntryFieldValue(key, f, v)
+		if e.Source != "" {
+			if stored := Library.EntryFieldValueity(key, f); stored != "" {
+				Library.setLineage(key, f, stored, e.Source, false)
 			}
 		}
 	}

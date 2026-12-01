@@ -64,6 +64,7 @@ type TBibGetConfig struct {
 	Shorten             bool     `json:"shorten"`
 	ShortenFile         string   `json:"shorten_file"`
 	IncludeURL          bool     `json:"include_url"`
+	DefaultLangIDs      []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
 	UrldateAsNote       bool     `json:"urldate_as_note"`
 	Hyphenations        bool     `json:"hyphenations"`     // insert \- hints from global_folder/hyphenations.csv
 	HarvestTransfer     string   `json:"harvest_transfer"` // harvest: base name of target bib to append resolved keys into
@@ -134,6 +135,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"include_doi", json.RawMessage(`true`)},
 		{"include_isbn", json.RawMessage(`true`)},
 		{"include_url", json.RawMessage(`true`)},
+		{"default_langids", json.RawMessage(`["english"]`)},
 		{"include_dblp", json.RawMessage(`false`)},
 		{"include_researchgate", json.RawMessage(`false`)},
 		{"include_abstract", json.RawMessage(`false`)},
@@ -968,6 +970,9 @@ func (l *TBibTeXLibrary) entryGetString(
 		}
 
 		value := entry.FieldValue(field)
+		if field == "langid" && !isSubset {
+			value = syncLangID(cfg.DefaultLangIDs, value)
+		}
 		if value == "" {
 			continue
 		}
@@ -1642,6 +1647,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.IncludeResearchgate = true
 		cfg.IncludeAbstract = true
 		cfg.UrldateAsNote = false
+		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false
 	}

@@ -370,11 +370,57 @@ func NormaliseGroupsValue(l *TBibTeXLibrary, groups string) string {
 	return groupSet.Stringify()
 }
 
+// langIDAliases map the other names of a language to its babel name (Erik, 2026-12-01:
+// "en", "eng" and "English" are all english, so the default is dropped for each).
+var langIDAliases = map[string]string{
+	"en": "english", "eng": "english",
+	"de": "german", "ger": "german", "deu": "german",
+	"nl": "dutch", "dut": "dutch", "nld": "dutch",
+	"fr": "french", "fre": "french", "fra": "french",
+	"sv": "swedish", "swe": "swedish",
+	"pt": "portuguese", "por": "portuguese",
+	"es": "spanish", "spa": "spanish",
+	"it": "italian", "ita": "italian",
+}
+
+// canonicalLangID is language's babel name, in lower case ("" stays "").
+func canonicalLangID(language string) string {
+	lang := strings.ToLower(strings.TrimSpace(language))
+	if alias, ok := langIDAliases[lang]; ok {
+		return alias
+	}
+	return lang
+}
+
+// NormaliseLanguageID is the babel name; the library's default language is no langid.
 func NormaliseLanguageID(l *TBibTeXLibrary, language string) string {
-	if defaultLangID != "" && language == defaultLangID {
+	lang := canonicalLangID(language)
+	if defaultLangID != "" && lang == canonicalLangID(defaultLangID) {
 		return ""
 	}
-	return language
+	return lang
+}
+
+// syncLangID is the langid a generated bib file gets for an entry whose stored langid is
+// value: an entry without one is in the library's default language; a language among
+// defaults (the bib.config's default_langids) is not written. No defaults: as stored.
+func syncLangID(defaults []string, value string) string {
+	if len(defaults) == 0 {
+		return value
+	}
+	lang := canonicalLangID(value)
+	if lang == "" {
+		lang = canonicalLangID(defaultLangID)
+		if lang == "" {
+			lang = DefaultLangIDFallback
+		}
+	}
+	for _, d := range defaults {
+		if canonicalLangID(d) == lang {
+			return ""
+		}
+	}
+	return lang
 }
 
 func NormalisePagesValue(l *TBibTeXLibrary, pages string) string {

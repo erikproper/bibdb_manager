@@ -117,6 +117,8 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/state", w.handleState)
 	mux.HandleFunc(prefix+"/api/table/", w.handleTable)
 	mux.HandleFunc(prefix+"/api/tables", w.handleTables)
+	mux.HandleFunc(prefix+"/api/groups", w.handleGroups)
+	mux.HandleFunc(prefix+"/api/group/", w.handleGroupMembers)
 	mux.HandleFunc(prefix+"/api/compare", w.handleCompare)
 	mux.HandleFunc(prefix+"/api/merge", w.handleMerge)
 	mux.HandleFunc(prefix+"/api/actions", w.handleActions)
@@ -454,7 +456,7 @@ func (w *TWebUI) handleEntries(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	page, err := webIndexPage(q.Get("q"), q.Get("abs") == "1", groups, sel, q.Get("only") == "1", q.Get("sort"), q.Get("desc") == "1", cols, from, n, q.Get("fields") == "1")
+	page, err := webIndexPage(q.Get("q"), q.Get("abs") == "1", groups, sel, q.Get("member"), q.Get("only") == "1", q.Get("sort"), q.Get("desc") == "1", cols, from, n, q.Get("fields") == "1")
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 		return
