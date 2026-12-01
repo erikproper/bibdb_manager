@@ -55,6 +55,8 @@ var (
 	cmdPush           bool
 	cmdLoadLibrary    bool
 	cmdOpenUI         bool
+	cmdMCP            bool   // -mcp: the MCP server for AI agents (agent_mcp.go)
+	cmdAgentCall      string // -agent <json>: one agent call, its JSON answer printed
 
 	// relayingToService is set while the command line relays a job: Ctrl-C is
 	// then passed on to the job instead of handled here.
@@ -129,6 +131,17 @@ func handleServiceCommands() bool {
 		return true
 	case cmdSelect:
 		doSelect()
+		return true
+	case cmdMCP:
+		runMCPServer()
+		return true
+	case cmdAgentCall != "":
+		answer, err := agentCallService(cmdAgentCall)
+		if err != nil {
+			messagef("%s\n", err)
+			endRun(1)
+		}
+		fmt.Println(answer)
 		return true
 	}
 	if os.Getenv(envServiceJob) != "" {
@@ -653,6 +666,9 @@ func (s *TService) serve(conn net.Conn) {
 	case "status":
 		out.send(serviceFrame{T: "info", D: s.statusText()}) //nolint:errcheck
 		out.send(serviceFrame{T: "exit"})                    //nolint:errcheck
+	case "agent": // a read for an AI agent (agent_api.go): JSON in D, JSON back
+		out.send(serviceFrame{T: "out", D: s.answerAgent(first.D)}) //nolint:errcheck
+		out.send(serviceFrame{T: "exit"})                           //nolint:errcheck
 	case "ui":
 		out.send(serviceFrame{T: "out", D: s.web.URL() + "\n"}) //nolint:errcheck
 		out.send(serviceFrame{T: "exit"})                       //nolint:errcheck

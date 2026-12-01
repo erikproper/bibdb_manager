@@ -1,0 +1,586 @@
+/*
+ *
+ * Module:    bibdb_manager
+ * Component:
+ * - service
+ *   - agent_api
+ *
+ * The agent interface (step 19.1, Erik, 2026-12-01): structured reads of the library for
+ * an AI agent (Claude, ChatGPT), through the running service, never through the database
+ * file. A request is one "agent" frame on the service's socket (only the user can reach
+ * it) with a JSON call; the answer is one JSON object. The MCP server (agent_mcp.go,
+ * -mcp) offers these calls as tools.
+ *
+ * Ground rules (PROJECT.md, step 19): read-only (writes come as proposals, 19.3); global
+ * keys (EP-…) as identifiers, aliases as labels; the shape is versioned (agentAPIVersion),
+ * so a renamed table never breaks an agent. Reads go through read-only connections, as
+ * the web UI's do.
+ *
+ * Calls: where, jobs, entry, search, resolve, paper, author, pdf_text.
+ *
+ * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
+ *
+ * Version of: 01.12.2026
+ *
+ */
+
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// agentAPIVersion is the version of the answers' shape: raised when a field changes
+// meaning or goes; adding a field does not raise it.
+const agentAPIVersion = 1
+
+// TAgentRequest is one call: its name and arguments.
+type TAgentRequest struct {
+	Call string          `json:"call"`
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// TAgentArgs are the arguments the calls take (each uses some).
+type TAgentArgs struct {
+	Key       string `json:"key,omitempty"`
+	Folder    string `json:"folder,omitempty"`
+	Query     string `json:"query,omitempty"`
+	Abstracts bool   `json:"abstracts,omitempty"` // search: also in the abstracts
+	Group     string `json:"group,omitempty"`
+	Offset    int    `json:"offset,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Name      string `json:"name,omitempty"`
+	From      int    `json:"from,omitempty"` // pdf_text: first page (1-based)
+	To        int    `json:"to,omitempty"`   // pdf_text: last page
+}
+
+// agentCalls are the calls by name.
+var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, error){
+	"where":    agentWhere,
+	"jobs":     agentJobs,
+	"entry":    agentEntry,
+	"search":   agentSearch,
+	"resolve":  agentResolve,
+	"paper":    agentPaper,
+	"author":   agentAuthor,
+	"pdf_text": agentPDFText,
+}
+
+// answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:
+// {"api": 1, "result": …} or {"api": 1, "error": "…"}.
+func (s *TService) answerAgent(request string) string {
+	answer := map[string]any{"api": agentAPIVersion}
+	result, err := s.runAgentCall(request)
+	if err != nil {
+		answer["error"] = err.Error()
+	} else {
+		answer["result"] = result
+	}
+	data, _ := json.Marshal(answer)
+	return string(data)
+}
+
+func (s *TService) runAgentCall(request string) (any, error) {
+	var req TAgentRequest
+	if err := json.Unmarshal([]byte(request), &req); err != nil {
+		return nil, fmt.Errorf("not a call: %s", err)
+	}
+	call, ok := agentCalls[req.Call]
+	if !ok {
+		return nil, fmt.Errorf("no call %q", req.Call)
+	}
+	var args TAgentArgs
+	if len(req.Args) > 0 {
+		if err := json.Unmarshal(req.Args, &args); err != nil {
+			return nil, fmt.Errorf("%s: arguments: %s", req.Call, err)
+		}
+	}
+	ro, err := openReadOnly()
+	if err != nil {
+		return nil, fmt.Errorf("cannot read the library: %s", err)
+	}
+	defer ro.Close()
+	return call(s, ro, args)
+}
+
+// --- where, jobs ---
+
+func agentWhere(s *TService, ro *sql.DB, _ TAgentArgs) (any, error) {
+	var entries int
+	ro.QueryRow(`SELECT COUNT(*) FROM bib_entry_keys`).Scan(&entries) //nolint:errcheck
+	out := map[string]any{
+		"version":      AppVersion,
+		"library":      bibTeXBaseName,
+		"bib_file":     bibTeXFolder + bibTeXBaseName + ".bib",
+		"files_folder": agentFilesFolder(),
+		"database":     dbPath(),
+		"entries":      entries,
+	}
+	if s != nil && s.web != nil {
+		out["web_ui"] = s.web.URL()
+	}
+	out["jobs"] = agentJobList(true)
+	return out, nil
+}
+
+func agentJobs(_ *TService, _ *sql.DB, _ TAgentArgs) (any, error) { return agentJobList(false), nil }
+
+// agentJobList lists the jobs, the latest first, with an open question (text and options)
+// when one waits: what the person is to answer in the web UI's Dialogue tab.
+func agentJobList(runningOnly bool) []map[string]any {
+	jobsMu.Lock()
+	list := append([]*TJob{}, jobs...)
+	jobsMu.Unlock()
+	out := []map[string]any{}
+	for i := len(list) - 1; i >= 0; i-- {
+		snap := list[i].snapshot(false)
+		if _, ended := snap["ended"]; runningOnly && ended {
+			continue
+		}
+		out = append(out, snap)
+	}
+	return out
+}
+
+// --- keys ---
+
+// agentResolveKey is the global key that k (a global key, an alias, an old key) names;
+// "" when none.
+func agentResolveKey(ro *sql.DB, k string) string {
+	k = strings.TrimSpace(k)
+	for range 5 { // an old key may name another old key
+		var one int
+		if ro.QueryRow(`SELECT 1 FROM bib_entry_keys WHERE entry_key = ?`, k).Scan(&one) == nil {
+			return k
+		}
+		var next string
+		if ro.QueryRow(`SELECT key FROM key_aliases WHERE alias = ?`, k).Scan(&next) != nil &&
+			ro.QueryRow(`SELECT key FROM old_keys WHERE alias = ?`, k).Scan(&next) != nil {
+			return ""
+		}
+		k = next
+	}
+	return ""
+}
+
+func agentFilesFolder() string { return bibTeXFolder + bibTeXBaseName + ".files/" }
+
+// --- entry ---
+
+// TAgentEntry is an entry as an agent reads it.
+type TAgentEntry struct {
+	Key       string            `json:"key"`
+	Alias     string            `json:"alias,omitempty"` // the preferred alias (a label)
+	Type      string            `json:"type"`
+	Fields    map[string]string `json:"fields"` // as stored; authors and editors as "A and B"
+	Sources   map[string]string `json:"sources,omitempty"`
+	Edited    []string          `json:"edited,omitempty"` // fields last set by hand
+	Abstract  *TAgentAbstract   `json:"abstract,omitempty"`
+	Groups    []string          `json:"groups"`
+	PDF       *TAgentPDF        `json:"pdf,omitempty"`
+	Parent    *TAgentEntry      `json:"parent,omitempty"`   // the crossref parent
+	Children  []TAgentRef       `json:"children,omitempty"` // entries that crossref this one
+	ChildrenN int               `json:"children_count,omitempty"`
+	Link      string            `json:"link,omitempty"` // opens the entry in the web UI
+}
+
+type TAgentAbstract struct {
+	Text       string `json:"text"`
+	Source     string `json:"source,omitempty"`
+	Candidates int    `json:"other_candidates,omitempty"`
+}
+
+type TAgentPDF struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+// TAgentRef names an entry in a list.
+type TAgentRef struct {
+	Key   string `json:"key"`
+	Alias string `json:"alias,omitempty"`
+	Type  string `json:"type,omitempty"`
+	Year  string `json:"year,omitempty"`
+	Title string `json:"title,omitempty"`
+}
+
+const agentChildrenShown = 100
+
+func agentEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	key := agentResolveKey(ro, a.Key)
+	if key == "" {
+		return nil, fmt.Errorf("no entry %q", a.Key)
+	}
+	e, ok := agentReadEntry(s, ro, key, true)
+	if !ok {
+		return nil, fmt.Errorf("no entry %q", a.Key)
+	}
+	return e, nil
+}
+
+// agentReadEntry reads key, with its parent and children when full.
+func agentReadEntry(s *TService, ro *sql.DB, key string, full bool) (*TAgentEntry, bool) {
+	st, ok := readEditState(ro, key)
+	if !ok || st.Type == "" {
+		return nil, false
+	}
+	e := &TAgentEntry{Key: key, Type: st.Type, Fields: st.Fields, Groups: st.Groups}
+	delete(e.Fields, AbstractField) // given apart, with its source
+	e.Alias = e.Fields[PreferredAliasField]
+	if text := entryAbstract(ro, key); text != "" {
+		e.Abstract = &TAgentAbstract{Text: text, Candidates: entryAbstractCandidates(ro, key)}
+		ro.QueryRow(`SELECT source FROM entry_abstracts WHERE entry_key = ?`, key).Scan(&e.Abstract.Source) //nolint:errcheck
+	}
+	if rows, err := ro.Query(`SELECT field, source, edited FROM entry_lineage WHERE entry_key = ?`, key); err == nil {
+		for rows.Next() {
+			var f, src string
+			var edited int
+			if rows.Scan(&f, &src, &edited) != nil {
+				continue
+			}
+			if src != "" {
+				if e.Sources == nil {
+					e.Sources = map[string]string{}
+				}
+				e.Sources[f] = src
+			}
+			if edited != 0 {
+				e.Edited = append(e.Edited, f)
+			}
+		}
+		rows.Close()
+		sort.Strings(e.Edited)
+	}
+	if info, err := os.Stat(agentFilesFolder() + key + ".pdf"); err == nil {
+		e.PDF = &TAgentPDF{Path: agentFilesFolder() + key + ".pdf", Size: info.Size()}
+	}
+	if s != nil && s.web != nil {
+		e.Link = s.web.URL() + "#entry:" + key
+	}
+	if !full {
+		return e, true
+	}
+	if parent := e.Fields["crossref"]; parent != "" {
+		if p, ok := agentReadEntry(s, ro, parent, false); ok {
+			e.Parent = p
+		}
+	}
+	if rows, err := ro.Query(`SELECT entry_key FROM bib_entries WHERE field = 'crossref' AND value = ? ORDER BY entry_key`, key); err == nil {
+		var kids []string
+		for rows.Next() {
+			var k string
+			if rows.Scan(&k) == nil {
+				kids = append(kids, k)
+			}
+		}
+		rows.Close()
+		e.ChildrenN = len(kids)
+		for i, k := range kids {
+			if i == agentChildrenShown {
+				break
+			}
+			e.Children = append(e.Children, agentRef(ro, k))
+		}
+	}
+	return e, true
+}
+
+// agentRef is key with its alias, type, year (the parent's when it has none) and title.
+func agentRef(ro *sql.DB, key string) TAgentRef {
+	r := TAgentRef{Key: key}
+	var parent string
+	if rows, err := ro.Query(`SELECT field, value FROM bib_entries WHERE entry_key = ? AND field IN ('entrytype', 'year', 'title', 'crossref', ?)`, key, PreferredAliasField); err == nil {
+		for rows.Next() {
+			var f, v string
+			if rows.Scan(&f, &v) != nil {
+				continue
+			}
+			switch f {
+			case "entrytype":
+				r.Type = v
+			case "year":
+				r.Year = v
+			case "title":
+				r.Title = v
+			case "crossref":
+				parent = v
+			case PreferredAliasField:
+				r.Alias = v
+			}
+		}
+		rows.Close()
+	}
+	if r.Year == "" && parent != "" {
+		ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = 'year'`, parent).Scan(&r.Year) //nolint:errcheck
+	}
+	return r
+}
+
+// --- search ---
+
+const (
+	agentSearchLimit    = 50
+	agentSearchLimitMax = 1000
+)
+
+func agentSearch(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	limit := a.Limit
+	if limit <= 0 {
+		limit = agentSearchLimit
+	}
+	limit = min(limit, agentSearchLimitMax)
+	var groups []string
+	if a.Group != "" {
+		groups = []string{a.Group}
+	}
+	page, err := webIndexPage(a.Query, a.Abstracts, groups, nil, false, "", false, nil, max(a.Offset, 0), limit, false)
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]TAgentRef, 0, len(page.Rows))
+	for _, row := range page.Rows {
+		hits = append(hits, agentRef(ro, row.Key))
+	}
+	return map[string]any{"total": page.Total, "offset": page.Offset, "entries": hits}, nil
+}
+
+// --- resolve, paper ---
+
+// agentKeysFiles are the .keys files in folder (a paper's: references.keys, …).
+func agentKeysFiles(folder string) []string {
+	files, _ := filepath.Glob(filepath.Join(folder, "*"+KeysFileExtension))
+	sort.Strings(files)
+	return files
+}
+
+// agentReadKeys reads a .keys file without changing it: local key → global key, in the
+// file's order. (readKeysFile may rewrite or bootstrap the file: not for a read.)
+func agentReadKeys(path string) (locals []string, global map[string]string) {
+	global = map[string]string{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, global
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "%") || strings.HasPrefix(line, "#") {
+			continue
+		}
+		local, canonical := "", line
+		if strings.Contains(line, csvDelimiter) {
+			local, canonical, _, _ = splitKeysLine(line)
+		}
+		if canonical == "" {
+			continue
+		}
+		if local == "" {
+			local = canonical
+		}
+		if _, seen := global[local]; !seen {
+			locals = append(locals, local)
+		}
+		global[local] = canonical
+	}
+	return locals, global
+}
+
+func agentResolve(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	if a.Key == "" {
+		return nil, fmt.Errorf("resolve: no key")
+	}
+	via := ""
+	key := ""
+	if a.Folder != "" {
+		for _, f := range agentKeysFiles(a.Folder) {
+			if _, global := agentReadKeys(f); global[a.Key] != "" {
+				key, via = agentResolveKey(ro, global[a.Key]), filepath.Base(f)
+				break
+			}
+		}
+	}
+	if key == "" {
+		key, via = agentResolveKey(ro, a.Key), "library"
+	}
+	if key == "" {
+		return nil, fmt.Errorf("no entry for %q", a.Key)
+	}
+	e, _ := agentReadEntry(s, ro, key, true)
+	return map[string]any{"local_key": a.Key, "key": key, "via": via, "entry": e}, nil
+}
+
+// TAgentCitation is a cited key of a paper, with what is missing for its reference.
+type TAgentCitation struct {
+	Local    string   `json:"local_key"`
+	Key      string   `json:"key,omitempty"` // "" when the library has no such entry
+	Alias    string   `json:"alias,omitempty"`
+	Type     string   `json:"type,omitempty"`
+	Year     string   `json:"year,omitempty"`
+	Title    string   `json:"title,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	HasPDF   bool     `json:"has_pdf,omitempty"`
+	Problems []string `json:"problems,omitempty"`
+}
+
+// agentPaperNeeds are the fields a reference cannot do without, per type (on the entry
+// or its crossref parent); a first audit, refined in 19.5.
+var agentPaperNeeds = map[string][]string{
+	"article":       {"title", "journal", "year"},
+	"inproceedings": {"title", "booktitle", "year", "publisher"},
+	"incollection":  {"title", "booktitle", "year", "publisher"},
+	"inbook":        {"title", "year", "publisher"},
+	"book":          {"title", "year", "publisher"},
+	"proceedings":   {"title", "year", "publisher"},
+	"techreport":    {"title", "institution", "year"},
+	"phdthesis":     {"title", "school", "year"},
+	"mastersthesis": {"title", "school", "year"},
+}
+
+func agentPaper(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	if a.Folder == "" {
+		return nil, fmt.Errorf("paper: no folder")
+	}
+	files := agentKeysFiles(a.Folder)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("paper: no .keys file in %s", a.Folder)
+	}
+	var cites []TAgentCitation
+	for _, f := range files {
+		locals, global := agentReadKeys(f)
+		for _, local := range locals {
+			c := TAgentCitation{Local: local}
+			c.Key = agentResolveKey(ro, global[local])
+			if c.Key == "" {
+				c.Problems = append(c.Problems, "not in the library: "+global[local])
+				cites = append(cites, c)
+				continue
+			}
+			e, ok := agentReadEntry(s, ro, c.Key, true)
+			if !ok {
+				c.Problems = append(c.Problems, "cannot read the entry")
+				cites = append(cites, c)
+				continue
+			}
+			c.Alias, c.Type, c.Title, c.HasPDF = e.Alias, e.Type, e.Fields["title"], e.PDF != nil
+			value := func(f string) string {
+				if v := e.Fields[f]; v != "" {
+					return v
+				}
+				if e.Parent != nil {
+					return e.Parent.Fields[f]
+				}
+				return ""
+			}
+			c.Year = value("year")
+			if e.Parent != nil {
+				c.Parent = e.Parent.Key
+			} else if p := e.Fields["crossref"]; p != "" {
+				c.Problems = append(c.Problems, "crossref parent missing: "+p)
+			}
+			if value("author") == "" && value("editor") == "" {
+				c.Problems = append(c.Problems, "no author or editor")
+			}
+			for _, f := range agentPaperNeeds[e.Type] {
+				if value(f) == "" {
+					c.Problems = append(c.Problems, "no "+f)
+				}
+			}
+			if (e.Type == "inproceedings" || e.Type == "proceedings") && value("address") == "" {
+				c.Problems = append(c.Problems, "no address")
+			}
+			cites = append(cites, c)
+		}
+	}
+	with := 0
+	for _, c := range cites {
+		if len(c.Problems) > 0 {
+			with++
+		}
+	}
+	return map[string]any{"folder": a.Folder, "keys_files": files, "citations": cites,
+		"count": len(cites), "with_problems": with}, nil
+}
+
+// --- author ---
+
+const agentAuthorsShown = 20
+
+func agentAuthor(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	name := strings.TrimSpace(a.Name)
+	if name == "" {
+		return nil, fmt.Errorf("author: no name or id")
+	}
+	var ids []string
+	var one int
+	if ro.QueryRow(`SELECT 1 FROM contributors WHERE id = ?`, name).Scan(&one) == nil {
+		ids = []string{name}
+	} else if rows, err := ro.Query(`SELECT DISTINCT id FROM contributor_names WHERE name LIKE ? LIMIT ?`, "%"+name+"%", agentAuthorsShown); err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				ids = append(ids, id)
+			}
+		}
+		rows.Close()
+	}
+	out := []map[string]any{}
+	for _, id := range ids {
+		var stored string
+		var orcid, dblp sql.NullString
+		if ro.QueryRow(`SELECT name, orcid, dblp_key FROM contributors WHERE id = ?`, id).Scan(&stored, &orcid, &dblp) != nil {
+			continue
+		}
+		var forms []string
+		if rows, err := ro.Query(`SELECT name FROM contributor_names WHERE id = ? AND name != ? ORDER BY name`, id, stored); err == nil {
+			for rows.Next() {
+				var f string
+				if rows.Scan(&f) == nil {
+					forms = append(forms, f)
+				}
+			}
+			rows.Close()
+		}
+		var n int
+		ro.QueryRow(`SELECT COUNT(DISTINCT entry_key) FROM contributor_roles WHERE contributor_id = ?`, id).Scan(&n) //nolint:errcheck
+		out = append(out, map[string]any{"id": id, "name": stored, "orcid": orcid.String, "dblp": dblp.String,
+			"name_forms": forms, "entries": n})
+	}
+	return map[string]any{"authors": out}, nil
+}
+
+// --- pdf_text ---
+
+const agentPDFPagesMax = 30
+
+// agentPDFText is the text of an entry's PDF, pages from to to (pdftotext): for checking
+// what a citation says, or finding an abstract.
+func agentPDFText(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	key := agentResolveKey(ro, a.Key)
+	if key == "" {
+		return nil, fmt.Errorf("no entry %q", a.Key)
+	}
+	path := agentFilesFolder() + key + ".pdf"
+	if !FileExists(path) {
+		return nil, fmt.Errorf("%s has no PDF", key)
+	}
+	from, to := max(a.From, 1), a.To
+	if to < from {
+		to = from + 1
+	}
+	to = min(to, from+agentPDFPagesMax-1)
+	out, err := exec.Command("pdftotext", "-f", fmt.Sprint(from), "-l", fmt.Sprint(to), "-layout", path, "-").Output()
+	if err != nil {
+		return nil, fmt.Errorf("pdftotext: %s", err)
+	}
+	pages := strings.Split(string(out), "\f")
+	if len(pages) > 0 && strings.TrimSpace(pages[len(pages)-1]) == "" {
+		pages = pages[:len(pages)-1]
+	}
+	return map[string]any{"key": key, "from": from, "pages": pages}, nil
+}

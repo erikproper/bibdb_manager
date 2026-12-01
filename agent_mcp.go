@@ -1,0 +1,237 @@
+/*
+ *
+ * Module:    bibdb_manager
+ * Component:
+ * - service
+ *   - agent_mcp
+ *
+ * The MCP server (step 19.2, Erik, 2026-12-01): "bibdb_manager -base … -mcp" speaks the
+ * Model Context Protocol (JSON-RPC 2.0, one message per line on stdin/stdout), so that an
+ * AI agent (a Claude shell, ChatGPT) reads the library through tools. Each tool call is
+ * one agent call to the running service (agent_api.go), which is started when it does
+ * not run. Read-only: writes come as proposals (19.3).
+ *
+ * For Claude Code:
+ *   claude mcp add --scope user bibdb -- $HOME/go/bin/bibdb_manager -base $HOME/BiBTeX/ErikProper -mcp
+ *
+ * -agent '<json>' makes one such call from a terminal (for testing, and scripts).
+ *
+ * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
+ *
+ * Version of: 01.12.2026
+ *
+ */
+
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+// agentCallService sends one call to the service (starting it when it does not run) and
+// returns its JSON answer.
+func agentCallService(request string) (string, error) {
+	conn := dialService()
+	if conn == nil {
+		startService()
+		if conn = dialService(); conn == nil {
+			return "", fmt.Errorf("cannot reach the service for %s", bibTeXBaseName)
+		}
+	}
+	defer conn.Close()
+	if err := newFrameSender(conn).send(serviceFrame{T: "agent", D: request}); err != nil {
+		return "", err
+	}
+	dec := json.NewDecoder(bufio.NewReader(conn))
+	var answer strings.Builder
+	for {
+		var f serviceFrame
+		if err := dec.Decode(&f); err != nil {
+			if answer.Len() > 0 {
+				return answer.String(), nil
+			}
+			return "", fmt.Errorf("no answer from the service: one older than 30.246 does not know agent calls (deploy, then -restart)")
+		}
+		switch f.T {
+		case "out":
+			answer.WriteString(f.D)
+		case "info", "err":
+			os.Stderr.WriteString(f.D) //nolint:errcheck
+		case "exit":
+			return answer.String(), nil
+		}
+	}
+}
+
+// --- the tools ---
+
+// TMCPTool is a tool as MCP lists it.
+type TMCPTool struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"inputSchema"`
+}
+
+// mcpObject is a JSON schema of an object with the given properties (name → type and
+// description), required naming those that must be given.
+func mcpObject(props map[string][2]string, required ...string) map[string]any {
+	p := map[string]any{}
+	for name, td := range props {
+		p[name] = map[string]any{"type": td[0], "description": td[1]}
+	}
+	schema := map[string]any{"type": "object", "properties": p}
+	if len(required) > 0 {
+		schema["required"] = required
+	}
+	return schema
+}
+
+// mcpTools are the tools; each "bib_<call>" is agent call <call>.
+var mcpTools = []TMCPTool{
+	{"bib_where", "Where the library is and what runs: version, library, bib file, PDF folder, entry count, web UI address, running jobs with an open question (text and options) the person is to answer in the web UI's Dialogue tab.",
+		mcpObject(nil)},
+	{"bib_jobs", "The service's recent jobs (latest first): title, trigger, state, progress, an open question, exit code.",
+		mcpObject(nil)},
+	{"bib_entry", "One library entry by its global key (EP-…), preferred alias or old key: type, fields as stored (authors as \"A and B\"), the source of each field, fields set by hand, abstract with its source, groups, PDF (path, size), crossref parent, children, and a link that opens it in the web UI.",
+		mcpObject(map[string][2]string{"key": {"string", "global key, preferred alias or old key"}}, "key")},
+	{"bib_search", "Search the library as the web UI's Search tab does: every word must occur (title, authors, venue, year, key, …); abstracts=true also searches the abstracts. Answers the total and a page of entries (key, alias, type, year, title).",
+		mcpObject(map[string][2]string{
+			"query":     {"string", "words that must all occur"},
+			"abstracts": {"boolean", "also search in abstracts"},
+			"group":     {"string", "only entries in this group"},
+			"offset":    {"integer", "first hit to return (0-based)"},
+			"limit":     {"integer", "hits to return (default 50, at most 1000)"},
+		})},
+	{"bib_resolve", "Resolve a citation key as a paper does: through the .keys files of the paper's folder (local key → global key), else as a global key, alias or old key. Answers the global key and the entry (with its crossref parent).",
+		mcpObject(map[string][2]string{"key": {"string", "the key as cited"}, "folder": {"string", "the paper's folder (with its .keys file)"}}, "key")},
+	{"bib_paper", "Audit a paper's citations: every key of the .keys files in the folder, with its global key, alias, type, year, title, crossref parent, PDF, and problems for its reference (not in the library, missing parent, no author, no venue, year, publisher or address).",
+		mcpObject(map[string][2]string{"folder": {"string", "the paper's folder"}}, "folder")},
+	{"bib_author", "Find authors by (part of) a name, or by contributor id: id, stored name, ORCID, DBLP key, other name forms, number of entries.",
+		mcpObject(map[string][2]string{"name": {"string", "(part of) a name, or a contributor id"}}, "name")},
+	{"bib_pdf_text", "The text of an entry's PDF, per page (pdftotext; at most 30 pages per call): to check what a cited source says, or to find its abstract.",
+		mcpObject(map[string][2]string{
+			"key":  {"string", "global key, alias or old key"},
+			"from": {"integer", "first page (default 1)"},
+			"to":   {"integer", "last page (default from+1)"},
+		}, "key")},
+}
+
+// --- JSON-RPC ---
+
+type mcpMessage struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method,omitempty"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type mcpError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+// mcpProtocolVersions are the MCP versions understood, the latest first.
+var mcpProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+
+// runMCPServer answers MCP messages on stdin until it closes.
+func runMCPServer() {
+	serveMCP(os.Stdin, os.Stdout)
+}
+
+func serveMCP(in io.Reader, out io.Writer) {
+	enc := json.NewEncoder(out)
+	scanner := bufio.NewScanner(in)
+	scanner.Buffer(make([]byte, 1<<20), 1<<26)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		var msg mcpMessage
+		if json.Unmarshal([]byte(line), &msg) != nil {
+			enc.Encode(map[string]any{"jsonrpc": "2.0", "id": nil, "error": mcpError{-32700, "parse error"}}) //nolint:errcheck
+			continue
+		}
+		if len(msg.ID) == 0 { // a notification (initialized, cancelled): no answer
+			continue
+		}
+		result, rpcErr := handleMCP(msg)
+		reply := map[string]any{"jsonrpc": "2.0", "id": msg.ID}
+		if rpcErr != nil {
+			reply["error"] = rpcErr
+		} else {
+			reply["result"] = result
+		}
+		enc.Encode(reply) //nolint:errcheck
+	}
+}
+
+func handleMCP(msg mcpMessage) (any, *mcpError) {
+	switch msg.Method {
+	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		json.Unmarshal(msg.Params, &p) //nolint:errcheck
+		version := mcpProtocolVersions[0]
+		for _, v := range mcpProtocolVersions {
+			if v == p.ProtocolVersion {
+				version = v
+			}
+		}
+		return map[string]any{
+			"protocolVersion": version,
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "bibdb_manager", "version": AppVersion},
+			"instructions": "The BibTeX library of " + bibTeXBaseName + ", read-only. Identify entries by their global key (EP-…); " +
+				"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text.",
+		}, nil
+	case "ping":
+		return map[string]any{}, nil
+	case "tools/list":
+		return map[string]any{"tools": mcpTools}, nil
+	case "tools/call":
+		var p struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+		}
+		if json.Unmarshal(msg.Params, &p) != nil {
+			return nil, &mcpError{-32602, "invalid params"}
+		}
+		return mcpCallTool(p.Name, p.Arguments), nil
+	}
+	return nil, &mcpError{-32601, "method not found: " + msg.Method}
+}
+
+// mcpCallTool runs a tool: its agent call, the answer as text (JSON).
+func mcpCallTool(name string, args json.RawMessage) map[string]any {
+	call, ok := strings.CutPrefix(name, "bib_")
+	if _, known := agentCalls[call]; !ok || !known {
+		return mcpToolResult("no tool "+name, true)
+	}
+	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args})
+	answer, err := agentCallService(string(request))
+	if err != nil {
+		return mcpToolResult(err.Error(), true)
+	}
+	var parsed struct {
+		Error  string          `json:"error"`
+		Result json.RawMessage `json:"result"`
+	}
+	if json.Unmarshal([]byte(answer), &parsed) != nil {
+		return mcpToolResult(answer, true)
+	}
+	if parsed.Error != "" {
+		return mcpToolResult(parsed.Error, true)
+	}
+	return mcpToolResult(string(parsed.Result), false)
+}
+
+func mcpToolResult(text string, isError bool) map[string]any {
+	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isError}
+}
