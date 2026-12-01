@@ -312,7 +312,8 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     </div>
     <div class="card"><h2>DOI</h2><div class="actbtns">
         <button class="plain" data-action="check_dois" title="Check at doi.org that the DOIs are registered, going on where the last check stopped (Stop when it is enough); the number: DOIs found not registered">Check</button>
-        <button class="plain" data-action="check_dois_new" title="Check the DOIs from the first one again">Check from the start</button></div>
+        <button class="plain" data-action="check_dois_new" title="Check the DOIs from the first one again">Check from the start</button>
+        <button class="plain" data-action="check_dois_unchecked" hidden title="Check the DOIs stored without doi.org's answer (offline, or doi.org did not answer)">Unchecked</button></div>
     </div>
     <div class="card"><h2>URL</h2><div class="actbtns">
         <button class="plain" data-action="check_urls" title="Visit the URLs, going on where the last check stopped (Stop when it is enough): a dead one (404, 410, no such host) that is not needed to find the publication can be dropped; the number: dead URLs not kept">Check</button>
@@ -667,6 +668,7 @@ async function pollState() {
     const n = st.counts ? st.counts[b.dataset.action] : undefined;
     const pct = st.counts ? (b.dataset.action === "check_pdfs" ? st.counts.check_pdfs_done : b.dataset.action === "check_dois" ? st.counts.check_dois_done : b.dataset.action === "check_urls" ? st.counts.check_urls_done : undefined) : undefined; // where the PDF or DOI check goes on
     b.textContent = b.dataset.label + (n !== undefined ? " (" + n.toLocaleString() + ")" : "") + (pct !== undefined ? " (" + pct + "% done)" : "");
+    if (b.dataset.action === "check_dois_unchecked") b.hidden = !n; // homework only when there is some
     // Lit when running it makes sense again (tasks_due.go): entries changed since its last run.
     const due = st.due ? st.due[b.dataset.action] : undefined;
     b.classList.toggle("due", !!due);

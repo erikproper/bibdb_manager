@@ -260,40 +260,41 @@ func harvestFiles() []string {
 
 // webActions are the actions: name → command.
 var webActions = map[string]TWebAction{
-	"check":           {"Check", []string{}, nil},
-	"fix_candidates":  {"DBLP candidates", []string{"-fix_candidates"}, nil},
-	"fix_duplicates":  {"Fix duplicates", []string{"-fix_duplicates"}, nil},
-	"align_countries": {"Country names in titles", []string{"-align_booktitle_countries"}, nil},
-	"enrich":          {"Enrich contributors", []string{"-enrich_contributor_data"}, nil},
-	"enrich_matched":  {"Enrich, matched ORCIDs only", []string{"-matched_orcid_data_only", "-enrich_contributor_data"}, nil},
-	"refresh_orcid":   {"Refresh ORCID", []string{"-update_orcid"}, nil},
-	"merge_orcid":     {"Merge ORCID duplicates", []string{"-merge_orcid_duplicates"}, nil},
-	"disambiguate":    {"Disambiguate contributors", []string{"-disambiguate_contributors"}, nil},
-	"triage":          {"Triage contributor mappings", []string{"-triage_author_mappings"}, nil},
-	"triage_aliases":  {"Triage contributor aliases", []string{"-triage_contributor_aliases"}, nil},
-	"check_pdfs":      {"Check PDFs", []string{"-check_pdfs"}, nil},
-	"check_pdfs_new":  {"Check PDFs from the start", []string{"-pdf_check_from_start", "-check_pdfs"}, nil},
-	"check_dois":      {"Check DOIs", []string{"-check_dois"}, nil},
-	"check_dois_new":  {"Check DOIs from the start", []string{"-doi_check_from_start", "-check_dois"}, nil},
-	"check_urls":      {"Check URLs", []string{"-check_urls"}, nil},
-	"check_urls_new":  {"Check URLs from the start", []string{"-url_check_from_start", "-check_urls"}, nil},
-	"get_pdfs":        {"Get PDFs from URLs", []string{"-get_pdfs"}, nil},
-	"get_arxiv":       {"Get PDFs from arXiv", []string{"-get_eprint_pdfs", "arXiv"}, nil},
-	"get_pdf":         {"Download PDF", []string{"-get_pdf"}, []string{"an entry's key"}},
-	"check_pdf_title": {"Check the PDF's title", []string{"-check_pdf_title"}, []string{"an entry's key"}},
-	"add_failed":      {"Add failed URLs to Bad URLs", []string{"-add_failed_urls"}, nil},
-	"update_dblp":     {"Update DBLP", []string{"-update_dblp"}, nil},
-	"update_entries":  {"Update all DBLP entries", []string{"-update_all_dblp_entries"}, nil},
-	"watch":           {"Watch", []string{"-watch"}, nil},
-	"entry_actions":   {"Entry actions", []string{"-do_entry_actions"}, nil},
-	"audit":           {"Audit mappings", []string{"-audit_mappings"}, nil},
-	"push":            {"Push", []string{"-push"}, nil},
-	"harvest":         {"Harvest", []string{"-sync"}, nil}, // in the Harvest folder (webActionDirs)
-	"add_dblp":        {"Add DBLP entry", []string{"-add_dblp_entry"}, []string{"a DBLP key"}},
-	"check_entry":     {"Check entry", []string{"-fix_entries"}, []string{"an entry's key"}},
-	"delete_entry":    {"Delete entry", []string{"-delete_entry"}, []string{"an entry's key"}},
-	"split_position":  {"Someone else", []string{"-split_position"}, []string{"an entry's key", "author or editor", "a position"}},
-	"correct_name":    {"Correct name", []string{"-correct_name"}, []string{"the wrong name", "the correct name"}},
+	"check":                {"Check", []string{}, nil},
+	"fix_candidates":       {"DBLP candidates", []string{"-fix_candidates"}, nil},
+	"fix_duplicates":       {"Fix duplicates", []string{"-fix_duplicates"}, nil},
+	"align_countries":      {"Country names in titles", []string{"-align_booktitle_countries"}, nil},
+	"enrich":               {"Enrich contributors", []string{"-enrich_contributor_data"}, nil},
+	"enrich_matched":       {"Enrich, matched ORCIDs only", []string{"-matched_orcid_data_only", "-enrich_contributor_data"}, nil},
+	"refresh_orcid":        {"Refresh ORCID", []string{"-update_orcid"}, nil},
+	"merge_orcid":          {"Merge ORCID duplicates", []string{"-merge_orcid_duplicates"}, nil},
+	"disambiguate":         {"Disambiguate contributors", []string{"-disambiguate_contributors"}, nil},
+	"triage":               {"Triage contributor mappings", []string{"-triage_author_mappings"}, nil},
+	"triage_aliases":       {"Triage contributor aliases", []string{"-triage_contributor_aliases"}, nil},
+	"check_pdfs":           {"Check PDFs", []string{"-check_pdfs"}, nil},
+	"check_pdfs_new":       {"Check PDFs from the start", []string{"-pdf_check_from_start", "-check_pdfs"}, nil},
+	"check_dois":           {"Check DOIs", []string{"-check_dois"}, nil},
+	"check_dois_new":       {"Check DOIs from the start", []string{"-doi_check_from_start", "-check_dois"}, nil},
+	"check_dois_unchecked": {"Check unchecked DOIs", []string{"-doi_check_unchecked", "-check_dois"}, nil},
+	"check_urls":           {"Check URLs", []string{"-check_urls"}, nil},
+	"check_urls_new":       {"Check URLs from the start", []string{"-url_check_from_start", "-check_urls"}, nil},
+	"get_pdfs":             {"Get PDFs from URLs", []string{"-get_pdfs"}, nil},
+	"get_arxiv":            {"Get PDFs from arXiv", []string{"-get_eprint_pdfs", "arXiv"}, nil},
+	"get_pdf":              {"Download PDF", []string{"-get_pdf"}, []string{"an entry's key"}},
+	"check_pdf_title":      {"Check the PDF's title", []string{"-check_pdf_title"}, []string{"an entry's key"}},
+	"add_failed":           {"Add failed URLs to Bad URLs", []string{"-add_failed_urls"}, nil},
+	"update_dblp":          {"Update DBLP", []string{"-update_dblp"}, nil},
+	"update_entries":       {"Update all DBLP entries", []string{"-update_all_dblp_entries"}, nil},
+	"watch":                {"Watch", []string{"-watch"}, nil},
+	"entry_actions":        {"Entry actions", []string{"-do_entry_actions"}, nil},
+	"audit":                {"Audit mappings", []string{"-audit_mappings"}, nil},
+	"push":                 {"Push", []string{"-push"}, nil},
+	"harvest":              {"Harvest", []string{"-sync"}, nil}, // in the Harvest folder (webActionDirs)
+	"add_dblp":             {"Add DBLP entry", []string{"-add_dblp_entry"}, []string{"a DBLP key"}},
+	"check_entry":          {"Check entry", []string{"-fix_entries"}, []string{"an entry's key"}},
+	"delete_entry":         {"Delete entry", []string{"-delete_entry"}, []string{"an entry's key"}},
+	"split_position":       {"Someone else", []string{"-split_position"}, []string{"an entry's key", "author or editor", "a position"}},
+	"correct_name":         {"Correct name", []string{"-correct_name"}, []string{"the wrong name", "the correct name"}},
 }
 
 // givenArguments are an action's arguments, as a page gives them (JSON).
@@ -553,6 +554,10 @@ func refreshActionCounts(busy bool) {
 		var deadURLs int
 		if ro.QueryRow(`SELECT COUNT(*) FROM url_checks WHERE status = 404 AND kept = 0`).Scan(&deadURLs) == nil && deadURLs > 0 {
 			counts["check_urls"] = deadURLs
+		}
+		var unchecked int
+		if ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 0`).Scan(&unchecked) == nil && unchecked > 0 {
+			counts["check_dois_unchecked"] = unchecked
 		}
 		var broken int
 		if ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 404 AND kept = 0`).Scan(&broken) == nil && broken > 0 {

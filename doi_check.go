@@ -45,6 +45,7 @@ const (
 )
 
 var cmdDOICheckFromStart bool // -doi_check_from_start: -check_dois begins at the first DOI again
+var cmdDOICheckUnchecked bool // -doi_check_unchecked: -check_dois checks only the DOIs stored without doi.org's answer
 
 func ensureDOIChecksTableExists() {
 	tryCreateTableIfNeeded(`
@@ -130,11 +131,16 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 		return
 	}
 	dois, byDOI := libraryDOIs()
+	resume := !cmdDOICheckUnchecked // the unchecked ones only: where the full check stands is kept
+	if cmdDOICheckUnchecked {
+		dois = uncheckedDOIs(byDOI)
+		messagef("Checking the %d DOIs stored without doi.org's answer.\n", len(dois))
+	}
 	all := len(dois)
-	if cmdDOICheckFromStart {
+	if cmdDOICheckFromStart && resume {
 		SetConfig(configDOICheckNext, "")
 	}
-	if next := GetConfig(configDOICheckNext, ""); next != "" {
+	if next := GetConfig(configDOICheckNext, ""); next != "" && resume {
 		if from := sort.SearchStrings(dois, next); from < len(dois) {
 			messagef("Going on with the DOI check at %s (%d of %d); Check from the start begins again.\n", dois[from], from+1, all)
 			dois = dois[from:]
@@ -150,12 +156,18 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 	defer ticker.Done()
 	for start := 0; start < len(dois); start += doiCheckBatch {
 		if ticker.SetCount(start) || l.QuitWasRequested() {
+			if !resume {
+				l.reportDOICheck(notRegistered, noAnswer)
+				return
+			}
 			SetConfig(configDOICheckNext, dois[start])
 			messagef("DOI check stopped at %s (%d of %d); Check goes on there.\n", dois[start], before+start+1, all)
 			l.reportDOICheck(notRegistered, noAnswer)
 			return
 		}
-		SetConfig(configDOICheckNext, dois[start])
+		if resume {
+			SetConfig(configDOICheckNext, dois[start])
+		}
 		if pct := (before + start) * 100 / max(all, 1); pct != lastPct {
 			lastPct = pct
 			emit(TMessage{Kind: "progress", Text: fmt.Sprintf("Checking DOIs: %d%% (%d of %d)", pct, before+start, all)})
@@ -191,7 +203,9 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 			case http.StatusNotFound:
 				notRegistered++
 				if l.askBrokenDOI(doi, byDOI[doi]) {
-					SetConfig(configDOICheckNext, doi) // stopped at the question: the next check asks it again
+					if resume {
+						SetConfig(configDOICheckNext, doi) // stopped at the question: the next check asks it again
+					}
 					messagef("DOI check stopped at %s; Check goes on there.\n", doi)
 					l.reportDOICheck(notRegistered, noAnswer)
 					return
@@ -199,8 +213,36 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 			}
 		}
 	}
-	SetConfig(configDOICheckNext, "") // done: the next check begins at the first DOI
+	if resume {
+		SetConfig(configDOICheckNext, "") // done: the next check begins at the first DOI
+	}
 	l.reportDOICheck(notRegistered, noAnswer)
+}
+
+// uncheckedDOIs are the library's DOIs stored without doi.org's answer (status 0); such a
+// DOI the library no longer has is forgotten.
+func uncheckedDOIs(byDOI map[string][]string) []string {
+	rows, err := bibQuery(`SELECT doi FROM doi_checks WHERE status = 0`)
+	if err != nil {
+		return nil
+	}
+	var out, gone []string
+	for rows.Next() {
+		var doi string
+		if rows.Scan(&doi) == nil {
+			if len(byDOI[doi]) > 0 {
+				out = append(out, doi)
+			} else {
+				gone = append(gone, doi)
+			}
+		}
+	}
+	rows.Close()
+	for _, doi := range gone {
+		dbExecSave("uncheckedDOIs", `DELETE FROM doi_checks WHERE doi = ? AND status = 0`, doi)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // askBrokenDOI asks what to do with doi, not registered at doi.org, in keys: enter the
@@ -313,10 +355,10 @@ func doiAcceptable(key, doi string) bool {
 	return ok
 }
 
-// doiChecked tells whether doi.org's answer about doi is known (the doi_checks table).
-func doiChecked(doi string) bool {
-	var status int
-	return bibQueryRow(`SELECT status FROM doi_checks WHERE doi = ?`, doi).Scan(&status) == nil && status != 0
+// noteDOIUnchecked records that doi is stored without doi.org's answer (offline, or no
+// answer): status 0 in doi_checks, the DOI tasks' "Unchecked" homework (Erik, 2026-12-01).
+func noteDOIUnchecked(doi string) {
+	dbExecSave("noteDOIUnchecked", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, 0, ?) ON CONFLICT(doi) DO NOTHING`, doi, time.Now().Unix())
 }
 
 // doiVerdict is doiAcceptable without a word: whether doi may be stored, and if not, why.
@@ -339,9 +381,13 @@ func doiVerdict(key, doi string) (bool, string) {
 		}
 	}
 	if !onlineNow() {
+		noteDOIUnchecked(doi)
 		return true, ""
 	}
 	status = doiStatusWith(doiQuickClient, doi, 2)
+	if status == 0 {
+		noteDOIUnchecked(doi)
+	}
 	if status != 0 {
 		dbExecSave("doiAcceptable", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, ?, ?)
 			ON CONFLICT(doi) DO UPDATE SET status = excluded.status, checked = excluded.checked`, doi, status, time.Now().Unix())

@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.275"
+const AppVersion = "30.276"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4305,6 +4305,7 @@ func main() {
 	flag.BoolVar(&cmdCheckURLs, "check_urls", false, "visit the URLs; a dead one not needed to find the publication can be dropped (going on where the last check stopped)")
 	flag.BoolVar(&cmdURLCheckFromStart, "url_check_from_start", false, "with -check_urls: begin at the first URL, not where the last check stopped")
 	flag.BoolVar(&cmdCheckDOIs, "check_dois", false, "check at doi.org that the DOIs are registered (going on where the last check stopped)")
+	flag.BoolVar(&cmdDOICheckUnchecked, "doi_check_unchecked", false, "with -check_dois: only the DOIs stored without doi.org's answer (offline, or no answer)")
 	flag.BoolVar(&cmdDOICheckFromStart, "doi_check_from_start", false, "with -check_dois: begin at the first DOI, not where the last check stopped")
 	flag.BoolVar(&cmdChooseAbstract, "choose_abstract", false, "make one of an entry's other abstracts its abstract: -choose_abstract <key> <md5> (the old one is kept as a candidate)")
 	flag.BoolVar(&cmdDismissAbstract, "dismiss_abstract", false, "drop one of an entry's other abstracts, or all: -dismiss_abstract <key> <md5|all>")
