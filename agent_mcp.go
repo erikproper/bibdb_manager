@@ -88,6 +88,25 @@ type TMCPTool struct {
 	InputSchema map[string]any `json:"inputSchema"`
 }
 
+// mcpWritingTools are the tools that leave something behind (a proposal, a report); the
+// library itself is never changed by a tool.
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true}
+
+// mcpToolList is the tools as tools/list gives them, with their annotations (read-only
+// or not; never destructive).
+func mcpToolList() []map[string]any {
+	out := make([]map[string]any, 0, len(mcpTools))
+	for _, t := range mcpTools {
+		w := mcpWritingTools[t.Name]
+		ann := map[string]any{"readOnlyHint": !w, "destructiveHint": false, "openWorldHint": false}
+		if w {
+			ann["idempotentHint"] = false
+		}
+		out = append(out, map[string]any{"name": t.Name, "description": t.Description, "inputSchema": t.InputSchema, "annotations": ann})
+	}
+	return out
+}
+
 // mcpObject is a JSON schema of an object with the given properties (name → type and
 // description), required naming those that must be given.
 func mcpObject(props map[string][2]string, required ...string) map[string]any {
@@ -143,6 +162,17 @@ var mcpTools = []TMCPTool{
 		}}},
 	{"bib_proposal", "A proposal's state and outcome per row (id), or the recent proposals (no id): open, applied (with what the library stored), rejected, failed or undone.",
 		mcpObject(map[string][2]string{"id": {"string", "the proposal's id (p…); none: the recent ones"}})},
+	{"bib_report_suspect", "File a suspected data error as homework for the owner (shown in the web UI with your evidence), instead of only mentioning it: e.g. a duplicate, a wrong entry type, venue or publisher, a missing field, a preprint superseded by a published version, an eprint that does not match the DOI, swapped given and family names. One the owner decided is not a problem is not filed again (the answer says so). If you know the fix, also propose it with bib_propose.",
+		map[string]any{"type": "object", "required": []string{"keys", "kind", "evidence"}, "properties": map[string]any{
+			"keys":       map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the entries concerned (global keys or aliases)"},
+			"kind":       map[string]any{"type": "string", "description": "duplicate, wrong entry type, wrong venue, wrong publisher, missing field, preprint superseded, eprint vs DOI mismatch, swapped names, wrong year, wrong title, other"},
+			"evidence":   map[string]any{"type": "string", "description": "what you found, with sources (URLs, pages)"},
+			"suggestion": map[string]any{"type": "string", "description": "what you would do"},
+		}}},
+	{"bib_suspects", "The suspected data errors filed so far (latest first): open, fixed, or decided 'not a problem' by the owner (do not file those again). Filter by state or by an entry.",
+		mcpObject(map[string][2]string{"state": {"string", "open, fixed or 'not a problem'"}, "key": {"string", "only those about this entry (global key)"}})},
+	{"bib_other_abstracts", "The entries that have other abstracts not decided on (kept from imports, or an older one), with how many and whether they have an abstract. To choose the right one: read the entry with bib_entry (its abstract and the others), check against the PDF (bib_pdf_text) or the publisher, and propose the right text with bib_propose (field abstract).",
+		mcpObject(map[string][2]string{"offset": {"integer", "first entry (0-based)"}, "limit": {"integer", "entries to return (default 50, at most 1000)"}})},
 }
 
 // --- JSON-RPC ---
@@ -229,7 +259,7 @@ func handleMCP(msg mcpMessage) (any, *mcpError) {
 	case "ping":
 		return map[string]any{}, nil
 	case "tools/list":
-		return map[string]any{"tools": mcpTools}, nil
+		return map[string]any{"tools": mcpToolList()}, nil
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`

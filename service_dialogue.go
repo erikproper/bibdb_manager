@@ -82,7 +82,7 @@ const (
 	jobStopped = "stopped"
 	jobFailed  = "failed"
 
-	jobsRetained       = 20   // jobs whose state is kept
+	jobsRetained       = 200  // jobs whose state is kept (agent calls are jobs too, agent_activity.go)
 	jobResultsRetained = 2000 // result parts kept per job
 )
 
@@ -187,6 +187,20 @@ func newJob(title, from string) *TJob {
 	jobCount++
 	j := &TJob{id: fmt.Sprintf("j%d", jobCount), title: title, from: from, started: time.Now(), state: jobRunning, log: &TWebLog{}}
 	logJob.Store(j)
+	jobs = append(jobs, j)
+	if len(jobs) > jobsRetained {
+		jobs = jobs[len(jobs)-jobsRetained:]
+	}
+	return j
+}
+
+// newRecordJob registers a job that is not the service's own running one (an agent's
+// call, a request to an AI): the service log's lines stay with the job that runs.
+func newRecordJob(title, from string, started time.Time) *TJob {
+	jobsMu.Lock()
+	defer jobsMu.Unlock()
+	jobCount++
+	j := &TJob{id: fmt.Sprintf("j%d", jobCount), title: title, from: from, started: started, state: jobRunning, log: &TWebLog{}}
 	jobs = append(jobs, j)
 	if len(jobs) > jobsRetained {
 		jobs = jobs[len(jobs)-jobsRetained:]

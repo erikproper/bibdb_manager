@@ -41,9 +41,60 @@ import (
 )
 
 var (
-	aiAgentSetting   string   // settings: ai_agent
+	aiAgentSetting   string   // settings: ai_agent (one; the older form)
+	aiAgentsSetting  []string // settings: ai_agents
 	aiCommandSetting []string // settings: ai_command
 )
+
+// TAIAgent is an AI the web UI offers.
+type TAIAgent struct {
+	ID   string `json:"id"`   // claude, codex, custom
+	Name string `json:"name"` // as the buttons say it
+}
+
+// aiAgents are the AIs offered, in the settings' order; absent from the settings: every
+// one installed (Claude Code, ChatGPT's codex), and ai_command's.
+func aiAgents() []TAIAgent {
+	ids := aiAgentsSetting
+	if len(ids) == 0 && aiAgentSetting != "" {
+		ids = []string{aiAgentSetting}
+	}
+	if len(ids) == 0 {
+		if claudeBinary() != "" {
+			ids = append(ids, "claude")
+		}
+		if FileExists(codexBinary) {
+			ids = append(ids, "codex")
+		}
+	}
+	var out []TAIAgent
+	for _, id := range ids {
+		switch id {
+		case "claude":
+			if claudeBinary() != "" {
+				out = append(out, TAIAgent{"claude", "Claude"})
+			}
+		case "codex", "chatgpt":
+			if FileExists(codexBinary) {
+				out = append(out, TAIAgent{"codex", "ChatGPT"})
+			}
+		}
+	}
+	if len(aiCommandSetting) > 0 {
+		out = append(out, TAIAgent{"custom", filepath.Base(aiCommandSetting[0])})
+	}
+	return out
+}
+
+// aiAgentByID is the offered AI with that id ("": the first).
+func aiAgentByID(id string) (TAIAgent, bool) {
+	for _, a := range aiAgents() {
+		if id == "" || a.ID == id {
+			return a, true
+		}
+	}
+	return TAIAgent{}, false
+}
 
 const (
 	aiTimeout         = 10 * time.Minute
@@ -54,7 +105,8 @@ const (
 
 // aiTools are the tools the AI may use: the library's (read, propose) and the web.
 var aiTools = []string{"mcp__bibdb__bib_entry", "mcp__bibdb__bib_pdf_text", "mcp__bibdb__bib_search",
-	"mcp__bibdb__bib_resolve", "mcp__bibdb__bib_propose", "mcp__bibdb__bib_proposal", "WebSearch", "WebFetch"}
+	"mcp__bibdb__bib_resolve", "mcp__bibdb__bib_propose", "mcp__bibdb__bib_proposal", "mcp__bibdb__bib_report_suspect",
+	"mcp__bibdb__bib_suspects", "mcp__bibdb__bib_other_abstracts", "WebSearch", "WebFetch"}
 
 // claudeBinary is Claude Code's command line: on the PATH, else the VS Code extension's
 // (the newest installed).
@@ -93,17 +145,10 @@ func versionLess(a, b string) bool {
 
 const codexBinary = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 
-// aiAgentName is the AI the settings name, as the web UI says it ("": none).
+// aiAgentName is the first AI offered, as the web UI says it ("": none).
 func aiAgentName() string {
-	switch {
-	case len(aiCommandSetting) > 0:
-		return filepath.Base(aiCommandSetting[0])
-	case aiAgentSetting == "none":
-		return ""
-	case aiAgentSetting == "codex":
-		return "ChatGPT (Codex)"
-	case claudeBinary() != "":
-		return "Claude"
+	if a, ok := aiAgentByID(""); ok {
+		return a.Name
 	}
 	return ""
 }
@@ -122,41 +167,32 @@ func aiMCPConfig() (string, error) {
 	return path, os.WriteFile(path, data, 0o600)
 }
 
-// aiCommand is the command line that gives the AI its task.
-func aiCommand(prompt string) ([]string, error) {
+// aiCommandFor is the command line that gives the AI (id) its task.
+func aiCommandFor(id, prompt string) ([]string, error) {
 	mcp, err := aiMCPConfig()
 	if err != nil {
 		return nil, err
 	}
-	if len(aiCommandSetting) > 0 {
+	exe, _ := os.Executable()
+	switch id {
+	case "custom":
 		cmd := make([]string, len(aiCommandSetting))
 		for i, a := range aiCommandSetting {
 			cmd[i] = strings.NewReplacer("{prompt}", prompt, "{mcp_config}", mcp).Replace(expandHome(a))
 		}
 		return cmd, nil
-	}
-	switch aiAgentSetting {
-	case "none":
-		return nil, fmt.Errorf("no AI is set (settings: ai_agent is \"none\")")
 	case "codex":
-		if !FileExists(codexBinary) {
-			return nil, fmt.Errorf("ChatGPT's codex is not installed (%s)", codexBinary)
-		}
-		exe, _ := os.Executable()
-		return []string{codexBinary, "exec", "--skip-git-repo-check", "--sandbox", "read-only",
-			"-c", "approval_policy=\"never\"",
+		return []string{codexBinary, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
+			"-c", `approval_policy="never"`, "-c", `web_search="live"`,
+			"-c", `mcp_servers.bibdb.default_tools_approval_mode="approve"`, // proposing changes nothing: no approval needed
 			"-c", fmt.Sprintf("mcp_servers.bibdb.command=%q", exe),
 			"-c", fmt.Sprintf("mcp_servers.bibdb.args=[\"-base\", %q, \"-mcp\"]", libraryBase()),
 			prompt}, nil
-	case "", "claude":
-		c := claudeBinary()
-		if c == "" {
-			return nil, fmt.Errorf("Claude Code is not installed (no claude on the PATH, nor in the VS Code extension); set ai_agent in the settings")
-		}
-		return []string{c, "-p", prompt, "--strict-mcp-config", "--mcp-config", mcp,
+	case "claude":
+		return []string{claudeBinary(), "-p", prompt, "--strict-mcp-config", "--mcp-config", mcp,
 			"--allowedTools", strings.Join(aiTools, ","), "--output-format", "text"}, nil
 	}
-	return nil, fmt.Errorf("unknown ai_agent %q (claude, codex, none; or ai_command)", aiAgentSetting)
+	return nil, fmt.Errorf("unknown AI %q (claude, codex; or ai_command)", id)
 }
 
 // aiAbstractPrompt is the task: the abstract of key.
@@ -180,12 +216,16 @@ type TAIRequest struct {
 	ID       string    `json:"id"`
 	Key      string    `json:"key"`
 	Kind     string    `json:"kind"`
+	What     string    `json:"what"`
+	Field    string    `json:"field,omitempty"` // the field its proposal is to change ("": any)
 	Agent    string    `json:"agent"`
 	Started  time.Time `json:"started"`
 	Ended    time.Time `json:"ended,omitzero"`
 	State    string    `json:"state"` // running, done, failed
 	Proposal string    `json:"proposal,omitempty"`
 	Said     string    `json:"said,omitempty"` // the AI's last words
+
+	job *TJob // its entry in the Activity tab
 }
 
 var (
@@ -195,12 +235,19 @@ var (
 )
 
 // startAIAbstract asks the AI for key's abstract, in the background.
-func startAIAbstract(key string) (*TAIRequest, error) {
-	agent := aiAgentName()
-	if agent == "" {
-		return nil, fmt.Errorf("no AI is set up: install Claude Code, or set ai_agent / ai_command in the settings")
+func startAIAbstract(agentID, key string) (*TAIRequest, error) {
+	return startAI(agentID, key, "abstract", "Abstract of "+key, aiAbstractPrompt(key), AbstractField)
+}
+
+// startAI gives the AI a task about key, in the background; kind and what name it in the
+// lists; a proposal with a row for key (for field, when given) is taken as its outcome.
+func startAI(agentID, key, kind, what, prompt, field string) (*TAIRequest, error) {
+	ai, ok := aiAgentByID(agentID)
+	if !ok {
+		return nil, fmt.Errorf("no such AI is set up (%q): install Claude Code or ChatGPT, or set ai_agents / ai_command in the settings", agentID)
 	}
-	cmdLine, err := aiCommand(aiAbstractPrompt(key))
+	agent := ai.Name
+	cmdLine, err := aiCommandFor(ai.ID, prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -209,9 +256,9 @@ func startAIAbstract(key string) (*TAIRequest, error) {
 	for _, r := range aiRequests {
 		if r.State == "running" {
 			running++
-			if r.Key == key {
+			if r.Key == key && r.Kind == kind && r.Agent == agent {
 				aiMu.Unlock()
-				return nil, fmt.Errorf("%s is already asked for this entry's abstract (since %s)", r.Agent, r.Started.Format("15:04"))
+				return nil, fmt.Errorf("%s is already asked about this (since %s)", r.Agent, r.Started.Format("15:04"))
 			}
 		}
 	}
@@ -220,13 +267,14 @@ func startAIAbstract(key string) (*TAIRequest, error) {
 		return nil, fmt.Errorf("%d requests to the AI run already; try again when one is done", running)
 	}
 	aiCount++
-	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: "abstract", Agent: agent, Started: time.Now(), State: "running"}
+	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: kind, What: what, Field: field, Agent: agent, Started: time.Now(), State: "running"}
 	aiRequests = append(aiRequests, req)
 	if len(aiRequests) > 50 {
 		aiRequests = aiRequests[len(aiRequests)-50:]
 	}
 	aiMu.Unlock()
-	recordAgentCall(TAgentCall{Time: req.Started, Client: "web UI", Call: "ask AI", What: "abstract of " + key, Outcome: "asked " + agent})
+	req.job = newRecordJob(what, "AI: "+agent+", asked from the web UI", req.Started)
+	req.job.log.write(fmt.Sprintf("Asked %s (%s). Its own calls show as activities of agent: %s.\n", agent, filepath.Base(cmdLine[0]), agent))
 	go runAIRequest(req, cmdLine)
 	return req, nil
 }
@@ -248,7 +296,7 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 	for _, p := range proposals {
 		if p.Created.After(req.Started) {
 			for _, row := range p.Rows {
-				if row.Key == req.Key && row.Field == AbstractField {
+				if row.Key == req.Key && (req.Field == "" || row.Field == req.Field) {
 					proposal = p.ID
 				}
 			}
@@ -275,9 +323,14 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 	} else if proposal == "" {
 		outcome = "no proposal: " + lastLine(req.Said)
 	}
+	failed := req.State == "failed"
 	aiMu.Unlock()
-	recordAgentCall(TAgentCall{Time: time.Now(), Client: req.Agent, Call: "AI done", What: "abstract of " + req.Key,
-		Outcome: outcome, Failed: req.State == "failed", Ms: time.Since(req.Started).Milliseconds()})
+	req.job.log.write("\n" + strings.TrimSpace(said) + "\n\n" + outcome + "\n")
+	code := 0
+	if failed {
+		code = 1
+	}
+	req.job.finish(code)
 }
 
 func lastLine(s string) string {
@@ -294,13 +347,13 @@ func (w *TWebUI) handleAI(rw http.ResponseWriter, r *http.Request) {
 			http.NotFound(rw, r)
 			return
 		}
-		req, err := startAIAbstract(key)
+		req, err := startAIAbstract(r.URL.Query().Get("agent"), key)
 		if err != nil {
 			http.Error(rw, err.Error(), http.StatusConflict)
 			return
 		}
 		writeJSON(rw, map[string]any{"ok": true, "id": req.ID,
-			"message": fmt.Sprintf("Asked %s for an abstract of %s. Its suggestion comes to the Dialogue tab as a proposal (usually within a few minutes); see the Activity tab's Agents list.", req.Agent, key)})
+			"message": fmt.Sprintf("Asked %s for an abstract of %s. Its suggestion comes to the Dialogue tab as a proposal (usually within a few minutes); its progress is in the Activity tab.", req.Agent, key)})
 		return
 	}
 	aiMu.Lock()
@@ -309,5 +362,5 @@ func (w *TWebUI) handleAI(rw http.ResponseWriter, r *http.Request) {
 		out = append(out, *aiRequests[i])
 	}
 	aiMu.Unlock()
-	writeJSON(rw, map[string]any{"agent": aiAgentName(), "requests": out})
+	writeJSON(rw, map[string]any{"agents": aiAgents(), "requests": out})
 }

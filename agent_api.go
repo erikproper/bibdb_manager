@@ -17,7 +17,8 @@
  * the web UI's do.
  *
  * Calls: where, jobs, entry, search, resolve, paper, author, pdf_text; propose and
- * proposal (agent_proposals.go: changes as proposals the person decides on).
+ * proposal (agent_proposals.go: changes as proposals the person decides on);
+ * report_suspect and suspects (agent_suspects.go: homework for the person).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -68,21 +69,29 @@ type TAgentArgs struct {
 	Evidence string            `json:"evidence,omitempty"`
 	Changes  []TProposalChange `json:"changes,omitempty"`
 
+	Keys       []string `json:"keys,omitempty"` // report_suspect: the entries
+	Kind       string   `json:"kind,omitempty"`
+	Suggestion string   `json:"suggestion,omitempty"`
+	State      string   `json:"state,omitempty"` // suspects: only those in this state
+
 	client string // the agent making the call (set by the service, not by the agent)
 }
 
 // agentCalls are the calls by name.
 var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, error){
-	"where":    agentWhere,
-	"jobs":     agentJobs,
-	"entry":    agentEntry,
-	"search":   agentSearch,
-	"resolve":  agentResolve,
-	"paper":    agentPaper,
-	"author":   agentAuthor,
-	"pdf_text": agentPDFText,
-	"propose":  agentPropose,
-	"proposal": agentProposal,
+	"where":           agentWhere,
+	"jobs":            agentJobs,
+	"entry":           agentEntry,
+	"search":          agentSearch,
+	"resolve":         agentResolve,
+	"paper":           agentPaper,
+	"author":          agentAuthor,
+	"pdf_text":        agentPDFText,
+	"propose":         agentPropose,
+	"proposal":        agentProposal,
+	"report_suspect":  agentReportSuspect,
+	"suspects":        agentSuspects,
+	"other_abstracts": agentOtherAbstracts,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:
@@ -499,6 +508,7 @@ func agentPaper(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		return nil, fmt.Errorf("paper: no .keys file in %s", a.Folder)
 	}
 	var cites []TAgentCitation
+	var entries []*TAgentEntry // per citation (nil: none)
 	for _, f := range files {
 		locals, global := agentReadKeys(f)
 		for _, local := range locals {
@@ -506,13 +516,13 @@ func agentPaper(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 			c.Key = agentResolveKey(ro, global[local])
 			if c.Key == "" {
 				c.Problems = append(c.Problems, "not in the library: "+global[local])
-				cites = append(cites, c)
+				cites, entries = append(cites, c), append(entries, nil)
 				continue
 			}
 			e, ok := agentReadEntry(s, ro, c.Key, true)
 			if !ok {
 				c.Problems = append(c.Problems, "cannot read the entry")
-				cites = append(cites, c)
+				cites, entries = append(cites, c), append(entries, nil)
 				continue
 			}
 			c.Alias, c.Type, c.Title, c.HasPDF = e.Alias, e.Type, e.Fields["title"], e.PDF != nil
@@ -542,9 +552,10 @@ func agentPaper(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 			if (e.Type == "inproceedings" || e.Type == "proceedings") && value("address") == "" {
 				c.Problems = append(c.Problems, "no address")
 			}
-			cites = append(cites, c)
+			cites, entries = append(cites, c), append(entries, e)
 		}
 	}
+	agentPaperAcross(cites, entries)
 	with := 0
 	for _, c := range cites {
 		if len(c.Problems) > 0 {
@@ -631,4 +642,109 @@ func agentPDFText(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		pages = pages[:len(pages)-1]
 	}
 	return map[string]any{"key": key, "from": from, "pages": pages}, nil
+}
+
+// agentPaperAcross adds the problems seen across a paper's citations (step 19.5): a
+// preprint (is there a published version?), one source cited in mixed forms (an OMG
+// document as @misc and as @techreport), and two citations of one title (unless the
+// person decided they are two publications) or of one entry.
+func agentPaperAcross(cites []TAgentCitation, entries []*TAgentEntry) {
+	value := func(e *TAgentEntry, f string) string {
+		if v := e.Fields[f]; v != "" || e.Parent == nil {
+			return v
+		}
+		return e.Parent.Fields[f]
+	}
+	byKey := map[string]int{}
+	byTitle := map[string]int{}
+	forms := map[string]map[string]bool{} // an organisation → the types its documents are cited as
+	orgOf := make([]string, len(cites))
+	for i, e := range entries {
+		if e == nil {
+			continue
+		}
+		c := &cites[i]
+		venue := strings.ToLower(value(e, "journal") + " " + value(e, "howpublished") + " " + e.Fields["eprinttype"])
+		if (strings.Contains(venue, "arxiv") || strings.Contains(venue, "corr")) && !strings.HasPrefix(strings.ToLower(e.Fields["doi"]), "10.") {
+			c.Problems = append(c.Problems, "preprint (arXiv): is there a published version?")
+		}
+		if j, seen := byKey[c.Key]; seen {
+			c.Problems = append(c.Problems, "the same entry as "+cites[j].Local)
+		} else {
+			byKey[c.Key] = i
+			if t := titleLetters(e.Fields["title"]); t != "" {
+				if j, seen := byTitle[t]; seen {
+					if !suspectDecidedNoProblem([]string{c.Key, cites[j].Key}, "duplicate") {
+						c.Problems = append(c.Problems, "the same title as "+cites[j].Local+" ("+cites[j].Key+"): one publication?")
+					}
+				} else {
+					byTitle[t] = i
+				}
+			}
+		}
+		switch e.Type {
+		case "misc", "techreport", "manual", "online", "standard", "unpublished":
+			org := value(e, "institution")
+			if org == "" {
+				org = value(e, "organization")
+			}
+			if org == "" {
+				org = value(e, "publisher")
+			}
+			if org = strings.TrimSpace(org); org != "" {
+				orgOf[i] = org
+				if forms[org] == nil {
+					forms[org] = map[string]bool{}
+				}
+				forms[org][e.Type] = true
+			}
+		}
+	}
+	for i, org := range orgOf {
+		if org == "" || len(forms[org]) < 2 {
+			continue
+		}
+		var types []string
+		for t := range forms[org] {
+			types = append(types, "@"+t)
+		}
+		sort.Strings(types)
+		cites[i].Problems = append(cites[i].Problems, fmt.Sprintf("%s's documents are cited in mixed forms (%s)", org, strings.Join(types, ", ")))
+	}
+}
+
+// agentOtherAbstracts lists the entries with other abstracts not decided on (kept from
+// imports, or replaced): the work for "choose the right abstract".
+func agentOtherAbstracts(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	limit := a.Limit
+	if limit <= 0 {
+		limit = agentSearchLimit
+	}
+	limit = min(limit, agentSearchLimitMax)
+	var total int
+	ro.QueryRow(`SELECT COUNT(DISTINCT entry_key) FROM entry_abstract_candidates`).Scan(&total) //nolint:errcheck
+	rows, err := ro.Query(`SELECT entry_key, COUNT(*) FROM entry_abstract_candidates GROUP BY entry_key ORDER BY entry_key LIMIT ? OFFSET ?`, limit, max(a.Offset, 0))
+	if err != nil {
+		return nil, err
+	}
+	type item struct {
+		TAgentRef
+		Others int  `json:"others"`
+		Has    bool `json:"has_abstract"`
+	}
+	var keys []string
+	var counts []int
+	for rows.Next() {
+		var k string
+		var n int
+		if rows.Scan(&k, &n) == nil {
+			keys, counts = append(keys, k), append(counts, n)
+		}
+	}
+	rows.Close()
+	out := []item{}
+	for i, k := range keys {
+		out = append(out, item{TAgentRef: agentRef(ro, k), Others: counts[i], Has: entryAbstract(ro, k) != ""})
+	}
+	return map[string]any{"total": total, "offset": max(a.Offset, 0), "entries": out}, nil
 }

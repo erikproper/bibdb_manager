@@ -110,6 +110,9 @@ type TBibTeXFolders struct {
 	// AIAgent is the AI the web UI asks for suggestions (ai_suggest.go): "claude" (Claude
 	// Code, headless; the default when it is installed), "codex" (ChatGPT's), or "none".
 	AIAgent string `json:"ai_agent,omitempty"`
+	// AIAgents are the AIs the web UI offers, each a button ("claude", "codex"); absent:
+	// every one installed. ai_agent (one) is the older form.
+	AIAgents []string `json:"ai_agents,omitempty"`
 	// AICommand is another AI's command line instead: {prompt} and {mcp_config} in its
 	// arguments are replaced by the task and the MCP configuration file.
 	AICommand []string `json:"ai_command,omitempty"`
@@ -300,7 +303,7 @@ func loadBibTeXFolders(settingsPath string) {
 		displayFile = expandHome(f.DisplayFile)
 	}
 	displayCommand = f.DisplayCommand
-	aiAgentSetting, aiCommandSetting = f.AIAgent, f.AICommand
+	aiAgentSetting, aiAgentsSetting, aiCommandSetting = f.AIAgent, f.AIAgents, f.AICommand
 	if f.DisplayReopen != nil {
 		displayReopen = *f.DisplayReopen
 	}

@@ -123,10 +123,11 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/actions/", w.handleActions)
 	mux.HandleFunc(prefix+"/api/live", w.handleLive)
 	mux.HandleFunc(prefix+"/api/jobs", w.handleJobs)
-	mux.HandleFunc(prefix+"/api/agentcalls", w.handleAgentCalls)
 	mux.HandleFunc(prefix+"/api/proposals", w.handleProposals)
 	mux.HandleFunc(prefix+"/api/abstracts/", w.handleAbstracts)
 	mux.HandleFunc(prefix+"/api/ai", w.handleAI)
+	mux.HandleFunc(prefix+"/api/suspects", w.handleSuspects)
+	mux.HandleFunc(prefix+"/api/suspect/", w.handleSuspects)
 	mux.HandleFunc(prefix+"/api/ai/", w.handleAI)
 	mux.HandleFunc(prefix+"/api/proposal/", w.handleProposal)
 	mux.HandleFunc(prefix+"/api/job/", w.handleJob)
@@ -669,7 +670,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"HasPDF":      pdfErr == nil,
 		"PDFSource":   map[bool]string{true: "", false: webPDFSource(ro, key)}[pdfErr == nil],
 		"HasAbstract": hasAbstract,
-		"AIAgent":     aiAgentName(),
+		"AIAgents":    aiAgents(),
 		"Others":      otherAbstracts,
 	})
 }

@@ -208,7 +208,7 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 #actjobs td { font-size: 13px; vertical-align: top; }
 #actjobs tr[data-job] { cursor: pointer; }
 #actjobs tr.sel td { background: var(--hover); }
-#actagents td { font-size: 13px; vertical-align: top; }
+#actjobs .src { font-weight: 600; }
 .prop { border-top: 1px solid var(--border); padding: 10px 0; }
 .prop:first-child { border-top: none; }
 .prop table td { font-size: 13px; vertical-align: top; }
@@ -216,7 +216,9 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .prop td input[type=text], .prop td textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .prop .pprob { color: var(--danger); font-size: 12px; }
 .prop .pbar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-#actagents td.failed { color: var(--danger, #c0392b); }
+.sus { border-top: 1px solid var(--border); padding: 8px 0; font-size: 13px; }
+.sus:first-child { border-top: none; }
+.sus .sev { white-space: pre-wrap; margin: 4px 0; }
 .report { flex: 1; min-height: 0; overflow: auto; font: 13px/1.45 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .report .rstep { font-weight: 600; margin-top: 6px; }
 .report .rwarn { color: var(--warn); }
@@ -334,6 +336,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     </div>
     <div class="card" id="propcard" hidden><h2>Proposals from agents <span class="muted" style="font-size:12px">(nothing changes until you apply)</span></h2><div id="props"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
+    <div class="card" id="suscard" hidden><h2>Reported by agents <span class="muted" style="font-size:12px">(suspected errors, with their evidence)</span></h2><div id="sus"></div></div>
     <div class="card" id="proprecentcard" hidden><h2>Recent proposals</h2><table class="list" id="proprecent"></table></div>
   </div></section>
   <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div>
@@ -355,8 +358,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
           <div class="rsection" id="dlgnotescard" hidden><h3>Warnings</h3><div id="dlgnotes"></div></div>
           <div class="rsection" id="dlgoutcard" hidden><h3 id="dlgouttitle">Result</h3><div id="dlgout"></div></div></div></div>
       <div class="actside">
-        <div class="card"><h2>Tasks so far <span class="muted" style="font-size:12px">(click one for its report)</span></h2><table class="list" id="actjobs"></table></div>
-        <div class="card"><h2>Agents <span class="muted" style="font-size:12px">(what AI agents read, through the bibdb tools)</span></h2><table class="list" id="actagents"><tr><td class="muted">No agent calls since the service started.</td></tr></table></div>
+        <div class="card"><h2>Activities <span class="muted" style="font-size:12px">(all, with their source; click one for its report)</span></h2><table class="list" id="actjobs"></table></div>
       </div>
     </div>
   </section>
@@ -727,8 +729,33 @@ async function proposalPost(id, action, body, say) {
   } catch (e) { lost(e); say(String(e.message || e)); }
   propSig = ""; loadProposals();
 }
+// ---- suspected errors reported by agents (agent_suspects.go): homework ----
+let susSig = "";
+async function loadSuspects() {
+  let d;
+  try { d = await get("/api/suspects", "json"); } catch (e) { return; }
+  const sig = JSON.stringify(d.open.map((x) => [x.id, x.evidence.length]));
+  if (sig === susSig) return;
+  susSig = sig;
+  $("suscard").hidden = !d.open.length;
+  $("sus").innerHTML = d.open.map((x) => '<div class="sus" data-id="' + esc(x.id) + '"><b>' + esc(x.id) + "</b> " + esc(x.kind) + ": " +
+    x.keys.map((k) => '<a href="#" data-entry="' + esc(k) + '">' + esc(k) + "</a>").join(", ") +
+    ' <span class="muted">— ' + esc(x.client) + ", " + esc(new Date(x.reported).toLocaleString()) + "</span>" +
+    '<div class="sev">' + esc(x.evidence) + "</div>" + (x.suggestion ? '<div class="muted">Suggestion: ' + esc(x.suggestion) + "</div>" : "") +
+    '<div class="pbar">' + (d.agents || []).map((a) => '<button class="action" data-sus="ai" data-ai="' + esc(a.id) + '" title="' + esc(a.name) + ' looks into it and proposes a fix (the Dialogue tab)">Ask ' + esc(a.name) + " to fix it</button>").join("") +
+    '<button class="plain" data-sus="fixed">Fixed</button><button class="plain" data-sus="noproblem" title="Remembered: no agent files it again">Not a problem</button><span class="muted smsg"></span></div></div>').join("");
+  for (const b of $("sus").querySelectorAll("[data-sus]")) b.onclick = async () => {
+    const box = b.closest(".sus"), say = (m) => { box.querySelector(".smsg").textContent = m; };
+    try {
+      const r = await fetch(BASE + "/api/suspect/" + encodeURIComponent(box.dataset.id) + "/" + b.dataset.sus + (b.dataset.ai ? "?agent=" + encodeURIComponent(b.dataset.ai) : ""), { method: "POST" });
+      const m = r.ok ? (await r.json()).message : await r.text();
+      if (b.dataset.sus === "ai") { say(m); b.disabled = true; } else { toast(m); susSig = ""; loadSuspects(); }
+    } catch (e) { lost(e); say(String(e.message || e)); }
+  };
+}
 async function loadActions() {
   loadProposals();
+  loadSuspects();
   try { dlg = await get("/api/actions", "json"); } catch (e) { lost(e); return; }
   const d = dlg;
   // Only a question belongs here (Erik, 2026-11-28): what runs is in the Activity tab.
@@ -1035,20 +1062,12 @@ async function awaitSave(d, say) {
   }
   return d;
 }
+// sourceOf is where an activity came from, short (the Tasks so far list).
+const sourceOf = (j) => j.from === "web UI" ? "web UI" : j.from === "service" ? "service" : j.from === "Tasks tab" ? "web UI, Tasks tab" : j.from;
 const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
 let actSel = "", actShown = "", actNext = -1, actCurrent = ""; // actSel: a task clicked ("" follows the current one)
 function stateOf(x) { return !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
-// loadAgentCalls lists what the agents read (agent_activity.go), the latest first.
-async function loadAgentCalls() {
-  let calls;
-  try { calls = await get("/api/agentcalls", "json"); } catch (e) { return; }
-  if (!calls.length) return;
-  $("actagents").innerHTML = calls.slice(0, 50).map((c) => '<tr title="' + esc(c.ms + " ms") + '"><td class="year">' + esc(new Date(c.time).toLocaleTimeString()) +
-    "</td><td>" + esc(c.call) + (c.what ? " " + esc(c.what) : "") + '<br><span class="muted">' + esc(c.client) + "</span></td>" +
-    '<td class="key' + (c.failed ? " failed" : "") + '">' + esc(c.outcome) + "</td></tr>").join("");
-}
 async function loadActivity() {
-  loadAgentCalls();
   let list;
   try { list = await get("/api/jobs", "json"); } catch (e) { lost(e); return; }
   const run = list.find((x) => !x.ended);
@@ -1073,9 +1092,10 @@ async function loadActivity() {
   $("dlgstep").textContent = st.step || "—";
   $("dlgsub").textContent = st.item ? (st.of ? st.n + " of " + st.of + ": " : "") + st.item : "—";
   $("dlgnow").textContent = st.progress || "—";
+  // Every activity, with its source first (next to the time): the web UI, a command line, an agent (which), the service.
   $("actjobs").innerHTML = list.map((x) => '<tr data-job="' + esc(x.job) + '" class="' + (j && x.job === j.job ? "sel" : "") + '" title="Show its report">' +
-    '<td class="year">' + esc(new Date(x.started).toLocaleTimeString()) + "</td><td>" + esc(x.title) +
-    '<br><span class="muted">' + esc(triggerOf(x)) + '</span></td><td class="key">' + (x.ended ? (x.exit ? "code " + x.exit : "done") : x.question ? "asks" : "runs") + "</td></tr>").join("");
+    '<td><span class="year">' + esc(new Date(x.started).toLocaleTimeString()) + '</span> <span class="src">' + esc(sourceOf(x)) + "</span><br>" + esc(x.title) +
+    '</td><td class="key">' + (x.ended ? (x.exit ? "code " + x.exit : "done") : x.question ? "asks" : "runs") + "</td></tr>").join("");
   if (!j) return;
   if (j.job !== actShown) { // another task: a clear report
     actShown = j.job; actNext = -1; actCurrent = "";
@@ -2230,7 +2250,7 @@ document.addEventListener("click", async (e) => {
   if (el.dataset.aiAbstract) {
     el.disabled = true;
     try {
-      const r = await fetch(BASE + "/api/ai/abstract/" + encodeURIComponent(el.dataset.aiAbstract), { method: "POST" });
+      const r = await fetch(BASE + "/api/ai/abstract/" + encodeURIComponent(el.dataset.aiAbstract) + "?agent=" + encodeURIComponent(el.dataset.ai || ""), { method: "POST" });
       const text = r.ok ? (await r.json()).message : await r.text();
       toast(text); el.textContent = r.ok ? "Asked: see the Dialogue tab soon" : el.textContent;
     } catch (err) { lost(err); }
@@ -2355,7 +2375,7 @@ else showTab(location.hash.slice(1) || "search");
 <div class="line"><span class="label">Groups</span>{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="muted">none</span>{{end}}</div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
 {{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
-<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{if .AIAgent}}<button class="plain" data-ai-abstract="{{.Key}}" title="Ask {{.AIAgent}} to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask {{.AIAgent}} to {{if .HasAbstract}}improve it{{else}}suggest one{{end}}</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
+<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{$k := .Key}}{{$has := .HasAbstract}}{{range .AIAgents}}<button class="plain" data-ai-abstract="{{$k}}" data-ai="{{.ID}}" title="Ask {{.Name}} to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask {{.Name}} to {{if $has}}improve it{{else}}suggest one{{end}}</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
 <div class="abscmp" hidden></div>
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>
