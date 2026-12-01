@@ -83,16 +83,17 @@ type TProposalRow struct {
 
 // TProposal is a change set from an agent.
 type TProposal struct {
-	ID       string         `json:"id"`
-	Client   string         `json:"client"`
-	Created  time.Time      `json:"created"`
-	Reason   string         `json:"reason"`
-	Evidence string         `json:"evidence,omitempty"`
-	State    string         `json:"state"`
-	Decided  time.Time      `json:"decided,omitzero"`
-	Message  string         `json:"message,omitempty"`
-	New      *TProposalNew  `json:"new_entry,omitempty"` // a new entry (agent_add_entry.go)
-	Rows     []TProposalRow `json:"rows"`
+	ID       string          `json:"id"`
+	Client   string          `json:"client"`
+	Created  time.Time       `json:"created"`
+	Reason   string          `json:"reason"`
+	Evidence string          `json:"evidence,omitempty"`
+	State    string          `json:"state"`
+	Decided  time.Time       `json:"decided,omitzero"`
+	Message  string          `json:"message,omitempty"`
+	New      *TProposalNew   `json:"new_entry,omitempty"` // a new entry (agent_add_entry.go)
+	Merge    *TProposalMerge `json:"merge,omitempty"`     // a merge (agent_merge.go)
+	Rows     []TProposalRow  `json:"rows"`
 }
 
 var (
@@ -152,6 +153,14 @@ func proposalFoundApplied(p *TProposal) bool {
 		return false
 	}
 	defer ro.Close()
+	if p.Merge != nil {
+		into := agentResolveKey(ro, p.Merge.Other)
+		if into == "" || into != agentResolveKey(ro, p.Merge.Keep) {
+			return false
+		}
+		p.Rows[0].Decision, p.Rows[0].Value, p.Rows[0].Stored, p.Rows[0].Outcome = "accepted", p.Merge.Keep, into, "applied"
+		return true
+	}
 	if p.New != nil {
 		key := ""
 		if p.New.DBLP != "" {
@@ -583,6 +592,12 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 		proposalsMu.Unlock()
 		return nil, &tProposalError{http.StatusBadRequest, "No row accepted (or every accepted value is the stored one): use Reject to close the proposal."}
 	}
+	if p.Merge != nil { // a merge: the Dialogue tab's job, which may ask
+		p.State = proposalApplying
+		saveProposals()
+		proposalsMu.Unlock()
+		return mergeSave(p), nil
+	}
 	if p.New != nil { // a new entry
 		if !slicesContainsField(chosen, "title") {
 			proposalsMu.Unlock()
@@ -661,6 +676,11 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 	if p == nil || p.State != proposalApplied {
 		proposalsMu.Unlock()
 		http.Error(rw, "no applied proposal "+id, http.StatusNotFound)
+		return
+	}
+	if p.Merge != nil {
+		proposalsMu.Unlock()
+		http.Error(rw, "A merge is not undone here.", http.StatusConflict)
 		return
 	}
 	if p.New != nil {

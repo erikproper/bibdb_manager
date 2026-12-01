@@ -300,6 +300,9 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 					proposal = p.ID
 				}
 			}
+			if p.Merge != nil && (p.Merge.Keep == req.Key || p.Merge.Other == req.Key) {
+				proposal = p.ID
+			}
 		}
 	}
 	proposalsMu.Unlock()
@@ -326,12 +329,31 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 	failed := req.State == "failed"
 	aiMu.Unlock()
 	req.job.log.write("\n" + strings.TrimSpace(said) + "\n\n" + outcome + "\n")
+	if id, ok := strings.CutPrefix(req.Kind, "suspect "); ok { // its conclusion, on the report
+		note := req.Agent + ": " + lastParagraph(said)
+		if proposal != "" {
+			note = req.Agent + " proposed " + proposal + " (Dialogue tab). " + lastParagraph(said)
+		}
+		suspectSetNote(id, note)
+	}
 	code := 0
 	if failed {
 		code = 1
 	}
 	req.job.finish(code)
 }
+
+// lastParagraph is s's last paragraph (an AI's conclusion), at most aiNoteMax long.
+func lastParagraph(s string) string {
+	parts := strings.Split(strings.TrimSpace(s), "\n\n")
+	p := strings.TrimSpace(parts[len(parts)-1])
+	if len(p) > aiNoteMax {
+		p = p[:aiNoteMax] + "…"
+	}
+	return p
+}
+
+const aiNoteMax = 1200
 
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")

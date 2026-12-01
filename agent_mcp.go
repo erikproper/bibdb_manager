@@ -93,7 +93,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -178,6 +178,12 @@ var mcpTools = []TMCPTool{
 		mcpObject(map[string][2]string{"offset": {"integer", "first entry (0-based)"}, "limit": {"integer", "entries to return (default 50, at most 1000)"}})},
 	{"bib_abstract_sources", "What machine-readable sources say about a DOI's abstract: Crossref, OpenAlex, and the DOI landing page's abstract meta tags (which publisher pages that are hard to read automatically still carry), each with its title, as LaTeX. Give an entry's key (its DOI is used) or a DOI. Compare them with the PDF before proposing.",
 		mcpObject(map[string][2]string{"key": {"string", "global key or alias (its DOI is used)"}, "doi": {"string", "a DOI"}})},
+	{"bib_propose_merge", "Propose that two entries are one publication: the second is merged into the first (the one to keep, e.g. the DBLP-linked one). The person reviews it in the web UI's Dialogue tab (or it is applied at once with -yes); merging asks the person there where the two differ, so call bib_wait afterwards. Check first that they are the same publication (title, authors, venue, year, DOI), not a preprint and its published version.",
+		map[string]any{"type": "object", "required": []string{"keys", "reason"}, "properties": map[string]any{
+			"keys":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "[the entry to keep, the entry to merge into it] (global keys or aliases)"},
+			"reason":   map[string]any{"type": "string", "description": "why they are one publication"},
+			"evidence": map[string]any{"type": "string", "description": "URLs, DOIs, pages"},
+		}}},
 	{"bib_wait", "Wait for the person to answer in the web UI's Dialogue tab, instead of asking them to say \"continue\": returns once no job has an open question and the proposal named (id) is no longer open or being applied, or when the time is up (default 300 s, at most 600 s; then call it again). Call it right after a proposal or link asks a question, or after asking the person to review a proposal; then read the outcome (it includes the proposal) and carry on.",
 		mcpObject(map[string][2]string{
 			"id":      {"string", "a proposal (p…) to wait for, too"},

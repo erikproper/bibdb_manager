@@ -107,6 +107,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"add_entry":        agentAddEntry,
 	"dblp":             agentDblp,
 	"wait":             agentWait,
+	"propose_merge":    agentProposeMerge,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:

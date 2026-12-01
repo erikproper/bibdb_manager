@@ -73,7 +73,7 @@ var agentCallTitles = map[string]string{
 	"pdf_text": "Read the PDF text", "propose": "Proposed changes", "proposal": "Looked up a proposal",
 	"report_suspect": "Reported a suspected error", "suspects": "Looked up suspected errors",
 	"other_abstracts": "Listed entries with other abstracts", "abstract_sources": "Looked up abstract sources",
-	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer",
+	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer", "propose_merge": "Proposed a merge",
 }
 
 // recordAgentCall makes c an entry of the Activity tab (a finished task with its source)

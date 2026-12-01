@@ -59,6 +59,7 @@ type TSuspect struct {
 	Reported   time.Time `json:"reported"`
 	State      string    `json:"state"`
 	Decided    time.Time `json:"decided,omitzero"`
+	Note       string    `json:"note,omitempty"` // an AI's conclusion, or why it was closed by itself
 }
 
 var (
@@ -182,6 +183,7 @@ func agentSuspects(_ *TService, _ *sql.DB, a TAgentArgs) (any, error) {
 	suspectsMu.Lock()
 	defer suspectsMu.Unlock()
 	loadSuspects()
+	settleSuspects()
 	key := a.Key
 	out := []TSuspect{}
 	for i := len(suspects) - 1; i >= 0 && len(out) < 200; i-- {
@@ -214,6 +216,7 @@ func (w *TWebUI) handleSuspects(rw http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		suspectsMu.Lock()
 		loadSuspects()
+		settleSuspects()
 		open, decided := []TSuspect{}, []TSuspect{}
 		for i := len(suspects) - 1; i >= 0; i-- {
 			switch s := suspects[i]; {
@@ -265,7 +268,7 @@ func (w *TWebUI) handleSuspects(rw http.ResponseWriter, r *http.Request) {
 
 // aiSuspectPrompt is the task: look into a suspect and propose the fix.
 func aiSuspectPrompt(s TSuspect) string {
-	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_search, bib_pdf_text, bib_propose, bib_report_suspect). You change nothing yourself: you propose, and the owner decides.
+	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_search, bib_pdf_text, bib_dblp, bib_propose, bib_propose_merge, bib_report_suspect). You change nothing yourself: you propose, and the owner decides.
 
 A suspected data error was filed (%s):
 - entries: %s
@@ -276,8 +279,53 @@ A suspected data error was filed (%s):
 Task: find out whether it is an error, and what is right.
 1. Read the entries with bib_entry (and their PDFs' first pages with bib_pdf_text where useful).
 2. Check against authoritative sources: the DOI landing page, the publisher, DBLP, Crossref, arXiv. Make sure they describe the same publication.
-3. If it is an error and you know the fix, propose it with bib_propose: the changed fields only, a reason, and the evidence (URLs, pages). Values as BibTeX/LaTeX (braces for capitals to keep, \& for &). Two entries that are one publication: do not delete or merge; say so in the reason, and propose the corrections to the entry to keep.
+3. If it is an error and you know the fix, propose it with bib_propose: the changed fields only, a reason, and the evidence (URLs, pages). Values as BibTeX/LaTeX (braces for capitals to keep, \& for &). Two entries that are one publication: propose the merge with bib_propose_merge (keys: the entry to keep, e.g. the DBLP-linked or more complete one, then the other); first propose with bib_propose any value of the other entry that the kept one lacks or has wrong.
 4. If it is not an error, propose nothing, and say why.
+5. End with one short paragraph, your conclusion: what you found and what you proposed (it is shown on the report).
 
 End with one line: the proposal's id, or why you proposed nothing.`, s.ID, strings.Join(s.Keys, ", "), s.Kind, s.Evidence, s.Suggestion)
+}
+
+// settleSuspects closes the open reports whose entries are one entry by now (merged): fixed
+// (suspectsMu held).
+func settleSuspects() {
+	ro, err := openReadOnly()
+	if err != nil {
+		return
+	}
+	defer ro.Close()
+	changed := false
+	for _, s := range suspects {
+		if s.State != suspectOpen || len(s.Keys) < 2 {
+			continue
+		}
+		one := agentResolveKey(ro, s.Keys[0])
+		for _, k := range s.Keys[1:] {
+			if agentResolveKey(ro, k) != one {
+				one = ""
+				break
+			}
+		}
+		if one != "" {
+			s.State, s.Decided, s.Note = suspectFixed, time.Now(), "Fixed by itself: its entries are one entry now ("+one+")."
+			changed = true
+		}
+	}
+	if changed {
+		saveSuspects()
+	}
+}
+
+// suspectSetNote puts an AI's conclusion on report id.
+func suspectSetNote(id, note string) {
+	suspectsMu.Lock()
+	defer suspectsMu.Unlock()
+	loadSuspects()
+	for _, s := range suspects {
+		if s.ID == id {
+			s.Note = note
+			saveSuspects()
+			return
+		}
+	}
 }

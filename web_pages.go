@@ -700,7 +700,7 @@ async function loadProposals() {
   $("proprecentcard").hidden = !d.recent.length;
   $("proprecent").innerHTML = d.recent.map((p) => '<tr><td class="year">' + esc(new Date(p.decided || p.created).toLocaleString()) + "</td><td><b>" + esc(p.id) + "</b> " + esc(p.reason) +
     '<br><span class="muted">' + esc(p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
-    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" ? '<button class="plain" data-undo="' + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
+    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" && !p.merge ? '<button class="plain" data-undo="'  + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
   for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
 }
@@ -714,7 +714,7 @@ function proposalHTML(p) {
       '<td class="field">' + esc(r.field) + '</td><td class="pold">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + "</td><td>" + input +
       ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
   }).join("");
-  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
+  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
     (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
     '<table class="list"><tr><th></th><th>entry</th><th>field</th><th>now</th><th>proposed (you may adjust it)</th></tr>' + rows + "</table>" +
@@ -752,6 +752,7 @@ async function loadSuspects() {
     x.keys.map((k) => '<a href="#" data-entry="' + esc(k) + '">' + esc(k) + "</a>").join(", ") +
     ' <span class="muted">— ' + esc(x.client) + ", " + esc(new Date(x.reported).toLocaleString()) + "</span>" +
     '<div class="sev">' + esc(x.evidence) + "</div>" + (x.suggestion ? '<div class="muted">Suggestion: ' + esc(x.suggestion) + "</div>" : "") +
+    (x.note ? '<div class="sev"><b>' + esc(x.note) + "</b></div>" : "") +
     '<div class="pbar">' + (d.agents || []).map((a) => '<button class="action" data-sus="ai" data-ai="' + esc(a.id) + '" title="' + esc(a.name) + ' looks into it and proposes a fix (the Dialogue tab)">Ask ' + esc(a.name) + " to fix it</button>").join("") +
     '<button class="plain" data-sus="fixed">Fixed</button><button class="plain" data-sus="noproblem" title="Remembered: no agent files it again">Not a problem</button><span class="muted smsg"></span></div></div>').join("");
   for (const b of $("sus").querySelectorAll("[data-sus]")) b.onclick = async () => {
