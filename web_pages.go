@@ -2223,10 +2223,19 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overl
 
 // ---- clicks inside fragments ----
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-editauthor],[data-copy],[data-mark],[data-start],#stop");
+  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-editauthor],[data-copy],[data-mark],[data-start],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
+  if (el.dataset.aiAbstract) {
+    el.disabled = true;
+    try {
+      const r = await fetch(BASE + "/api/ai/abstract/" + encodeURIComponent(el.dataset.aiAbstract), { method: "POST" });
+      const text = r.ok ? (await r.json()).message : await r.text();
+      toast(text); el.textContent = r.ok ? "Asked: see the Dialogue tab soon" : el.textContent;
+    } catch (err) { lost(err); }
+    return;
+  }
   if (el.dataset.abstracts) { showAbstracts(el.dataset.abstracts, el.closest(".line").nextElementSibling); return; }
   if (el.dataset.start) { // an action on this entry or author
     if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
@@ -2346,7 +2355,7 @@ else showTab(location.hash.slice(1) || "search");
 <div class="line"><span class="label">Groups</span>{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="muted">none</span>{{end}}</div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
 {{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
-<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
+<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{if .AIAgent}}<button class="plain" data-ai-abstract="{{.Key}}" title="Ask {{.AIAgent}} to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask {{.AIAgent}} to {{if .HasAbstract}}improve it{{else}}suggest one{{end}}</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
 <div class="abscmp" hidden></div>
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>

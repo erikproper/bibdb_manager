@@ -107,6 +107,12 @@ type TBibTeXFolders struct {
 	// new to look at) or only once per session (false). A pointer so "absent from
 	// the file" (defaults to true) is distinguishable from "explicitly false".
 	DisplayReopen *bool `json:"display_reopen,omitempty"`
+	// AIAgent is the AI the web UI asks for suggestions (ai_suggest.go): "claude" (Claude
+	// Code, headless; the default when it is installed), "codex" (ChatGPT's), or "none".
+	AIAgent string `json:"ai_agent,omitempty"`
+	// AICommand is another AI's command line instead: {prompt} and {mcp_config} in its
+	// arguments are replaced by the task and the MCP configuration file.
+	AICommand []string `json:"ai_command,omitempty"`
 }
 
 var (
@@ -294,6 +300,7 @@ func loadBibTeXFolders(settingsPath string) {
 		displayFile = expandHome(f.DisplayFile)
 	}
 	displayCommand = f.DisplayCommand
+	aiAgentSetting, aiCommandSetting = f.AIAgent, f.AICommand
 	if f.DisplayReopen != nil {
 		displayReopen = *f.DisplayReopen
 	}

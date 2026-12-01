@@ -224,9 +224,15 @@ type TAgentEntry struct {
 }
 
 type TAgentAbstract struct {
-	Text       string `json:"text"`
-	Source     string `json:"source,omitempty"`
-	Candidates int    `json:"other_candidates,omitempty"`
+	Text   string                `json:"text"`
+	Source string                `json:"source,omitempty"`
+	Others []TAgentOtherAbstract `json:"others,omitempty"` // kept from imports, not decided on: candidates
+}
+
+// TAgentOtherAbstract is another abstract kept for an entry.
+type TAgentOtherAbstract struct {
+	Text   string `json:"text"`
+	Source string `json:"source,omitempty"`
 }
 
 type TAgentPDF struct {
@@ -266,9 +272,19 @@ func agentReadEntry(s *TService, ro *sql.DB, key string, full bool) (*TAgentEntr
 	e := &TAgentEntry{Key: key, Type: st.Type, Fields: st.Fields, Groups: st.Groups}
 	delete(e.Fields, AbstractField) // given apart, with its source
 	e.Alias = e.Fields[PreferredAliasField]
-	if text := entryAbstract(ro, key); text != "" {
-		e.Abstract = &TAgentAbstract{Text: text, Candidates: entryAbstractCandidates(ro, key)}
-		ro.QueryRow(`SELECT source FROM entry_abstracts WHERE entry_key = ?`, key).Scan(&e.Abstract.Source) //nolint:errcheck
+	abs := &TAgentAbstract{}
+	ro.QueryRow(`SELECT abstract, source FROM entry_abstracts WHERE entry_key = ?`, key).Scan(&abs.Text, &abs.Source) //nolint:errcheck
+	if rows, err := ro.Query(`SELECT abstract, source FROM entry_abstract_candidates WHERE entry_key = ? ORDER BY added DESC`, key); err == nil {
+		for rows.Next() {
+			var o TAgentOtherAbstract
+			if rows.Scan(&o.Text, &o.Source) == nil {
+				abs.Others = append(abs.Others, o)
+			}
+		}
+		rows.Close()
+	}
+	if abs.Text != "" || len(abs.Others) > 0 {
+		e.Abstract = abs
 	}
 	if rows, err := ro.Query(`SELECT field, source, edited FROM entry_lineage WHERE entry_key = ?`, key); err == nil {
 		for rows.Next() {
