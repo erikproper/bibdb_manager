@@ -49,3 +49,11 @@ func TestJoinNoteAndToAppear(t *testing.T) {
 		}
 	}
 }
+
+func TestAIToolsHaveAllLibraryTools(t *testing.T) {
+	for _, want := range []string{"mcp__bibdb__bib_propose_merge", "mcp__bibdb__bib_dblp", "WebSearch"} {
+		if !containsString(aiTools, want) {
+			t.Errorf("aiTools lacks %s", want)
+		}
+	}
+}

@@ -104,9 +104,16 @@ const (
 )
 
 // aiTools are the tools the AI may use: the library's (read, propose) and the web.
-var aiTools = []string{"mcp__bibdb__bib_entry", "mcp__bibdb__bib_pdf_text", "mcp__bibdb__bib_search",
-	"mcp__bibdb__bib_resolve", "mcp__bibdb__bib_propose", "mcp__bibdb__bib_proposal", "mcp__bibdb__bib_report_suspect",
-	"mcp__bibdb__bib_suspects", "mcp__bibdb__bib_other_abstracts", "mcp__bibdb__bib_abstract_sources", "WebSearch", "WebFetch"}
+// aiTools are the tools an AI run may use: all of the library's (they read, or propose:
+// nothing changes until the owner applies it; Erik, 2026-12-01: a new tool left out of a
+// fixed list was refused), and web search.
+var aiTools = func() []string {
+	out := []string{"WebSearch", "WebFetch"}
+	for _, t := range mcpTools {
+		out = append(out, "mcp__bibdb__"+t.Name)
+	}
+	return out
+}()
 
 // claudeBinary is Claude Code's command line: on the PATH, else the VS Code extension's
 // (the newest installed).
