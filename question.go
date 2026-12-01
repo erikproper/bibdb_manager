@@ -314,7 +314,9 @@ func questionEntryOfFields(role, key string, fields map[string]string) TQuestion
 	q := TQuestionEntry{Role: role, Key: key, Type: fields[EntryTypeField]}
 	names := make([]string, 0, len(fields))
 	for f, v := range fields {
-		if f != EntryTypeField && v != "" {
+		// No abstract in a question (Erik, 2026-11-30): it is long, and says nothing about
+		// which entry matches; abstracts are kept apart (abstracts.go).
+		if f != EntryTypeField && f != AbstractField && v != "" {
 			names = append(names, f)
 		}
 	}

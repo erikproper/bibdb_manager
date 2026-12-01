@@ -531,6 +531,7 @@ func (w *TWebUI) handleCompare(rw http.ResponseWriter, r *http.Request) {
 		} else if st, ok := readEditState(ro, k); ok {
 			it.Found = true
 			it.Fields = st.Fields
+			delete(it.Fields, AbstractField) // no abstracts in a comparison (Erik, 2026-11-30)
 			it.Fields["entrytype"] = st.Type
 			if len(st.Groups) > 0 {
 				it.Fields["groups"] = strings.Join(st.Groups, ", ")
