@@ -197,6 +197,11 @@ func htmlEncodeNonASCII(s string) string {
 
 // texToHTML converts BibTeX field value TeX markup to clean HTML.
 func texToHTML(s string) string {
+	// A literal < or > is text, not markup ("<x: act> -- a web service …", Erik, 2026-12-01):
+	// escaped first, before this function adds tags of its own.
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = strings.ReplaceAll(s, ">", "&gt;")
+
 	// Dashes (before brace removal to avoid false matches on brace-only strings)
 	s = strings.ReplaceAll(s, "---", "—")
 	s = strings.ReplaceAll(s, "--", "–")

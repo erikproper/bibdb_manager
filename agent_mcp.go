@@ -173,6 +173,8 @@ var mcpTools = []TMCPTool{
 		mcpObject(map[string][2]string{"state": {"string", "open, fixed or 'not a problem'"}, "key": {"string", "only those about this entry (global key)"}})},
 	{"bib_other_abstracts", "The entries that have other abstracts not decided on (kept from imports, or an older one), with how many and whether they have an abstract. To choose the right one: read the entry with bib_entry (its abstract and the others), check against the PDF (bib_pdf_text) or the publisher, and propose the right text with bib_propose (field abstract).",
 		mcpObject(map[string][2]string{"offset": {"integer", "first entry (0-based)"}, "limit": {"integer", "entries to return (default 50, at most 1000)"}})},
+	{"bib_abstract_sources", "What machine-readable sources say about a DOI's abstract: Crossref, OpenAlex, and the DOI landing page's abstract meta tags (which publisher pages that are hard to read automatically still carry), each with its title, as LaTeX. Give an entry's key (its DOI is used) or a DOI. Compare them with the PDF before proposing.",
+		mcpObject(map[string][2]string{"key": {"string", "global key or alias (its DOI is used)"}, "doi": {"string", "a DOI"}})},
 }
 
 // --- JSON-RPC ---

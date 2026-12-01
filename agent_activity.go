@@ -72,7 +72,7 @@ var agentCallTitles = map[string]string{
 	"resolve": "Resolved a citation key", "paper": "Audited a paper", "author": "Looked up an author",
 	"pdf_text": "Read the PDF text", "propose": "Proposed changes", "proposal": "Looked up a proposal",
 	"report_suspect": "Reported a suspected error", "suspects": "Looked up suspected errors",
-	"other_abstracts": "Listed entries with other abstracts",
+	"other_abstracts": "Listed entries with other abstracts", "abstract_sources": "Looked up abstract sources",
 }
 
 // recordAgentCall makes c an entry of the Activity tab (a finished task with its source)
@@ -120,6 +120,8 @@ func agentWhat(a TAgentArgs) string {
 		if a.Group != "" {
 			what += " in " + a.Group
 		}
+	case a.DOI != "":
+		what = "DOI " + a.DOI
 	case a.Key != "" && a.Folder != "":
 		what = a.Key + " in " + a.Folder
 	case a.Key != "":

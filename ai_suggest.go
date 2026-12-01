@@ -106,7 +106,7 @@ const (
 // aiTools are the tools the AI may use: the library's (read, propose) and the web.
 var aiTools = []string{"mcp__bibdb__bib_entry", "mcp__bibdb__bib_pdf_text", "mcp__bibdb__bib_search",
 	"mcp__bibdb__bib_resolve", "mcp__bibdb__bib_propose", "mcp__bibdb__bib_proposal", "mcp__bibdb__bib_report_suspect",
-	"mcp__bibdb__bib_suspects", "mcp__bibdb__bib_other_abstracts", "WebSearch", "WebFetch"}
+	"mcp__bibdb__bib_suspects", "mcp__bibdb__bib_other_abstracts", "mcp__bibdb__bib_abstract_sources", "WebSearch", "WebFetch"}
 
 // claudeBinary is Claude Code's command line: on the PATH, else the VS Code extension's
 // (the newest installed).
@@ -197,13 +197,13 @@ func aiCommandFor(id, prompt string) ([]string, error) {
 
 // aiAbstractPrompt is the task: the abstract of key.
 func aiAbstractPrompt(key string) string {
-	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_pdf_text, bib_search, bib_propose, bib_proposal). You change nothing yourself: you propose, and the owner decides.
+	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_pdf_text, bib_abstract_sources, bib_search, bib_propose, bib_proposal). You change nothing yourself: you propose, and the owner decides.
 
 Task: give the library entry %s a good abstract.
 
 1. Read the entry with bib_entry: title, authors, venue, year, DOI, URL, its abstract (if any) and the other abstracts kept for it (from imports; they are candidates, not wrong by definition).
 2. If it has a PDF, read its first pages with bib_pdf_text and take the abstract from the text. Do not rely on the PDF's metadata.
-3. Otherwise, or to check, find the publication's own abstract on the web: the DOI landing page, the publisher's page, arXiv, DBLP, Semantic Scholar, Crossref. Make sure it is the same publication (title, authors, year).
+3. If it has a DOI, call bib_abstract_sources: what Crossref, OpenAlex and the DOI landing page's meta tags say (publisher pages that are hard to read automatically often still carry the abstract there). Otherwise, or to check, look on the web: the publisher's page, arXiv, DBLP, Semantic Scholar. Make sure it is the same publication (title, authors, year).
 4. Prefer the publication's own abstract, verbatim (fix only line-break hyphenation). Only when the publication has none, write a short, faithful summary from its text, and say so in the reason. If the entry's abstract is already the publication's own, propose nothing and say so.
 5. Write the abstract as LaTeX, not HTML: escape %%, & and _ as \%%, \& and \_; math in $...$; no markup tags.
 6. Propose it with bib_propose: one change {key: "%s", field: "abstract", value: the abstract}, a reason (what it is and where it comes from) and the evidence (the URLs or PDF pages). Change nothing else.

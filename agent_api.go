@@ -73,25 +73,27 @@ type TAgentArgs struct {
 	Kind       string   `json:"kind,omitempty"`
 	Suggestion string   `json:"suggestion,omitempty"`
 	State      string   `json:"state,omitempty"` // suspects: only those in this state
+	DOI        string   `json:"doi,omitempty"`   // abstract_sources
 
 	client string // the agent making the call (set by the service, not by the agent)
 }
 
 // agentCalls are the calls by name.
 var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, error){
-	"where":           agentWhere,
-	"jobs":            agentJobs,
-	"entry":           agentEntry,
-	"search":          agentSearch,
-	"resolve":         agentResolve,
-	"paper":           agentPaper,
-	"author":          agentAuthor,
-	"pdf_text":        agentPDFText,
-	"propose":         agentPropose,
-	"proposal":        agentProposal,
-	"report_suspect":  agentReportSuspect,
-	"suspects":        agentSuspects,
-	"other_abstracts": agentOtherAbstracts,
+	"where":            agentWhere,
+	"jobs":             agentJobs,
+	"entry":            agentEntry,
+	"search":           agentSearch,
+	"resolve":          agentResolve,
+	"paper":            agentPaper,
+	"author":           agentAuthor,
+	"pdf_text":         agentPDFText,
+	"propose":          agentPropose,
+	"proposal":         agentProposal,
+	"report_suspect":   agentReportSuspect,
+	"suspects":         agentSuspects,
+	"other_abstracts":  agentOtherAbstracts,
+	"abstract_sources": agentAbstractSources,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:

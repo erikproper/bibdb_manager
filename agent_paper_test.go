@@ -8,7 +8,9 @@ import (
 // TestAgentPaperAcross: a preprint, mixed forms of one organisation, one title twice.
 func TestAgentPaperAcross(t *testing.T) {
 	suspectsLoaded = true // no suspects file in a test
-	mk := func(key, typ string, f map[string]string) *TAgentEntry { return &TAgentEntry{Key: key, Type: typ, Fields: f} }
+	mk := func(key, typ string, f map[string]string) *TAgentEntry {
+		return &TAgentEntry{Key: key, Type: typ, Fields: f}
+	}
 	entries := []*TAgentEntry{
 		mk("EP-1", "article", map[string]string{"title": "A Paper", "journal": "CoRR"}),
 		mk("EP-2", "misc", map[string]string{"title": "SysML", "organization": "OMG"}),
