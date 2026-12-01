@@ -93,7 +93,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -178,6 +178,15 @@ var mcpTools = []TMCPTool{
 		mcpObject(map[string][2]string{"offset": {"integer", "first entry (0-based)"}, "limit": {"integer", "entries to return (default 50, at most 1000)"}})},
 	{"bib_abstract_sources", "What machine-readable sources say about a DOI's abstract: Crossref, OpenAlex, and the DOI landing page's abstract meta tags (which publisher pages that are hard to read automatically still carry), each with its title, as LaTeX. Give an entry's key (its DOI is used) or a DOI. Compare them with the PDF before proposing.",
 		mcpObject(map[string][2]string{"key": {"string", "global key or alias (its DOI is used)"}, "doi": {"string", "a DOI"}})},
+	{"bib_add_entry", "Propose a publication the library does not have as a new entry (e.g. from a paper's own bib file). First make sure it is not in the library (bib_resolve on its key, bib_search on its DOI and title words): the manager refuses it when an entry has the same DOI or title, naming them; if you checked those and they are other publications, call again with their keys in keys. Give the entry type, the fields (BibTeX/LaTeX values: authors as \"Last, First and Last, First\", braces for capitals to keep, \\& for &; correct and complete them first from the DOI metadata or the publisher), its key in the source file (kept as a key alias), a reason and the evidence. It is a proposal: the person reviews it in the web UI, or it is applied at once when the server runs with -yes. bib_proposal then gives its new key (new_entry.key).",
+		map[string]any{"type": "object", "required": []string{"type", "fields", "reason"}, "properties": map[string]any{
+			"type":     map[string]any{"type": "string", "description": "entry type: article, inproceedings, incollection, book, proceedings, misc, techreport, phdthesis, …"},
+			"fields":   map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "field name to value (title, author, year, journal or booktitle, volume, number, pages, publisher, doi, url, abstract, …)"},
+			"key":      map[string]any{"type": "string", "description": "its key in the source bib file (kept as a key alias)"},
+			"keys":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "library entries with the same DOI or title that you checked and that are other publications"},
+			"reason":   map[string]any{"type": "string", "description": "where it comes from, and why it is not in the library"},
+			"evidence": map[string]any{"type": "string", "description": "URLs, PDF pages"},
+		}}},
 }
 
 // --- JSON-RPC ---

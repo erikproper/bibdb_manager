@@ -692,19 +692,21 @@ async function loadProposals() {
   $("proprecentcard").hidden = !d.recent.length;
   $("proprecent").innerHTML = d.recent.map((p) => '<tr><td class="year">' + esc(new Date(p.decided || p.created).toLocaleString()) + "</td><td><b>" + esc(p.id) + "</b> " + esc(p.reason) +
     '<br><span class="muted">' + esc(p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
-    (p.state === "applied" ? '<button class="plain" data-undo="' + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
+    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" ? '<button class="plain" data-undo="' + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
+  for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
 }
 function proposalHTML(p) {
   const rows = p.rows.map((r, i) => {
     const long = r.field === "abstract" || (r.new || "").length > 80 || (r.old || "").length > 80;
     const input = long ? '<textarea rows="4" data-v="' + i + '">' + esc(r.new) + "</textarea>" : '<input type="text" data-v="' + i + '" value="' + esc(r.new) + '">';
-    return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (r.key && !(r.problems || []).length ? " checked" : "") + (r.key ? "" : " disabled") + "></td>" +
-      "<td>" + (r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : esc(r.asked_key)) + '<br><span class="muted">' + esc(r.title || "") + "</span></td>" +
+    const usable = r.key || p.new_entry;
+    return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (usable && !(r.problems || []).length ? " checked" : "") + (usable ? "" : " disabled") + "></td>" +
+      "<td>" + (r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
       '<td class="field">' + esc(r.field) + '</td><td class="pold">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + "</td><td>" + input +
       ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
   }).join("");
-  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b> from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
+  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
     (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
     '<table class="list"><tr><th></th><th>entry</th><th>field</th><th>now</th><th>proposed (you may adjust it)</th></tr>' + rows + "</table>" +

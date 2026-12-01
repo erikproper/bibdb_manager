@@ -573,6 +573,18 @@ func init() {
 			},
 		},
 		{
+			name:     "add_entry",
+			kind:     commandWrite,
+			selected: func() bool { return cmdAddEntry },
+			run: func(args []string) {
+				if len(args) != 1 {
+					messageln("Usage: -add_entry <json>")
+					endRun(1)
+				}
+				doAddEntry(args)
+			},
+		},
+		{
 			name:     "edit_entry",
 			kind:     commandWrite,
 			selected: func() bool { return cmdEditEntry },

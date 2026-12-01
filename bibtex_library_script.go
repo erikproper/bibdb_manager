@@ -640,7 +640,13 @@ func (p *scriptParser) parseFieldCond(field string) scriptCond {
 // BibTeXMustInheritFields (e.g. year, booktitle, editor), when the field is absent
 // on the entry itself the value is fetched from the crossref parent — matching the
 // library's own normalisation that removes these fields from child entries.
+//
+// The abstract is kept apart (abstracts.go): "the abstract field" is the entry's abstract
+// (Erik, 2026-12-01: a group "missing_abstract" kept by rules).
 func scriptFieldValue(l *TBibTeXLibrary, key, field string) string {
+	if field == AbstractField {
+		return entryAbstract(nil, key)
+	}
 	val := l.EntryFieldValueity(key, field)
 	if val != "" || !BibTeXMustInheritFields.Contains(field) {
 		return val

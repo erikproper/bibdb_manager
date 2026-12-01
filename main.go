@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.258"
+const AppVersion = "30.260"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4115,6 +4115,7 @@ var (
 	cmdCheckDOIs                bool
 	cmdCheckURLs                bool
 	cmdEditEntry                bool
+	cmdAddEntry                 bool
 	cmdRenameContributor        bool
 	cmdTableEdit                bool
 	cmdRenderAsBibTeX           bool
@@ -4252,6 +4253,7 @@ func main() {
 	flag.BoolVar(&cmdSetGroups, "set_groups", false, "set group membership: -set_groups <key> [+] <group>...")
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
+	flag.BoolVar(&cmdAddEntry, "add_entry", false, "internal (agent proposals): add a new entry: -add_entry <json {type, alias, fields, source}>; says its key")
 	flag.BoolVar(&cmdEditEntry, "edit_entry", false, "internal (web UI): apply an entry's changes in one go: -edit_entry <key> <json {set, join, leave}>")
 	flag.BoolVar(&cmdCheckURLs, "check_urls", false, "visit the URLs; a dead one not needed to find the publication can be dropped (going on where the last check stopped)")
 	flag.BoolVar(&cmdURLCheckFromStart, "url_check_from_start", false, "with -check_urls: begin at the first URL, not where the last check stopped")

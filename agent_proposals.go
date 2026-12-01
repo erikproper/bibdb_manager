@@ -91,6 +91,7 @@ type TProposal struct {
 	State    string         `json:"state"`
 	Decided  time.Time      `json:"decided,omitzero"`
 	Message  string         `json:"message,omitempty"`
+	New      *TProposalNew  `json:"new_entry,omitempty"` // a new entry (agent_add_entry.go)
 	Rows     []TProposalRow `json:"rows"`
 }
 
@@ -250,14 +251,7 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	if len(p.Rows) == 0 {
 		return map[string]any{"proposal": nil, "message": "Nothing to propose: every value is already the stored one."}, nil
 	}
-	proposalsMu.Lock()
-	loadProposals()
-	proposalCount++
-	p.ID = fmt.Sprintf("p%d", proposalCount)
-	proposals = append(proposals, p)
-	saveProposals()
-	out := copyProposal(p)
-	proposalsMu.Unlock()
+	out := storeProposal(p)
 	answer := map[string]any{"proposal": out,
 		"message": "Proposed: the person reviews it in the web UI's Dialogue tab (accept, reject or adjust per row); nothing changes until then. Ask bib_proposal for its outcome."}
 	if s != nil && s.web != nil {
@@ -278,7 +272,7 @@ func proposalApplyAtOnce(s *TService, p TProposal) string {
 	n := 0
 	for i, row := range p.Rows {
 		values[i] = row.New
-		if row.Key != "" && len(row.Problems) == 0 {
+		if (row.Key != "" || p.New != nil) && len(row.Problems) == 0 {
 			accept[i] = true
 			n++
 		}
@@ -292,10 +286,26 @@ func proposalApplyAtOnce(s *TService, p TProposal) string {
 	}
 	go s.saveOrQueue(v) //nolint:errcheck
 	msg := fmt.Sprintf("Applied at once (-yes): %d row(s), through the save queue; ask bib_proposal for the outcome. The person can undo it in the web UI's Dialogue tab.", n)
+	if p.New != nil {
+		msg = fmt.Sprintf("Added at once (-yes): a new entry with %d field(s), through the save queue.", n)
+	}
 	if n < len(p.Rows) {
 		msg += fmt.Sprintf(" %d row(s) with problems are left for the person to review.", len(p.Rows)-n)
 	}
 	return msg
+}
+
+// storeProposal gives p its id and keeps it; it answers a copy.
+func storeProposal(p *TProposal) TProposal {
+	proposalsMu.Lock()
+	defer proposalsMu.Unlock()
+	loadProposals()
+	proposalCount++
+	p.ID = fmt.Sprintf("p%d", proposalCount)
+	p.Created = time.Now()
+	proposals = append(proposals, p)
+	saveProposals()
+	return copyProposal(p)
 }
 
 // agentProposal is one proposal (id), or the recent ones.
@@ -484,7 +494,7 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	var chosenAt []int
 	for i := range p.Rows {
 		row := p.Rows[i]
-		if !accept[i] || row.Key == "" {
+		if !accept[i] || (row.Key == "" && p.New == nil) {
 			continue
 		}
 		row.Value = strings.TrimSpace(values[i])
@@ -496,6 +506,17 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	if len(chosen) == 0 {
 		proposalsMu.Unlock()
 		return nil, &tProposalError{http.StatusBadRequest, "No row accepted (or every accepted value is the stored one): use Reject to close the proposal."}
+	}
+	if p.New != nil { // a new entry
+		if !slicesContainsField(chosen, "title") {
+			proposalsMu.Unlock()
+			return nil, &tProposalError{http.StatusBadRequest, "A new entry needs its title: tick the title row."}
+		}
+		p.State = proposalApplying
+		saveProposals()
+		proposalsMu.Unlock()
+		cwd, _ := os.Getwd()
+		return newEntrySave(p, chosen, chosenAt, cwd), nil
 	}
 	if stale := proposalStale(chosen, func(r TProposalRow) string { return r.Old }); stale != "" {
 		proposalsMu.Unlock()
@@ -562,6 +583,11 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 		http.Error(rw, "no applied proposal "+id, http.StatusNotFound)
 		return
 	}
+	if p.New != nil {
+		proposalsMu.Unlock()
+		http.Error(rw, "A new entry is not undone here: delete "+p.New.Key+" from its pop-up (Delete).", http.StatusConflict)
+		return
+	}
 	var rows []TProposalRow
 	for _, row := range p.Rows {
 		if row.Decision == "accepted" {
@@ -600,4 +626,14 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 			return ok, p.Message
 		}}
 	w.answerSave(rw, v)
+}
+
+// slicesContainsField tells whether one of rows is field.
+func slicesContainsField(rows []TProposalRow, field string) bool {
+	for _, r := range rows {
+		if r.Field == field {
+			return true
+		}
+	}
+	return false
 }
