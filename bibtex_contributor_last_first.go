@@ -243,6 +243,9 @@ func doNamesLastFirst() {
 	setTableDate("contributors", time.Now().UnixMicro())
 	if changed > 0 {
 		bibEntriesModified = true
+		// The entries in memory hold their author and editor text as built from the old
+		// names: a refresh of the contributors leaves them so (a sync after it wrote "Qin Ma").
+		writesNeedReload("contributor names changed (names_last_first)")
 	}
 	sort.Strings(clashes)
 	if len(clashes) > 0 {

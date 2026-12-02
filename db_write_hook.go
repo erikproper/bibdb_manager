@@ -25,6 +25,7 @@ type TDbWrites struct {
 	entries map[string]map[string]bool
 	kept    map[string]bool            // tables the job kept up to date in memory itself (see writesKeptInMemory)
 	values  map[[2]string]*tFieldWrite // per entry, a field's value (or a role position's contributor) before the first write and after the last
+	reload  string                     // why the loaded library must be loaded afresh (writesNeedReload); "" when not
 }
 
 // tFieldWrite is a field's value before the job's first write of it and after its last
@@ -49,6 +50,16 @@ func (w TDbWrites) changedEntries() int {
 		}
 	}
 	return len(changed)
+}
+
+// writesNeedReload tells that the running job changed what the loaded library holds
+// beyond what a refresh in place mends (e.g. -names_last_first: the author and editor
+// text of most entries, which a refresh of the contributors leaves as it was): the service
+// loads the library afresh after it.
+func writesNeedReload(why string) {
+	dbWritesMu.Lock()
+	defer dbWritesMu.Unlock()
+	dbWrites.reload = why
 }
 
 // writesKeptInMemory tells that the running job keeps the loaded library up to
@@ -181,6 +192,7 @@ var tablesNotInMemory = map[string]bool{
 	"doi_checks":                true, // doi_check.go: read from the database when shown
 	"url_checks":                true, // url_check.go
 	"shorten_derived":           true, // shorten_derived.go: read when a bib file is written
+	"non_double_contributors":   true, // read from the database when asked (isNonDoubleContributorPair)
 	"table_modification_times":  true,
 	"entry_warnings":            true,
 	// Erik, 2026-11-29: these made the next job load the library afresh (about 30 s)
@@ -270,6 +282,9 @@ var fieldsFeedingKeyAliases = map[string]bool{PreferredAliasField: true, DBLPFie
 // reason, when the writes go beyond that: the library is then loaded afresh by the
 // next job.
 func refreshAfterWrites(w TDbWrites) (bool, string) {
+	if w.reload != "" {
+		return false, w.reload
+	}
 	refreshed := map[string]int{} // table → its refresh in inPlaceRefreshes
 	for i, r := range inPlaceRefreshes {
 		for _, table := range r.tables {

@@ -271,9 +271,10 @@ func (w *TWebUI) handleTable(rw http.ResponseWriter, r *http.Request) {
 // TTableEdit is a change to a table tab's table: add a row, delete one (by its
 // key columns), or update one (old → row).
 type TTableEdit struct {
-	Op  string            `json:"op"`
-	Row map[string]string `json:"row"`
-	Old map[string]string `json:"old"`
+	Op   string              `json:"op"` // add, delete, update; add_rows: Rows, in one go
+	Row  map[string]string   `json:"row"`
+	Old  map[string]string   `json:"old"`
+	Rows []map[string]string `json:"rows,omitempty"`
 }
 
 // editTable runs a change as a job (-table_edit) and answers with its messages.
@@ -327,6 +328,9 @@ func doTableEdit(args []string) {
 		isKey[k] = true
 	}
 	for _, c := range t.Columns {
+		if e.Op == "add_rows" {
+			break // each row is checked as it is added
+		}
 		if t.Name == "name_forms" && (c == "id" || c == "canonical") {
 			continue // one of the two names the author
 		}
@@ -486,6 +490,26 @@ func doTableEdit(args []string) {
 		if done = add(e.Row); done {
 			messagef("Added to %s.\n", t.Title)
 		}
+	case "add_rows": // many rows in one write session (Erik, 2026-12-02: 374 not-double pairs)
+		added, there := 0, 0
+		for _, row := range e.Rows {
+			var conds []string
+			var vals []any
+			for _, k := range t.Keys {
+				conds = append(conds, k+" = ?")
+				vals = append(vals, strings.TrimSpace(row[k]))
+			}
+			var one int
+			if !t.inMemory() && bibQueryRow(`SELECT 1 FROM `+t.written()+` WHERE `+strings.Join(conds, " AND "), vals...).Scan(&one) == nil {
+				there++ // in the table already
+				continue
+			}
+			if add(row) {
+				added++
+			}
+		}
+		done = added+there > 0
+		messagef("Added to %s: %d; there already: %d; refused: %d.\n", t.Title, added, there, len(e.Rows)-added-there)
 	case "update":
 		if del(e.Old) {
 			if done = add(e.Row); done {
