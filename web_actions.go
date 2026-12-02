@@ -526,9 +526,11 @@ func refreshActionCounts(busy bool) {
 		if ro.QueryRow(`SELECT COUNT(*) FROM url_checks WHERE status = 404 AND kept = 0`).Scan(&deadURLs) == nil && deadURLs > 0 {
 			counts["check_urls"] = deadURLs
 		}
-		var unchecked int
-		if ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 0`).Scan(&unchecked) == nil && unchecked > 0 {
-			counts["check_dois_unchecked"] = unchecked
+		var unchecked, retry int
+		ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 0`).Scan(&unchecked)                                       //nolint:errcheck
+		ro.QueryRow(`SELECT COUNT(*) FROM (`+doiRetryDueQuery+`)`, time.Now().Unix()-int64(doiFailGap.Seconds())).Scan(&retry) //nolint:errcheck
+		if unchecked+retry > 0 {
+			counts["check_dois_unchecked"] = unchecked + retry // doi.org asked later: never checked, or due for another try
 		}
 		var broken int
 		if ro.QueryRow(doiBrokenInEntriesQuery).Scan(&broken) == nil && broken > 0 {

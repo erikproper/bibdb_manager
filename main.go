@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.292"
+const AppVersion = "30.293"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2626,6 +2626,7 @@ func doFixDuplicates() {
 }
 
 func doUpsertDblpEntries() {
+	defer deferDOIChecks()() // doi.org later, 8 at a time (doi_check.go)
 	if openLibraryToUpdate() {
 		Library.ReadKeyNonDoublesFile()
 

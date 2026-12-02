@@ -63,3 +63,39 @@ func TestDOIFails(t *testing.T) {
 		t.Errorf("no answer overwrote registered: %d", st)
 	}
 }
+
+// In a bulk run doi.org is not asked (v30.293): a DOI never checked is taken and noted as
+// unchecked; one not found before (fewer than 3 times) is refused; both are listed for
+// the DOI tasks' Unchecked.
+func TestDOIChecksDeferred(t *testing.T) {
+	var err error
+	db, err = sql.Open(sqliteDatabaseDriver, sqliteDSN(filepath.Join(t.TempDir(), "d.sqlite3")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { db.Close(); db = nil }()
+	configureDatabasePragmas()
+	db.Exec(`CREATE TABLE bib_entries (entry_key TEXT, field TEXT, value TEXT)`) //nolint:errcheck
+	ensureDOIChecksTableExists()
+	was := doiCheckOnWrite
+	doiCheckOnWrite = true
+	defer func() { doiCheckOnWrite = was }()
+	end := deferDOIChecks()
+	defer end()
+	if ok, why := doiVerdict("EP-1", "10.1/new"); !ok {
+		t.Errorf("a new DOI refused: %s", why)
+	}
+	var st int
+	if db.QueryRow(`SELECT status FROM doi_checks WHERE doi = '10.1/new'`).Scan(&st) != nil || st != 0 {
+		t.Errorf("not noted as unchecked (%d)", st)
+	}
+	recordDOIAnswer("10.1/dud", http.StatusNotFound)
+	db.Exec(`UPDATE doi_checks SET failed = failed - ? - 10 WHERE doi = '10.1/dud'`, int64(doiFailGap.Seconds())) //nolint:errcheck
+	if ok, _ := doiVerdict("EP-1", "10.1/dud"); ok {
+		t.Error("a DOI not found before was taken")
+	}
+	got := uncheckedDOIs(map[string][]string{"10.1/new": {"EP-1"}})
+	if len(got) != 2 {
+		t.Errorf("unchecked: %v, want the new one and the dud", got)
+	}
+}

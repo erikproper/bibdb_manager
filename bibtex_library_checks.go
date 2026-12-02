@@ -2093,6 +2093,7 @@ func (l *TBibTeXLibrary) CheckGarbledContributors(entry *TBibTeXEntry) {
 }
 
 func (l *TBibTeXLibrary) CheckEntries() {
+	defer deferDOIChecks()() // doi.org later, 8 at a time (doi_check.go)
 	total := countBibEntries()
 	ticker := l.NewProgressTicker(ProgressCheckingConsistencyOfEntries, total)
 

@@ -55,7 +55,11 @@ const (
 )
 
 var cmdDOICheckFromStart bool // -doi_check_from_start: -check_dois begins at the first DOI again
-var cmdDOICheckUnchecked bool // -doi_check_unchecked: -check_dois checks only the DOIs stored without doi.org's answer
+var cmdDOICheckUnchecked bool
+
+// doiRetryDueQuery gives the DOIs not found before, fewer than doiFailsToGiveUp times,
+// whose next try is due (argument: the time before which the last fail lies).
+const doiRetryDueQuery = `SELECT doi FROM doi_checks WHERE status = 404 AND kept = 0 AND fails < 3 AND failed < ?` // -doi_check_unchecked: -check_dois checks only the DOIs stored without doi.org's answer
 
 func ensureDOIChecksTableExists() {
 	tryCreateTableIfNeeded(`
@@ -244,6 +248,10 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 					notFoundYet++ // not asked yet: maybe doi.org's mistake
 					continue
 				}
+				if len(byDOI[doi]) == 0 {
+					notRegistered++ // a DOI read from a URL, which no entry holds: nobody to ask
+					continue
+				}
 				notRegistered++
 				if l.askBrokenDOI(doi, byDOI[doi]) {
 					if resume {
@@ -262,8 +270,9 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 	l.reportDOICheck(notRegistered, notFoundYet, noAnswer)
 }
 
-// uncheckedDOIs are the library's DOIs stored without doi.org's answer (status 0); such a
-// DOI the library no longer has is forgotten.
+// uncheckedDOIs are the library's DOIs stored without doi.org's answer (status 0; such a
+// DOI the library no longer has is forgotten), and the DOIs due for another try after a
+// "not found" (doiRetryDueQuery).
 func uncheckedDOIs(byDOI map[string][]string) []string {
 	rows, err := bibQuery(`SELECT doi FROM doi_checks WHERE status = 0`)
 	if err != nil {
@@ -281,6 +290,17 @@ func uncheckedDOIs(byDOI map[string][]string) []string {
 		}
 	}
 	rows.Close()
+	// And those doi.org did not find before, fewer than doiFailsToGiveUp times, due for
+	// their next try (also a DOI read from a URL, which no entry holds).
+	if rows, err = bibQuery(doiRetryDueQuery, time.Now().Unix()-int64(doiFailGap.Seconds())); err == nil {
+		for rows.Next() {
+			var doi string
+			if rows.Scan(&doi) == nil {
+				out = append(out, doi)
+			}
+		}
+		rows.Close()
+	}
 	for _, doi := range gone {
 		dbExecSave("uncheckedDOIs", `DELETE FROM doi_checks WHERE doi = ? AND status = 0`, doi)
 	}
@@ -413,6 +433,20 @@ func noteDOIUnchecked(doi string) {
 	dbExecSave("noteDOIUnchecked", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, 0, ?) ON CONFLICT(doi) DO NOTHING`, doi, time.Now().Unix())
 }
 
+// doiChecksDeferred: a bulk run (a Check, Update all DBLP entries) asks doi.org nothing
+// itself (Erik, 2026-12-03: one DOI after another, seconds each, made an update of all
+// DBLP entries take an hour): a DOI never checked is stored and noted as unchecked, one
+// that doi.org did not find before (fewer than doiFailsToGiveUp times) is not stored;
+// the DOI tasks' Unchecked asks doi.org about both, 8 at a time.
+var doiChecksDeferred bool
+
+// deferDOIChecks starts deferring the DOI checks; the function it gives ends it.
+func deferDOIChecks() func() {
+	was := doiChecksDeferred
+	doiChecksDeferred = true
+	return func() { doiChecksDeferred = was }
+}
+
 // doiVerdict is doiAcceptable without a word: whether doi may be stored, and if not, why.
 func doiVerdict(key, doi string) (bool, string) {
 	if doi == "" || !doiCheckOnWrite {
@@ -439,9 +473,9 @@ func doiVerdict(key, doi string) (bool, string) {
 			return true, ""
 		}
 	}
-	if !onlineNow() {
+	if doiChecksDeferred || !onlineNow() {
 		if pending {
-			return false, fmt.Sprintf("doi.org did not find it (%d of %d tries; tried again when online)", fails, doiFailsToGiveUp)
+			return false, fmt.Sprintf("doi.org did not find it (%d of %d tries; tried again by the DOI tasks' Unchecked)", fails, doiFailsToGiveUp)
 		}
 		noteDOIUnchecked(doi)
 		return true, ""
