@@ -1027,14 +1027,15 @@ func (l *TBibTeXLibrary) entryGetString(
 			continue
 		}
 
+		mapped := l.MapEntryFieldValue(canonicalKey, field, value)
+		// Shortening after the field mappings: a mapping "LNCS" → "Lecture Notes in Computer
+		// Science" undid the short form (Erik, 2026-12-02: the series kept popping up).
 		if cfg.Shorten {
-			value = applyShortenAll(shorten, shortenDerived, field, value) // shorten_derived.go
+			mapped = applyShortenAll(shorten, shortenDerived, field, mapped) // shorten_derived.go
 		}
 		if cfg.Hyphenations && hyphenateFields.Contains(field) {
-			value = applyHyphenation(hyphenations, value)
+			mapped = applyHyphenation(hyphenations, mapped)
 		}
-
-		mapped := l.MapEntryFieldValue(canonicalKey, field, value)
 		// biber-mode conversion must be the last transformation: MapEntryFieldValue
 		// applies stored field-value preferences (e.g. a prior "June" vs "6" conflict
 		// resolved in a non-biber context, favouring the text form) that would
