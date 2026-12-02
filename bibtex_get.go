@@ -66,20 +66,24 @@ type TBibGetConfig struct {
 	IncludeURL          bool     `json:"include_url"`
 	DefaultLangIDs      []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
 	UrldateAsNote       bool     `json:"urldate_as_note"`
-	ToAppearAsNote      bool     `json:"to_appear_as_note"` // follow: an entry with toappear gets "To appear" in its note
-	ClipContributors    int      `json:"clip_contributors"` // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
-	Hyphenations        bool     `json:"hyphenations"`      // insert \- hints from global_folder/hyphenations.csv
-	HarvestTransfer     string   `json:"harvest_transfer"`  // harvest: base name of target bib to append resolved keys into
-	PruneResolved       bool     `json:"prune_resolved"`    // harvest: rewrite source bib keeping only pending/skip-content entries
-	TrustedSubset       bool     `json:"trusted_subset"`    // subset: apply changes/adds/deletes without confirmation
-	PDFFiles            string   `json:"pdf_files"`         // subset/full: "" | "global" | "local"
-	Format              string   `json:"format"`            // output dialect: "bibdesk" (default) | "jabref"
-	SyncGroups          []string `json:"groups"`            // group names to sync to main DB; all others stay local
+	ToAppearAsNote      bool     `json:"to_appear_as_note"`  // follow: an entry with toappear gets "To appear" in its note
+	IgnoreFieldsFile    string   `json:"ignore_fields_file"` // follow: a CSV next to bib.config, "<type>;<field>" per line (type * for all): such fields are not written
+	ClipContributors    int      `json:"clip_contributors"`  // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
+	Hyphenations        bool     `json:"hyphenations"`       // insert \- hints from global_folder/hyphenations.csv
+	HarvestTransfer     string   `json:"harvest_transfer"`   // harvest: base name of target bib to append resolved keys into
+	PruneResolved       bool     `json:"prune_resolved"`     // harvest: rewrite source bib keeping only pending/skip-content entries
+	TrustedSubset       bool     `json:"trusted_subset"`     // subset: apply changes/adds/deletes without confirmation
+	PDFFiles            string   `json:"pdf_files"`          // subset/full: "" | "global" | "local"
+	Format              string   `json:"format"`             // output dialect: "bibdesk" (default) | "jabref"
+	SyncGroups          []string `json:"groups"`             // group names to sync to main DB; all others stay local
 
 	// Runtime-only (not serialised): all group assignments per canonical key, pre-built
 	// from the .sync state before the write phase. When non-nil, entryGetString uses this
 	// instead of Library.GroupEntries, so local (non-managed) groups are emitted too.
 	entryGroups map[string][]string
+	// Runtime-only: the fields not written, per entry type ("*": every type), from
+	// ignore_fields_file.
+	ignoredFields map[string]map[string]bool
 }
 
 // migrateRawConfigFileNames migrates "file_name" → "file_names" in a raw JSON map.
@@ -147,6 +151,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"urldate_as_note", json.RawMessage(`false`)},
 		{"to_appear_as_note", json.RawMessage(`true`)},
 		{"clip_contributors", json.RawMessage(`0`)},
+		{"ignore_fields_file", json.RawMessage(`""`)},
 		{"hyphenations", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
@@ -914,6 +919,9 @@ func (l *TBibTeXLibrary) entryGetString(
 		if field == EntryTypeField {
 			continue
 		}
+		if cfg.ignoredFields[entry.EntryType()][field] || cfg.ignoredFields["*"][field] {
+			continue // ignore_fields_file
+		}
 		if !isSubset {
 			if bibGetNonExportFields.Contains(field) {
 				continue
@@ -1240,6 +1248,10 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 			localPath := resolveRelative(cfg.ShortenFile)
 			shorten = mergeShortenMappings(shorten, readShortenMappingsFile(localPath))
 		}
+	}
+
+	if cfg.IgnoreFieldsFile != "" {
+		cfg.ignoredFields = readIgnoreFieldsFile(resolveRelative(cfg.IgnoreFieldsFile))
 	}
 
 	var hyphenations THyphenations
@@ -1672,6 +1684,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.UrldateAsNote = false
 		cfg.ToAppearAsNote = false // the toappear field is written as it is
 		cfg.ClipContributors = 0
+		cfg.IgnoreFieldsFile = ""
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false
@@ -2225,4 +2238,36 @@ func clipContributors(value string, n int) string {
 		return value
 	}
 	return strings.Join(append(names[:m-1:m-1], "others"), " and ")
+}
+
+// readIgnoreFieldsFile reads an ignore_fields_file (follow mode; Erik, 2026-12-02: e.g. no
+// editors of proceedings): one "<type>;<field>" per line, type "*" for every type; "#"
+// starts a comment. An unreadable file is said and changes nothing.
+func readIgnoreFieldsFile(path string) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		messagef("ignore_fields_file: cannot read %s: %s\n", path, err)
+		return out
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		typ, field, ok := strings.Cut(line, ";")
+		if !ok {
+			typ, field, ok = strings.Cut(line, ",")
+		}
+		typ, field = strings.ToLower(strings.TrimSpace(typ)), strings.ToLower(strings.TrimSpace(field))
+		if !ok || typ == "" || field == "" {
+			messagef("ignore_fields_file: %q is not \"<type>;<field>\"\n", line)
+			continue
+		}
+		if out[typ] == nil {
+			out[typ] = map[string]bool{}
+		}
+		out[typ][field] = true
+	}
+	return out
 }
