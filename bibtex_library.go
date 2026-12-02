@@ -677,6 +677,17 @@ func (l *TBibTeXLibrary) AddNameForm(canonical, alias string) {
 // extra hop and ensures NameAliasToName is a single-level map.
 func (l *TBibTeXLibrary) CheckNameFormConsistency() {
 	l.Progress(ProgressCheckingNameForms)
+	// Name forms skipped as garbled (ORCID other-names that are lists or affiliations)
+	// go to the log, counted in one line, not a warning each at every load (Erik,
+	// 2026-12-02), as in the ORCID enrichment.
+	if collectSkippedNameForms == nil {
+		var skipped []string
+		collectSkippedNameForms = &skipped
+		defer func() {
+			collectSkippedNameForms = nil
+			reportSkippedNameForms(skipped)
+		}()
+	}
 
 	// Phase 1: detect and break cycles. Collect the edge to remove for each
 	// cycle (the edge that closes the loop), then delete them all at once so

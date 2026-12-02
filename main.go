@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.290"
+const AppVersion = "30.291"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -1319,7 +1319,7 @@ func reportSkippedNameForms(lines []string) {
 		fmt.Fprintf(f, "# %s\n%s\n", time.Now().Format("2006-01-02 15:04:05"), strings.Join(lines, "\n"))
 		f.Close()
 	}
-	Library.Progress("ORCID name forms skipped as garbled (lists, titles): %d (see orcid_skipped_names.log; Tables, Name forms in the web UI takes one anyway).", len(lines))
+	Library.Progress("  Name forms skipped as garbled (lists, titles, affiliations): %d (see orcid_skipped_names.log; Tables, Name forms in the web UI takes one anyway).", len(lines))
 }
 
 // reportORCIDSideAutoResolves reports the name questions autoResolveByORCIDSide
