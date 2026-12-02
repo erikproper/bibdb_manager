@@ -829,7 +829,11 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 		// The terminal waits until it is done (Erik, 2026-11-30: back at the prompt, a
 		// sync must be finished), and ends with its outcome and exit code.
 		ended := make(chan int, 1)
-		if err := s.runActionsJob(actionFromCommandLine[name], [][]string{args}, false, func(code int) { ended <- code }, req.Cwd); err != nil {
+		var said []string
+		if err := s.runActionsJobFor(actionFromCommandLine[name], [][]string{args}, false, func(code int, job *TJob) {
+			said = job.lastSaid()
+			ended <- code
+		}, req.Cwd); err != nil {
 			refuse(out, "%s\n", err)
 			return
 		}
@@ -841,6 +845,9 @@ func (s *TService) runJob(req serviceFrame, dec *json.Decoder, out *frameSender)
 		outcome := "done"
 		if code != 0 {
 			outcome = fmt.Sprintf("ended with exit code %d; see its report in the Activity tab", code)
+			if len(said) > 0 { // what went wrong, here too (the report is in the web UI)
+				out.send(serviceFrame{T: "err", D: strings.Join(said, "\n") + "\n"}) //nolint:errcheck
+			}
 		}
 		out.send(serviceFrame{T: "info", D: fmt.Sprintf("%s: %s.\n", actionFromCommandLine[name], outcome)}) //nolint:errcheck
 		out.send(serviceFrame{T: "exit", Code: code})                                                        //nolint:errcheck

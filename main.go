@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.277"
+const AppVersion = "30.281"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -77,12 +77,17 @@ var (
 // why; the caller only ends the run with exit code 1.
 var errReported = errors.New("reported")
 
+// errReportedUntouched is errReported from a command that failed before it touched the
+// library or the database (e.g. a bib.config it cannot read): the service keeps the loaded
+// library (Erik, 2026-12-02: each failed sync reloaded it, ~30 s).
+var errReportedUntouched = fmt.Errorf("%w before anything was touched", errReported)
+
 // endRun ends the run with the given exit code. It is the one place where the
 // programme ends (besides main returning); step 22.1 turns it into the end of a
 // job, so that a service can go on.
 func endRun(code int) {
 	if inServiceJob {
-		panic(jobEnded{code}) // ends the job, not the service (service_jobs.go)
+		panic(jobEnded{code: code}) // ends the job, not the service (service_jobs.go)
 	}
 	if l, ok := userIO.(*TLoggingIO); ok {
 		l.close()
@@ -99,7 +104,19 @@ func endRunOnError(err error) {
 	if !errors.Is(err, errReported) {
 		messageln(err)
 	}
+	if errors.Is(err, errReportedUntouched) {
+		endRunUntouched(1)
+	}
 	endRun(1)
+}
+
+// endRunUntouched is endRun for a run that has not touched the library or the database:
+// in the service the loaded library stays.
+func endRunUntouched(code int) {
+	if inServiceJob {
+		panic(jobEnded{code: code, untouched: true})
+	}
+	endRun(code)
 }
 
 func stderrPrintf(format string, args ...any) {

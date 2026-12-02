@@ -109,6 +109,32 @@ type TJob struct {
 	reply    func(TAnswer) // gives an answer to the job
 	onAsk    func()        // the job asks something (a command line's job: bring it up)
 	log      *TWebLog      // its own part of the service log (the Activity tab's report)
+	said     []string      // its last messages (whole lines; not progress), for a terminal it ran for
+}
+
+const jobSaidRetained = 8
+
+// noteMessage keeps the whole lines of a message the job wrote (a progress line, which
+// "\r" rewrites, is not kept): the terminal that asked for the job gets the last ones
+// when it fails (Erik, 2026-12-02: a broken bib.config showed only "ended with exit code 1").
+func (j *TJob) noteMessage(m string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	for _, line := range strings.Split(m, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.ContainsAny(line, "\r\033") {
+			j.said = append(j.said, line)
+		}
+	}
+	if len(j.said) > jobSaidRetained {
+		j.said = j.said[len(j.said)-jobSaidRetained:]
+	}
+}
+
+// lastSaid is the job's last messages.
+func (j *TJob) lastSaid() []string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return append([]string(nil), j.said...)
 }
 
 // logJob is the job that the service log's lines belong to: the latest one. It stays

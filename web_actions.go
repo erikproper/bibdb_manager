@@ -124,6 +124,15 @@ func (actionsSink) send(f serviceFrame) error {
 // job (a command from the command line waits for it rather than being
 // refused). done (when not nil) gets the last exit code.
 func (s *TService) runActionsJob(title string, cmds [][]string, own bool, done func(int), dir ...string) error {
+	var withJob func(int, *TJob)
+	if done != nil {
+		withJob = func(code int, _ *TJob) { done(code) }
+	}
+	return s.runActionsJobFor(title, cmds, own, withJob, dir...)
+}
+
+// runActionsJobFor is runActionsJob, with done given the job too (its last messages).
+func (s *TService) runActionsJobFor(title string, cmds [][]string, own bool, done func(int, *TJob), dir ...string) error {
 	s.mu.Lock()
 	if s.busy || s.stopping.Load() {
 		running := s.runningJob()
@@ -200,7 +209,7 @@ func (s *TService) runActionsJob(title string, cmds [][]string, own bool, done f
 		s.mu.Unlock()
 		job.finish(code)
 		if done != nil {
-			done(code)
+			done(code, job)
 		}
 	}
 	if own {
@@ -560,7 +569,7 @@ func refreshActionCounts(busy bool) {
 			counts["check_dois_unchecked"] = unchecked
 		}
 		var broken int
-		if ro.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 404 AND kept = 0`).Scan(&broken) == nil && broken > 0 {
+		if ro.QueryRow(doiBrokenInEntriesQuery).Scan(&broken) == nil && broken > 0 {
 			counts["check_dois"] = broken
 		}
 		ro.Close()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,6 +43,12 @@ func TestKeysColumns(t *testing.T) {
 	}
 
 	dir := t.TempDir()
+	// appendPairToKeysFile looks the preferred alias up in the library: an empty one here.
+	var err error
+	if db, err = sql.Open(sqliteDatabaseDriver, sqliteDSN(filepath.Join(dir, "k.sqlite3"))); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { db.Close(); db = nil }()
 	base := filepath.Join(dir, "refs")
 	write := func(s string) { os.WriteFile(base+".keys", []byte(s), 0o644) }               //nolint:errcheck
 	os.WriteFile(filepath.Join(dir, "bib.config"), []byte(`{"file_names":"refs"}`), 0o644) //nolint:errcheck

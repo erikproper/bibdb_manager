@@ -122,6 +122,12 @@ func init() {
 			Help: "URLs not to download PDFs from: Get PDFs (Actions, PDF) skips them. PDF → \"Add failed\" adds the URLs of the last failed downloads here."},
 		{Name: "ignore_titles", Title: "Ignored titles", Group: "Lists", Columns: []string{"title"}, Keys: []string{"title"},
 			Help: "Titles too general to tell entries apart (e.g. \"Preface\", \"Introduction\"): entries with such a title are not taken as duplicates of one another because of it."},
+		{Name: "doi_checks", Title: "DOI checks", Group: "Lists", Columns: []string{"doi", "status", "fails", "failed", "checked", "kept"}, Keys: []string{"doi"},
+			Help: "doi.org's answers per DOI (status 200 registered, 404 not found, 0 no answer yet), with when (checked, failed: Unix time). " +
+				"A DOI counts as not registered after 3 \"not found\" answers on different days (fails); from then on it is never stored again, " +
+				"also not from a URL, DBLP or an import (proven dead). kept 1: not registered, but kept by you. Delete a row to have the DOI tried afresh."},
+		{Name: "url_checks", Title: "URL checks", Group: "Lists", Columns: []string{"url", "status", "code", "checked", "kept"}, Keys: []string{"url"},
+			Help: "The URL check's answers per URL (status 200 reachable, 404 dead, 0 unknown; code: the HTTP status the site gave). kept 1: dead, but kept by you. Delete a row to have the URL checked afresh."},
 		{Name: "dblp_waived", Title: "DBLP waived", Group: "Lists", Columns: []string{"key"}, Keys: []string{"key"},
 			Help: "Entries that have no DBLP record on purpose: the checks no longer warn that they lack a DBLP key."},
 		{Name: "non_double_entries", Title: "Not double: entries", Group: "Not doubles", Columns: []string{"key1", "key2"}, Keys: []string{"key1", "key2"},

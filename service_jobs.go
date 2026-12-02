@@ -63,8 +63,12 @@ var (
 // does not allow a map to be read while it is written.
 var libraryLock sync.RWMutex
 
-// jobEnded is what endRun panics with inside a service job.
-type jobEnded struct{ code int }
+// jobEnded is what endRun panics with inside a service job. untouched: it ended before it
+// touched the library or the database (endRunUntouched), so the loaded library stays.
+type jobEnded struct {
+	code      int
+	untouched bool
+}
 
 // reuseLoadedLibrary reports whether the open functions may skip loading,
 // needing at least level. Outside the service it is always false.
@@ -209,6 +213,9 @@ func (s *TSocketIO) RequestInput() {
 func (s *TSocketIO) IsInteractive() bool { return s.interactive }
 func (s *TSocketIO) WriteMessage(m string) {
 	s.toWebLog(m)
+	if s.job != nil {
+		s.job.noteMessage(m)
+	}
 	s.out.send(serviceFrame{T: "err", D: m}) //nolint:errcheck
 }
 func (s *TSocketIO) WriteResult(m string) {
@@ -336,13 +343,12 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 	defer func() {
 		if r := recover(); r != nil {
 			if e, ok := r.(jobEnded); ok {
-				code = e.code
+				code, ended = e.code, !e.untouched
 			} else {
 				messagef("\nInternal error in the service: %v\n", r)
 				fmt.Fprintf(os.Stderr, "internal error in job %s: %v\n", strings.Join(req.Args, " "), r)
-				code = 1
+				code, ended = 1, true
 			}
-			ended = true
 		}
 		// A job that ended through endRun (an error, a quit, a usage message) may
 		// have left the loaded library and the database apart: load afresh. So

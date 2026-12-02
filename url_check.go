@@ -305,7 +305,7 @@ func deadLinks(ro *sql.DB, urls, dois []string) map[string]bool {
 	}
 	for _, d := range dois {
 		var one int
-		if ro.QueryRow(`SELECT 1 FROM doi_checks WHERE doi = ? AND status = 404`, d).Scan(&one) == nil {
+		if ro.QueryRow(`SELECT 1 FROM doi_checks WHERE doi = ? AND status = 404 AND fails >= 3`, d).Scan(&one) == nil {
 			dead[d] = true
 		}
 	}

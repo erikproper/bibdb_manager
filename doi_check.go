@@ -11,6 +11,14 @@
  * several at a time; only doi.org's own "not found" counts as not registered. The outcome is kept per DOI
  * (doi_checks). For a DOI that is not registered the person is asked (Erik): enter the
  * right one, delete it, or keep it as it is (then not asked again).
+ * Not at the first "not found" (Erik, 2026-12-02: doi.org may have an outage and answer
+ * "not found" by mistake): a DOI counts as not registered after doiFailsToGiveUp of
+ * doi.org's own "not found" answers, at least doiFailGap apart (no answer is no fail).
+ * Until then an entry keeps it and nobody is asked; a DOI read from a URL is tried again
+ * at a later check until then too. A "registered" answer starts the count again.
+ * Proven dead (Erik, 2026-12-02): such a DOI stays in doi_checks, also once deleted from
+ * its entries or replaced, so that it does not come back from a URL, DBLP, an import or a
+ * challenge: every DOI stored passes doiAcceptable (closeEntry, upsertBibEntryField).
  * A check goes on where the last one stopped (Stop when it is enough); one that reaches
  * the end begins at the first DOI the next time.
  *
@@ -42,6 +50,8 @@ const (
 	doiCheckWorkers    = 8
 	doiCheckBatch      = 200 // DOIs between two looks at Stop, and two saves of the pointer
 	doiCheckAPI        = "https://doi.org/api/handles/"
+	doiFailsToGiveUp   = 3              // doi.org's "not found" answers before a DOI counts as not registered
+	doiFailGap         = 20 * time.Hour // between two counted ones: an outage lasts hours
 )
 
 var cmdDOICheckFromStart bool // -doi_check_from_start: -check_dois begins at the first DOI again
@@ -53,8 +63,38 @@ func ensureDOIChecksTableExists() {
 		  doi     TEXT PRIMARY KEY,
 		  status  INT  NOT NULL, -- 200 registered, 404 not registered (doi.org says so), 0 unknown
 		  checked INT  NOT NULL,
-		  kept    INT  NOT NULL DEFAULT 0 -- not registered, but kept as it is (by the person): not asked again
+		  kept    INT  NOT NULL DEFAULT 0, -- not registered, but kept as it is (by the person): not asked again
+		  fails   INT  NOT NULL DEFAULT 0, -- doi.org's "not found" answers so far (doiFailGap apart)
+		  failed  INT  NOT NULL DEFAULT 0  -- when the last counted one came
 		);`)
+	// Tables from before the fails (v30.279): a "not found" so far is one.
+	if _, err := db.Exec(`ALTER TABLE doi_checks ADD COLUMN fails INT NOT NULL DEFAULT 0`); err == nil {
+		db.Exec(`ALTER TABLE doi_checks ADD COLUMN failed INT NOT NULL DEFAULT 0`)      //nolint:errcheck
+		db.Exec(`UPDATE doi_checks SET fails = 1, failed = checked WHERE status = 404`) //nolint:errcheck
+	}
+}
+
+// recordDOIAnswer stores doi.org's answer for doi (200, 404, or 0: none) and gives the
+// "not found" answers counted so far. A 404 counts when the last counted one is at least
+// doiFailGap ago; a 200 starts the count again; no answer changes nothing known.
+func recordDOIAnswer(doi string, status int) int {
+	now := time.Now().Unix()
+	switch status {
+	case http.StatusOK:
+		dbExecSave("recordDOIAnswer", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, 200, ?)
+			ON CONFLICT(doi) DO UPDATE SET status = 200, checked = excluded.checked, fails = 0, failed = 0`, doi, now)
+	case http.StatusNotFound:
+		dbExecSave("recordDOIAnswer", `INSERT INTO doi_checks (doi, status, checked, fails, failed) VALUES (?, 404, ?, 1, ?)
+			ON CONFLICT(doi) DO UPDATE SET status = 404, checked = excluded.checked,
+			  fails = CASE WHEN doi_checks.status != 404 THEN 1 WHEN ? - doi_checks.failed >= ? THEN doi_checks.fails + 1 ELSE doi_checks.fails END,
+			  failed = CASE WHEN doi_checks.status != 404 OR ? - doi_checks.failed >= ? THEN ? ELSE doi_checks.failed END`,
+			doi, now, now, now, int64(doiFailGap.Seconds()), now, int64(doiFailGap.Seconds()), now)
+	default:
+		dbExecSave("recordDOIAnswer", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, 0, ?) ON CONFLICT(doi) DO NOTHING`, doi, now)
+	}
+	var fails int
+	bibQueryRow(`SELECT fails FROM doi_checks WHERE doi = ? AND status = 404`, doi).Scan(&fails) //nolint:errcheck
+	return fails
 }
 
 // doiCheckClient asks doi.org; it does not follow redirects (the API answers itself).
@@ -147,7 +187,7 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 		}
 	}
 	before := all - len(dois)
-	var notRegistered, noAnswer int
+	var notRegistered, notFoundYet, noAnswer int
 	lastPct := -1
 	ticker := l.NewProgressTicker("Checking DOIs", len(dois))
 	if ticker != nil {
@@ -157,12 +197,12 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 	for start := 0; start < len(dois); start += doiCheckBatch {
 		if ticker.SetCount(start) || l.QuitWasRequested() {
 			if !resume {
-				l.reportDOICheck(notRegistered, noAnswer)
+				l.reportDOICheck(notRegistered, notFoundYet, noAnswer)
 				return
 			}
 			SetConfig(configDOICheckNext, dois[start])
 			messagef("DOI check stopped at %s (%d of %d); Check goes on there.\n", dois[start], before+start+1, all)
-			l.reportDOICheck(notRegistered, noAnswer)
+			l.reportDOICheck(notRegistered, notFoundYet, noAnswer)
 			return
 		}
 		if resume {
@@ -190,10 +230,9 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 		}
 		close(next)
 		wg.Wait()
-		now := time.Now().Unix()
+		fails := make([]int, len(batch))
 		for i, doi := range batch {
-			dbExecSave("CheckDOIs", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, ?, ?)
-				ON CONFLICT(doi) DO UPDATE SET status = excluded.status, checked = excluded.checked`, doi, status[i], now)
+			fails[i] = recordDOIAnswer(doi, status[i])
 		}
 		for i, doi := range batch {
 			switch status[i] {
@@ -201,13 +240,17 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 			case 0:
 				noAnswer++
 			case http.StatusNotFound:
+				if fails[i] < doiFailsToGiveUp {
+					notFoundYet++ // not asked yet: maybe doi.org's mistake
+					continue
+				}
 				notRegistered++
 				if l.askBrokenDOI(doi, byDOI[doi]) {
 					if resume {
 						SetConfig(configDOICheckNext, doi) // stopped at the question: the next check asks it again
 					}
 					messagef("DOI check stopped at %s; Check goes on there.\n", doi)
-					l.reportDOICheck(notRegistered, noAnswer)
+					l.reportDOICheck(notRegistered, notFoundYet, noAnswer)
 					return
 				}
 			}
@@ -216,7 +259,7 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 	if resume {
 		SetConfig(configDOICheckNext, "") // done: the next check begins at the first DOI
 	}
-	l.reportDOICheck(notRegistered, noAnswer)
+	l.reportDOICheck(notRegistered, notFoundYet, noAnswer)
 }
 
 // uncheckedDOIs are the library's DOIs stored without doi.org's answer (status 0); such a
@@ -286,9 +329,7 @@ func (l *TBibTeXLibrary) askBrokenDOI(doi string, keys []string) bool {
 				setFieldByHand(k, "doi", right)
 			}
 			bibEntriesModified = true
-			dbExecSave("askBrokenDOI: right", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, 200, ?)
-				ON CONFLICT(doi) DO UPDATE SET status = 200, checked = excluded.checked`, right, time.Now().Unix())
-			dbExecSave("askBrokenDOI: gone", `DELETE FROM doi_checks WHERE doi = ?`, doi)
+			recordDOIAnswer(right, http.StatusOK)
 			messagef("DOI of %s: %s\n", strings.Join(keys, ", "), right)
 			return false
 		case "d":
@@ -296,7 +337,6 @@ func (l *TBibTeXLibrary) askBrokenDOI(doi string, keys []string) bool {
 				setFieldByHand(k, "doi", "")
 			}
 			bibEntriesModified = true
-			dbExecSave("askBrokenDOI: gone", `DELETE FROM doi_checks WHERE doi = ?`, doi)
 			messagef("DOI %s removed from %s\n", doi, strings.Join(keys, ", "))
 			return false
 		case "k":
@@ -310,11 +350,23 @@ func (l *TBibTeXLibrary) askBrokenDOI(doi string, keys []string) bool {
 	}
 }
 
-func (l *TBibTeXLibrary) reportDOICheck(notRegistered, noAnswer int) {
+// doiBrokenInEntriesQuery counts the DOIs not registered at doi.org that entries still hold
+// and the person has not kept: the ones that wait for a decision. Duds (DOIs guessed from
+// URLs) and DOIs since corrected or deleted stay in doi_checks but are no entry's.
+const doiBrokenInEntriesQuery = `WITH held AS (SELECT DISTINCT lower(value) AS doi FROM bib_entries WHERE field = 'doi')
+	SELECT COUNT(*) FROM doi_checks c JOIN held ON held.doi = lower(c.doi) WHERE c.status = 404 AND c.kept = 0 AND c.fails >= 3`
+
+func (l *TBibTeXLibrary) reportDOICheck(notRegistered, notFoundYet, noAnswer int) {
 	var total int
-	bibQueryRow(`SELECT COUNT(*) FROM doi_checks WHERE status = 404 AND kept = 0`).Scan(&total) //nolint:errcheck
-	messagef("DOIs not registered at doi.org, this run: %d (unknown, doi.org gave no clear answer: %d); not registered of all checked so far, not kept: %d.\n",
-		notRegistered, noAnswer, total)
+	bibQueryRow(doiBrokenInEntriesQuery).Scan(&total) //nolint:errcheck
+	msg := fmt.Sprintf("DOIs not registered at doi.org, this run: %d (unknown, doi.org gave no clear answer: %d)", notRegistered, noAnswer)
+	if notFoundYet > 0 {
+		msg += fmt.Sprintf("; not found, but fewer than %d times on different days (asked about later): %d", doiFailsToGiveUp, notFoundYet)
+	}
+	if total > 0 {
+		msg += fmt.Sprintf("; DOIs in entries not registered, still to decide: %d", total)
+	}
+	messagef("%s.\n", msg)
 }
 
 // doiCheckPercent is how much of the DOIs a check that goes on at next has done, read
@@ -370,30 +422,39 @@ func doiVerdict(key, doi string) (bool, string) {
 	if bibQueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = 'doi'`, key).Scan(&stored) == nil && stored == doi {
 		return true, "" // unchanged
 	}
-	var status, kept int
-	switch bibQueryRow(`SELECT status, kept FROM doi_checks WHERE doi = ?`, doi).Scan(&status, &kept) {
+	var status, kept, fails int
+	var failed int64
+	pending := false // not found before, fewer than doiFailsToGiveUp times
+	switch bibQueryRow(`SELECT status, kept, fails, failed FROM doi_checks WHERE doi = ?`, doi).Scan(&status, &kept, &fails, &failed) {
 	case nil:
-		if status == http.StatusNotFound && kept == 0 {
-			return false, "not registered at doi.org (found by the DOI check)"
-		}
-		if status != 0 {
+		switch {
+		case status == http.StatusNotFound && kept == 0 && fails >= doiFailsToGiveUp:
+			return false, fmt.Sprintf("not registered at doi.org (not found %d times, on different days)", fails)
+		case status == http.StatusNotFound && kept == 0:
+			if time.Since(time.Unix(failed, 0)) < doiFailGap {
+				return false, fmt.Sprintf("doi.org did not find it (%d of %d tries; tried again at a later check)", fails, doiFailsToGiveUp)
+			}
+			pending = true // due for its next try
+		case status != 0:
 			return true, ""
 		}
 	}
 	if !onlineNow() {
+		if pending {
+			return false, fmt.Sprintf("doi.org did not find it (%d of %d tries; tried again when online)", fails, doiFailsToGiveUp)
+		}
 		noteDOIUnchecked(doi)
 		return true, ""
 	}
 	status = doiStatusWith(doiQuickClient, doi, 2)
-	if status == 0 {
-		noteDOIUnchecked(doi)
-	}
-	if status != 0 {
-		dbExecSave("doiAcceptable", `INSERT INTO doi_checks (doi, status, checked) VALUES (?, ?, ?)
-			ON CONFLICT(doi) DO UPDATE SET status = excluded.status, checked = excluded.checked`, doi, status, time.Now().Unix())
-	}
-	if status == http.StatusNotFound {
-		return false, "doi.org says it is not registered"
+	fails = recordDOIAnswer(doi, status)
+	switch {
+	case status == http.StatusNotFound && fails >= doiFailsToGiveUp:
+		return false, fmt.Sprintf("not registered at doi.org (not found %d times, on different days)", fails)
+	case status == http.StatusNotFound:
+		return false, fmt.Sprintf("doi.org did not find it (%d of %d tries; tried again at a later check)", fails, doiFailsToGiveUp)
+	case status == 0 && pending:
+		return false, fmt.Sprintf("doi.org did not find it before, and gave no answer now (%d of %d tries)", fails, doiFailsToGiveUp)
 	}
 	return true, ""
 }

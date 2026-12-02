@@ -1954,7 +1954,7 @@ func doFullSync(cfg TBibGetConfig, baseDir string) {
 func doSync(filter string) error {
 	baseCfg, ok := readBibGetConfig()
 	if !ok {
-		return errReported
+		return errReportedUntouched
 	}
 
 	var fileNames []string
