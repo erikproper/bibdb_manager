@@ -327,7 +327,6 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="plain" id="dblplookup" title="Find an entry in the local DBLP cache, and add it to the library">Lookup</button></div>
     </div>
     <div class="card"><h2>Other</h2><div class="actbtns">
-        <button class="plain" data-action="harvest" title="Harvest the .bib files that the Harvest folder's bib.config names (a sync there: new entries are added, with questions where they match ones in the library)">Harvest</button>
         <button class="plain" data-action="entry_actions" title="Run the group assignment rules (entry_actions)">Entry actions</button>
         <button class="plain" data-action="audit" title="Report mapping rows that never apply">Audit mappings</button>
         <button class="plain" data-action="push" title="Push the changes of this machine to the shared DB folder now">Push</button></div>

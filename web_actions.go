@@ -236,36 +236,10 @@ type TWebAction struct {
 	Given []string
 }
 
-// webActionDirs are the folders that actions run in, when not the service's: a harvest
-// syncs the Harvest folder next to the library, which has a bib.config of its own
-// (mode "harvest") naming the harvested .bib files (22.3, Erik 2026-11-23).
-var webActionDirs = map[string]func() string{
-	"harvest": harvestFolder,
-}
-
 // harvestFolder is the folder of the files to harvest: Harvest in the library's folder.
+// Harvesting is done from the command line (Erik, 2026-12-02: the Tasks tab's Harvest
+// button, v30.226, is gone).
 func harvestFolder() string { return filepath.Join(bibTeXFolder, "Harvest") }
-
-// harvestFiles are the files the Harvest folder's bib.config names (nil: no such folder).
-func harvestFiles() []string {
-	data, err := os.ReadFile(filepath.Join(harvestFolder(), "bib.config"))
-	if err != nil {
-		return nil
-	}
-	var cfg struct {
-		FileNames string `json:"file_names"`
-	}
-	if json.Unmarshal(data, &cfg) != nil {
-		return nil
-	}
-	var out []string
-	for _, n := range strings.Split(cfg.FileNames, ";") {
-		if n = strings.TrimSpace(n); n != "" {
-			out = append(out, n)
-		}
-	}
-	return out
-}
 
 // webActions are the actions: name → command.
 var webActions = map[string]TWebAction{
@@ -298,7 +272,6 @@ var webActions = map[string]TWebAction{
 	"entry_actions":        {"Entry actions", []string{"-do_entry_actions"}, nil},
 	"audit":                {"Audit mappings", []string{"-audit_mappings"}, nil},
 	"push":                 {"Push", []string{"-push"}, nil},
-	"harvest":              {"Harvest", []string{"-sync"}, nil}, // in the Harvest folder (webActionDirs)
 	"add_dblp":             {"Add DBLP entry", []string{"-add_dblp_entry"}, []string{"a DBLP key"}},
 	"check_entry":          {"Check entry", []string{"-fix_entries"}, []string{"an entry's key"}},
 	"delete_entry":         {"Delete entry", []string{"-delete_entry"}, []string{"an entry's key"}},
@@ -384,16 +357,7 @@ func (w *TWebUI) handleActions(rw http.ResponseWriter, r *http.Request) {
 		if len(req.Given) > 0 {
 			title += " " + strings.Join(req.Given, " ")
 		}
-		var dirs []string
-		if d := webActionDirs[req.Action]; d != nil {
-			dir := d()
-			if info, err := os.Stat(filepath.Join(dir, "bib.config")); err != nil || info.IsDir() {
-				http.Error(rw, fmt.Sprintf("%s: no bib.config in %s", a.Title, dir), http.StatusBadRequest)
-				return
-			}
-			dirs = []string{dir}
-		}
-		if err := w.service.runActionsJob(title, [][]string{args}, false, nil, dirs...); err != nil {
+		if err := w.service.runActionsJob(title, [][]string{args}, false, nil); err != nil {
 			http.Error(rw, err.Error(), http.StatusConflict)
 			return
 		}
@@ -529,9 +493,6 @@ func refreshActionCounts(busy bool) {
 		counts["fix_candidates"] = countDblpCandidates()
 		counts["fix_duplicates"] = countUnresolvedGroups()
 	}()
-	if files := harvestFiles(); len(files) > 0 {
-		counts["harvest"] = len(files) // the files the Harvest folder's bib.config names
-	}
 	if ro, err := openReadOnly(); err == nil {
 		var n int
 		if ro.QueryRow(`SELECT COUNT(*) FROM superseded_field_values WHERE field IN ('author', 'editor') AND triage_status IS NULL`).Scan(&n) == nil {

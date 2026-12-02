@@ -1030,10 +1030,7 @@ func jobTitle(args []string) string {
 		}
 	}
 	title, rest := "", args
-	for name, a := range webActions { // the longest command of an action that the job starts with
-		if webActionDirs[name] != nil {
-			continue // runs in a folder of its own: the same command elsewhere is another task ("Sync", not "Harvest")
-		}
+	for _, a := range webActions { // the longest command of an action that the job starts with
 		if n := len(a.Args); n > 0 && n <= len(args) && slices.Equal(args[:n], a.Args) && (title == "" || n > len(args)-len(rest)) {
 			title, rest = a.Title, args[n:]
 		}
