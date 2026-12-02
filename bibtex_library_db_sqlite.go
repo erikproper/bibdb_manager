@@ -160,6 +160,7 @@ func connectToDatabase() {
 		loadBibTeXSettings()
 	}
 	ensureShortenMappingsTableExists()
+	ensureShortenDerivedTableExists()
 	ensureBibEntryKeysTableExists()
 	ensureBibTablesExist()
 	contributorRolesActive = tableModTime("contributor_roles") > 0
@@ -355,6 +356,7 @@ func reopenDb(path string) {
 		requireVersion(renamedTablesVersion)
 	}
 	ensureShortenMappingsTableExists()
+	ensureShortenDerivedTableExists()
 	ensureBibEntryKeysTableExists()
 	ensureBibTablesExist()
 	contributorRolesActive = tableModTime("contributor_roles") > 0

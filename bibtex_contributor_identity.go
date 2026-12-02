@@ -450,11 +450,7 @@ func (l *TBibTeXLibrary) settleDecision(ev TPositionEvidence, d *TPositionDecisi
 
 // addContributor creates a contributor named name.
 func (l *TBibTeXLibrary) addContributor(name string) string {
-	id := l.NewKey()
-	l.ContributorByID[id] = &TContributor{Name: name}
-	upsertContributorToDB(id, name, "")
-	upsertContributorNameToDB(id, name)
-	return id
+	return l.newContributor(name) // stored "Last, First" (bibtex_contributor_last_first.go)
 }
 
 // giveContributorNameForm records form as a name form of contributor id. Unlike

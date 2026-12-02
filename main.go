@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.282"
+const AppVersion = "30.286"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4146,6 +4146,8 @@ var (
 	cmdAssignOrcid              bool // -assign_orcid: assign an ORCID to a contributor
 	cmdEnrichContributorData    bool // -enrich_contributor_data: run full contributor enrichment pipeline
 	cmdMergeContributors        bool // -merge_contributors: merge two contributors into one
+	cmdDeriveShortForms         bool // -derive_short_forms: short forms of journals, series, publishers from DBLP (shorten_derived)
+	cmdNamesLastFirst           bool // -names_last_first: contributors stored "First Last" become "Last, First" (step 23)
 	cmdMergeOrcidDuplicates     bool // -merge_orcid_duplicates: merge contributors sharing an ORCID, or by ORCID's duplicates
 	cmdAddDblpEntry             bool
 	cmdAddDblpEntries           bool
@@ -4291,6 +4293,8 @@ func main() {
 	flag.BoolVar(&cmdEnrichContributorData, "enrich_contributor_data", false, "run full contributor enrichment pipeline: absorb DBLP names+ORCIDs, enrich from ORCID profiles, merge ORCID duplicates")
 	flag.BoolVar(&cmdMatchedOrcidDataOnly, "matched_orcid_data_only", false, "with -enrich_contributor_data: skip ORCID challenges in step 3, leaving them as homework")
 	flag.BoolVar(&cmdMergeContributors, "merge_contributors", false, "merge one or more contributors into another: -merge_contributors <from...> <into>")
+	flag.BoolVar(&cmdDeriveShortForms, "derive_short_forms", false, "derive the short forms DBLP uses for journals, series and publishers (shorten_derived), for \"shorten\" in follow mode")
+	flag.BoolVar(&cmdNamesLastFirst, "names_last_first", false, "store the contributors stored \"First Last\" as \"Last, First\", once (step 23)")
 	flag.BoolVar(&cmdMergeOrcidDuplicates, "merge_orcid_duplicates", false, "merge contributors that share an ORCID, or whose ORCIDs ORCID itself merged (step 4 of -enrich_contributor_data)")
 	flag.BoolVar(&cmdAddDblpEntries, "update_all_dblp_entries", false, "update all library entries that have a DBLP key with fresh DBLP data")
 	flag.BoolVar(&cmdFixCandidates, "fix_candidates", false, "interactively link library entries without a DBLP key to DBLP records")

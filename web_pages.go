@@ -324,6 +324,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
         <button class="plain" data-action="update_entries" title="Update every entry with a DBLP key from the DBLP cache">Update entries</button>
         <button class="plain" data-action="fix_candidates" title="Link entries without a DBLP key to DBLP records">Candidates</button>
         <button class="plain" data-action="watch" title="Check the watched persons and ORCIDs for missing publications">Watch</button>
+        <button class="plain" data-action="derive_short_forms" title="Derive the short forms DBLP uses for journals, series and publishers that we map to an explicit form (for &quot;shorten&quot; in follow mode; a curated short form goes first)">Short forms</button>
         <button class="plain" id="dblplookup" title="Find an entry in the local DBLP cache, and add it to the library">Lookup</button></div>
     </div>
     <div class="card"><h2>Other</h2><div class="actbtns">

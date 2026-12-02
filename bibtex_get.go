@@ -67,6 +67,7 @@ type TBibGetConfig struct {
 	DefaultLangIDs      []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
 	UrldateAsNote       bool     `json:"urldate_as_note"`
 	ToAppearAsNote      bool     `json:"to_appear_as_note"` // follow: an entry with toappear gets "To appear" in its note
+	ClipContributors    int      `json:"clip_contributors"` // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
 	Hyphenations        bool     `json:"hyphenations"`      // insert \- hints from global_folder/hyphenations.csv
 	HarvestTransfer     string   `json:"harvest_transfer"`  // harvest: base name of target bib to append resolved keys into
 	PruneResolved       bool     `json:"prune_resolved"`    // harvest: rewrite source bib keeping only pending/skip-content entries
@@ -145,6 +146,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"shorten_file", json.RawMessage(`""`)},
 		{"urldate_as_note", json.RawMessage(`false`)},
 		{"to_appear_as_note", json.RawMessage(`true`)},
+		{"clip_contributors", json.RawMessage(`0`)},
 		{"hyphenations", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
@@ -872,6 +874,7 @@ func (l *TBibTeXLibrary) entryGetString(
 	canonicalKey, outputKey, crossrefLocalKey, localFilesDir string,
 	cfg TBibGetConfig,
 	shorten TShortenMappings,
+	shortenDerived TShortenDerived,
 	hyphenations THyphenations,
 ) string {
 	entry := loadEntryFromDb(canonicalKey)
@@ -982,6 +985,9 @@ func (l *TBibTeXLibrary) entryGetString(
 		if field == "langid" && !isSubset {
 			value = syncLangID(cfg.DefaultLangIDs, value)
 		}
+		if (field == "author" || field == "editor") && cfg.ClipContributors > 0 {
+			value = clipContributors(value, cfg.ClipContributors)
+		}
 		if value == "" {
 			continue
 		}
@@ -1014,7 +1020,7 @@ func (l *TBibTeXLibrary) entryGetString(
 		}
 
 		if cfg.Shorten {
-			value = applyShorten(shorten, field, value)
+			value = applyShortenAll(shorten, shortenDerived, field, value) // shorten_derived.go
 		}
 		if cfg.Hyphenations && hyphenateFields.Contains(field) {
 			value = applyHyphenation(hyphenations, value)
@@ -1226,8 +1232,10 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 	}
 
 	var shorten TShortenMappings
+	var shortenDerived TShortenDerived
 	if cfg.Shorten {
 		shorten = readShortenMappings()
+		shortenDerived = loadShortenDerived()
 		if cfg.ShortenFile != "" {
 			localPath := resolveRelative(cfg.ShortenFile)
 			shorten = mergeShortenMappings(shorten, readShortenMappingsFile(localPath))
@@ -1369,7 +1377,7 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 
 	// writeOneEntry emits entry + blank separator; skips entirely when the entry no longer exists.
 	writeOneEntry := func(canonical, outputKey, crossrefLocal string) {
-		s := Library.entryGetString(canonical, outputKey, crossrefLocal, localFilesDir, cfg, shorten, hyphenations)
+		s := Library.entryGetString(canonical, outputKey, crossrefLocal, localFilesDir, cfg, shorten, shortenDerived, hyphenations)
 		if s != "" {
 			w.WriteString(notice)
 			w.WriteString(s)
@@ -1663,6 +1671,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.IncludeAbstract = true
 		cfg.UrldateAsNote = false
 		cfg.ToAppearAsNote = false // the toappear field is written as it is
+		cfg.ClipContributors = 0
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false
@@ -2200,4 +2209,20 @@ func joinNote(note, more string) string {
 		return more
 	}
 	return note + ", " + strings.ToLower(more[:1]) + more[1:]
+}
+
+// clipContributors is the clip_contributors rule (follow mode; Erik, 2026-12-02): with m =
+// max(2, n), a list of more than m names becomes its first m-1 names and "others" (BibTeX's
+// keyword, which styles render as "et al."); a list of at most m stays whole. A trailing
+// "others" is not counted as a name.
+func clipContributors(value string, n int) string {
+	m := max(2, n)
+	names := splitBibNameField(value)
+	if len(names) > 0 && strings.EqualFold(strings.TrimSpace(names[len(names)-1]), "others") {
+		names = names[:len(names)-1]
+	}
+	if len(names) <= m {
+		return value
+	}
+	return strings.Join(append(names[:m-1:m-1], "others"), " and ")
 }

@@ -257,6 +257,22 @@ func init() {
 			},
 		},
 		{
+			name:     "derive_short_forms",
+			kind:     commandWrite,
+			selected: func() bool { return cmdDeriveShortForms },
+			run: func(args []string) {
+				doDeriveShortForms()
+			},
+		},
+		{
+			name:     "names_last_first",
+			kind:     commandWrite,
+			selected: func() bool { return cmdNamesLastFirst },
+			run: func(args []string) {
+				doNamesLastFirst()
+			},
+		},
+		{
 			name:     "merge_contributors",
 			kind:     commandWrite,
 			selected: func() bool { return cmdMergeContributors },

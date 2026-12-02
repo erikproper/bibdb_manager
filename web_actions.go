@@ -251,6 +251,7 @@ var webActions = map[string]TWebAction{
 	"enrich_matched":       {"Enrich, matched ORCIDs only", []string{"-matched_orcid_data_only", "-enrich_contributor_data"}, nil},
 	"refresh_orcid":        {"Refresh ORCID", []string{"-update_orcid"}, nil},
 	"merge_orcid":          {"Merge ORCID duplicates", []string{"-merge_orcid_duplicates"}, nil},
+	"derive_short_forms":   {"Short forms from DBLP", []string{"-derive_short_forms"}, nil},
 	"disambiguate":         {"Disambiguate contributors", []string{"-disambiguate_contributors"}, nil},
 	"triage":               {"Triage contributor mappings", []string{"-triage_author_mappings"}, nil},
 	"triage_aliases":       {"Triage contributor aliases", []string{"-triage_contributor_aliases"}, nil},

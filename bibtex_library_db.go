@@ -1025,11 +1025,7 @@ func upsertNameForm(alias, name string) {
 		if _, shared := Library.AmbiguousNameToContributorIDs[name]; shared {
 			return
 		}
-		id = Library.NewKey()
-		Library.ContributorByID[id] = &TContributor{Name: name}
-		Library.NameToContributorID[name] = id
-		upsertContributorToDB(id, name, "")
-		upsertContributorNameToDB(id, name)
+		id = Library.newContributor(name) // stored "Last, First"
 	}
 
 	// If alias already maps to a contributor different from id, decide how to proceed.
@@ -1700,11 +1696,7 @@ func seedContributorsFromEntries(l *TBibTeXLibrary) {
 				continue // derivable form of a known contributor
 			}
 			// New contributor: create with this name as the canonical.
-			id := l.NewKey()
-			l.ContributorByID[id] = &TContributor{Name: name}
-			l.NameToContributorID[name] = id
-			upsertContributorToDB(id, name, "")
-			upsertContributorNameToDB(id, name)
+			id := l.newContributor(name) // stored "Last, First"
 			// Register derived forms in-memory only to avoid same-pass duplicates.
 			for derived := range derivableNameForms([]string{name}) {
 				if _, exists := l.NameToContributorID[derived]; !exists {

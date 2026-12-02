@@ -151,6 +151,8 @@ func init() {
 			Help: "The hand-maintained maps kept in the database as whole files (unicode, HTML and LaTeX character maps, hyphenations, harvest keys to ignore). Click a row to edit a file's content."},
 		{Name: "dblp_parent", Title: "DBLP parents", Group: "Derived (read-only)", Columns: []string{"child_key", "parent_key"}, Keys: []string{"child_key"}, ReadOnly: true,
 			Help: "The crossref parent of each DBLP entry, derived from the DBLP data (read-only)."},
+		{Name: "shorten_derived", Title: "Shortened values (from DBLP)", Group: "Derived (read-only)", Columns: []string{"field", "original", "shortened", "entries"}, Keys: []string{"field", "original"}, ReadOnly: true,
+			Help: "The short form DBLP uses for a journal, series or publisher we map to an explicit form (the field mapping read backwards), with the number of library entries whose DBLP record has it. Used by \"shorten\" (follow mode) for a whole value without a curated short form (Shortened values). Rebuilt by Tasks, DBLP: Short forms. To overrule one, add the value to Shortened values."},
 		{Name: "entry_warnings", Title: "Entry warnings", Group: "Derived (read-only)", Columns: []string{"key", "warning"}, Keys: []string{"key", "warning"}, ReadOnly: true,
 			Help: "The warnings of the last check, per entry, derived by the checks (read-only)."},
 	} {
