@@ -50,3 +50,13 @@ func TestClipContributors(t *testing.T) {
 		}
 	}
 }
+
+// An ORCID record looked at under "First Last" is up to date under "Last, First" (v30.294).
+func TestORCIDSeenUpToDate(t *testing.T) {
+	if !orcidSeenUpToDate("Kohei Arai", "Arai, Kohei") || !orcidSeenUpToDate("Arai, Kohei", "Arai, Kohei") {
+		t.Error("the same name, or in the other order, is up to date")
+	}
+	if orcidSeenUpToDate("", "Arai, Kohei") || orcidSeenUpToDate("Kohei Arai", "Arai, K.") {
+		t.Error("never seen, or another name, is not")
+	}
+}

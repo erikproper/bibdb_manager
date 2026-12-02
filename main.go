@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.293"
+const AppVersion = "30.294"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -3813,7 +3813,7 @@ func doEnrichOrcidProfilesCore() {
 	for _, p := range pairs {
 		if c, ok := Library.ContributorByID[p.id]; ok {
 			s := loadORCIDSeen(p.id, p.orcid)
-			if s.canonical == c.Name && s.canonical != "" {
+			if orcidSeenUpToDate(s.canonical, c.Name) {
 				continue // already up to date
 			}
 			needsFetch++
@@ -3855,7 +3855,7 @@ func doEnrichOrcidProfilesCore() {
 		// Fast path: if the seen record's canonical matches the current canonical, the
 		// ORCID data is unchanged and no challenge is needed — skip the network fetch.
 		storedSeen := loadORCIDSeen(p.id, p.orcid)
-		if storedSeen.canonical == contrib.Name && storedSeen.canonical != "" {
+		if orcidSeenUpToDate(storedSeen.canonical, contrib.Name) {
 			continue
 		}
 
@@ -4606,4 +4606,12 @@ func quitNowWith(code int) {
 		}
 		gracefulQuitWith(code)
 	})
+}
+
+// orcidSeenUpToDate tells whether a contributor's ORCID record was looked at under its
+// present name: the same name, or the same in the other order (Erik, 2026-12-03:
+// -names_last_first turned 30,000 names around, and the enrichment set out to fetch
+// their ORCID records again, 6,000 of them over the network).
+func orcidSeenUpToDate(seen, name string) bool {
+	return seen != "" && (seen == name || sameNameOtherOrder(seen, name))
 }
