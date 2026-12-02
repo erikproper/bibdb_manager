@@ -115,7 +115,16 @@ func handleServiceCommands() bool {
 	case cmdRestartService:
 		// -restart is -stop then -start (Erik, 2026-11-25), with its -ui.
 		if askService("stop") {
-			for i := 0; i < 600 && serviceRuns(); i++ { // the stop may still push (at most a minute)
+			// The old service stops answering before it is gone: it still pushes, holding
+			// the library's lock and the web port. Starting the new one then left it without
+			// a web UI and without the library (Erik, 2026-12-02). Wait until it let go (at
+			// most three minutes).
+			said := false
+			for i := 0; i < 1800 && (serviceRuns() || instanceLockHeld()); i++ {
+				if i == 20 && !said {
+					messageln("Waiting for the service to finish stopping (it pushes the library) ...")
+					said = true
+				}
 				time.Sleep(100 * time.Millisecond)
 			}
 		}
@@ -309,6 +318,16 @@ func startService() {
 		conn.Close()
 		messagef("The service for %s runs already.\n", bibTeXBaseName)
 		return
+	}
+	if instanceLockHeld() { // a service still stopping (pushing), or a run of its own
+		messageln("Waiting for the library's lock (a service still stopping, or a run on its own) ...")
+		for i := 0; i < 1800 && instanceLockHeld(); i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+		if instanceLockHeld() {
+			messagef("The library is still in use (%s): not started.\n", localDBFolder+bibTeXBaseName+LockFileExtension)
+			endRun(1)
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {

@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.291"
+const AppVersion = "30.292"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -908,6 +908,21 @@ func acquireInstanceLock() {
 
 func acquireDblpLock() {
 	dblpLockFile = flockPath(dblpFolder() + "dblp" + LockFileExtension)
+}
+
+// instanceLockHeld tells whether another process holds the library's instance lock (a
+// service that is still stopping: it pushes, then lets go).
+func instanceLockHeld() bool {
+	f, err := os.OpenFile(localDBFolder+bibTeXBaseName+LockFileExtension, os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return true
+	}
+	syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck // a check only
+	return false
 }
 
 // requireNoDblpImport exits with a clear message if a DBLP import is currently
