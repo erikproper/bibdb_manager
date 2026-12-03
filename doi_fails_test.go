@@ -76,7 +76,10 @@ func TestDOIChecksDeferred(t *testing.T) {
 	}
 	defer func() { db.Close(); db = nil }()
 	configureDatabasePragmas()
-	db.Exec(`CREATE TABLE bib_entries (entry_key TEXT, field TEXT, value TEXT)`) //nolint:errcheck
+	db.Exec(`CREATE TABLE bib_entries (entry_key TEXT, field TEXT, value TEXT)`)             //nolint:errcheck
+	db.Exec(`CREATE TABLE bib_entry_keys (entry_key TEXT PRIMARY KEY)`)                      //nolint:errcheck
+	db.Exec(`CREATE TABLE superseded_field_values (entry_key TEXT, field TEXT, value TEXT)`) //nolint:errcheck
+	db.Exec(`INSERT INTO bib_entry_keys VALUES ('EP-1'), ('EP-2'), ('EP-3'), ('EP-4')`)      //nolint:errcheck
 	ensureDOIChecksTableExists()
 	was := doiCheckOnWrite
 	doiCheckOnWrite = true
@@ -102,10 +105,18 @@ func TestDOIChecksDeferred(t *testing.T) {
 	if len(got) != 2 {
 		t.Errorf("unchecked: %v, want the new one and the dud an entry holds (not the gone one)", got)
 	}
-	// Only DOIs entries hold stay, and the proven dead ones (v30.296).
-	db.Exec(`INSERT INTO bib_entries VALUES ('EP-1', 'doi', '10.1/new')`)                                      //nolint:errcheck
-	db.Exec(`INSERT INTO doi_checks (doi, status, checked, fails, failed) VALUES ('10.1/dead', 404, 1, 3, 1)`) //nolint:errcheck
-	EnforceDOIChecksSubset()
+	// Lineage (v30.302): a DOI checked stays while an entry holds it or still gives it.
+	db.Exec(`INSERT INTO bib_entries VALUES ('EP-1', 'doi', '10.1/new')`) //nolint:errcheck
+	// A dead DOI an entry holds: taken out, its link kept while the URL gives it.
+	db.Exec(`INSERT INTO doi_checks (doi, status, checked, fails, failed) VALUES ('10.1/dead', 404, 1, 3, 1)`)           //nolint:errcheck
+	db.Exec(`INSERT INTO bib_entries VALUES ('EP-3', 'doi', '10.1/dead'), ('EP-3', 'url', 'https://doi.org/10.1/DEAD')`) //nolint:errcheck
+	// A dead DOI no entry gives any more: forgotten.
+	db.Exec(`INSERT INTO doi_checks (doi, status, checked, fails, failed) VALUES ('10.1/gone2', 404, 1, 3, 1)`) //nolint:errcheck
+	linkDOICheck("10.1/gone2", "EP-4")
+	// A test-prefix DOI: taken out, forgotten.
+	db.Exec(`INSERT INTO bib_entries VALUES ('EP-4', 'doi', '10.5555/1.2')`)              //nolint:errcheck
+	db.Exec(`INSERT INTO doi_checks (doi, status, checked) VALUES ('10.5555/1.2', 0, 1)`) //nolint:errcheck
+	EnforceDOIChecks()
 	var left []string
 	rows, _ := db.Query(`SELECT doi FROM doi_checks ORDER BY doi`)
 	for rows.Next() {
@@ -116,5 +127,22 @@ func TestDOIChecksDeferred(t *testing.T) {
 	rows.Close()
 	if strings.Join(left, " ") != "10.1/dead 10.1/dud 10.1/new" {
 		t.Errorf("left: %v", left)
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM bib_entries WHERE field = 'doi' AND entry_key IN ('EP-3', 'EP-4')`).Scan(&n) //nolint:errcheck
+	if n != 0 {
+		t.Errorf("dead DOIs left in entries: %d", n)
+	}
+	if ok, _ := doiVerdict("EP-3", "10.1/dead"); ok {
+		t.Error("a dead DOI was taken again")
+	}
+	if ok, _ := doiVerdict("EP-1", "10.5555/9.9"); ok {
+		t.Error("a test-prefix DOI was taken")
+	}
+	// The URL goes: nothing gives the dead DOI any more, so it is forgotten.
+	db.Exec(`DELETE FROM bib_entries WHERE entry_key = 'EP-3'`) //nolint:errcheck
+	EnforceDOIChecks()
+	if db.QueryRow(`SELECT COUNT(*) FROM doi_checks WHERE doi = '10.1/dead'`).Scan(&n); n != 0 {
+		t.Error("a dead DOI nothing gives was kept")
 	}
 }

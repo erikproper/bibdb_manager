@@ -128,8 +128,10 @@ func init() {
 			Help: "Titles too general to tell entries apart (e.g. \"Preface\", \"Introduction\"): entries with such a title are not taken as duplicates of one another because of it."},
 		{Name: "doi_checks", Title: "DOI checks", Group: "Lists", Columns: []string{"doi", "status", "fails", "failed", "checked", "kept"}, Keys: []string{"doi"},
 			Help: "doi.org's answers per DOI (status 200 registered, 404 not found, 0 no answer yet), with when (checked, failed: Unix time). " +
-				"A DOI counts as not registered after 3 \"not found\" answers on different days (fails); from then on it is never stored again, " +
-				"also not from a URL, DBLP or an import (proven dead). kept 1: not registered, but kept by you. Delete a row to have the DOI tried afresh."},
+				"A DOI counts as not registered after 3 \"not found\" answers on different days (fails): it is then taken out of the entries that hold it, " +
+				"and not stored again (from a URL, DBLP or an import) while an entry still gives it (DOI check entries). kept 1: not registered, but kept by you. Delete a row to have the DOI tried afresh."},
+		{Name: "doi_check_entries", Title: "DOI check entries", Group: "Lists", Columns: []string{"doi", "entry_key"}, Keys: []string{"doi", "entry_key"},
+			Help: "Which entries each DOI in DOI checks came from: their own DOI, or one derived for them (from a URL, DBLP, an import). A row goes with its entry, and when the entry (or its DBLP record) no longer gives the DOI; a DOI check stays while an entry holds the DOI or a row here is left, so a DOI is not checked afresh at every run and a dead one is not stored again."},
 		{Name: "url_checks", Title: "URL checks", Group: "Lists", Columns: []string{"url", "status", "code", "checked", "kept"}, Keys: []string{"url"},
 			Help: "The URL check's answers per URL (status 200 reachable, 404 dead, 0 unknown; code: the HTTP status the site gave). kept 1: dead, but kept by you. Delete a row to have the URL checked afresh."},
 		{Name: "dblp_waived", Title: "DBLP waived", Group: "Lists", Columns: []string{"key"}, Keys: []string{"key"},

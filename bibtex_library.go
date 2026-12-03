@@ -957,6 +957,7 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 			}
 
 			mergeAbstract(source, target) // before the source goes (abstracts.go)
+			mergeDOIChecks(source, target) // its DOI lineage too (doi_check.go)
 			deleteBibEntry(source)
 
 			l.CheckIfFieldsAreAllowed(targetEntry, func(key, field, value string) {

@@ -128,7 +128,7 @@ func dblpFind(query string, limit int) (keys []string, more bool, note string) {
 			if len(found) == 0 {
 				found = readDblpPersonEntries(query)
 			}
-			note = "This DBLP store has no word index yet: only a whole title or an author's full name is found. Update cache (Tasks, DBLP) builds it."
+			note = "Searching by words needs the DBLP cache's word index, which this cache does not have yet (it is built by Update cache, under Tasks, DBLP). Until then, only a whole title or an author's full name (as DBLP has it) is found."
 		}
 	}
 	for _, k := range found {
@@ -329,4 +329,9 @@ func (w *TWebUI) handleDBLPFrag(rw http.ResponseWriter, r *http.Request) {
 	}
 	b.WriteString("}</pre></div>")
 	rw.Write([]byte(b.String())) //nolint:errcheck
+}
+
+// dblpStoreHasWordIndex tells whether the DBLP store has its word index (search_words).
+func dblpStoreHasWordIndex() bool {
+	return dblpStmt("words") != nil
 }

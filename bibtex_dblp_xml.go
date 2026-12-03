@@ -963,6 +963,14 @@ func doUpdateDblp() error {
 		messagef("Could not determine your Downloads folder.\n")
 		return errReported
 	}
+	// A store built before v30.298 has no word index (search_words): built from the XML it
+	// was imported from, which is kept, rather than waiting for DBLP's next release.
+	if cur := readDblpCurrentXML(); cur != "" && !dblpStoreHasWordIndex() && FileExists(dblpFolder()+cur) {
+		messagef("The DBLP store has no word index yet: importing %s again to build it.\n", cur)
+		if err := doLoadDblpXml([]string{dblpFolder() + cur}); err != nil {
+			return err
+		}
+	}
 	if dblpURL != "" {
 		current, err := downloadDblpExport(dlFolder)
 		if err != nil {

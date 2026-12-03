@@ -186,6 +186,7 @@ func takeDbWrites() TDbWrites {
 // Tables the loaded library does not hold (read from the database when needed),
 // so writing them leaves it current.
 var tablesNotInMemory = map[string]bool{
+	"doi_check_entries":   true,
 	"title_abbreviations": true, "title_locations": true,
 	"config":                    true, // read into settings at connect; writes are the version row
 	"entry_abstracts":           true, // abstracts.go: read from the database when shown

@@ -14,8 +14,16 @@
  * Not at the first "not found" (Erik, 2026-12-02: doi.org may have an outage and answer
  * "not found" by mistake): a DOI counts as not registered after doiFailsToGiveUp of
  * doi.org's own "not found" answers, at least doiFailGap apart (no answer is no fail).
- * Until then an entry keeps it and nobody is asked; a DOI read from a URL is tried again
- * at a later check until then too. A "registered" answer starts the count again.
+ * Until then an entry keeps it; a DOI read from a URL is tried again at a later check
+ * until then too. A "registered" answer starts the count again. Then it is taken out of
+ * the entries that hold it (Erik, 2026-12-03: no longer asked; kept 1 in DOI checks
+ * keeps it).
+ * Lineage (Erik, 2026-12-03): doi_check_entries links each DOI checked to the entries it
+ * came from (foreign key: a link goes with its entry). A row stays while an entry holds
+ * the DOI or a link is left; a link stays while the entry, or its DBLP record, still gives
+ * the DOI. So a DOI read from a URL is not derived and checked afresh at every run (the
+ * fail count started again each time), and a dead one stays blocked while it can come
+ * back. 10.5555/… (ACM's items without a DOI) is never stored.
  * Proven dead (Erik, 2026-12-02): such a DOI stays in doi_checks, also once deleted from
  * its entries or replaced, so that it does not come back from a URL, DBLP, an import or a
  * challenge: every DOI stored passes doiAcceptable (closeEntry, upsertBibEntryField).
@@ -64,20 +72,187 @@ const doiRetryDueQuery = `SELECT c.doi FROM doi_checks c
 	JOIN (SELECT DISTINCT lower(value) AS doi FROM bib_entries WHERE field = 'doi') held ON held.doi = lower(c.doi)
 	WHERE c.status = 404 AND c.kept = 0 AND c.fails < 3 AND c.failed < ?`
 
-// EnforceDOIChecksSubset keeps doi_checks to the DOIs entries hold (Erik, 2026-12-03:
-// "only check DOIs we actually still have"), and the proven dead ones (not found 3 times),
-// which stay so that they do not come back from a URL, DBLP or an import. Run when the
-// library is opened.
-func EnforceDOIChecksSubset() {
-	res, err := bibExecResult(`DELETE FROM doi_checks WHERE NOT (status = 404 AND kept = 0 AND fails >= 3)
-		AND lower(doi) NOT IN (SELECT lower(value) FROM bib_entries WHERE field = 'doi')`)
-	if err != nil {
+// doiTestPrefix is the DOI prefix ACM's digital library gives items without a registered
+// DOI (dl.acm.org/doi/10.5555/…; also Crossref's test prefix): never registered at doi.org,
+// so never stored (Erik, 2026-12-03: 607 were read from URLs in one update).
+const doiTestPrefix = "10.5555/"
+
+func isTestDOI(doi string) bool { return strings.HasPrefix(doi, doiTestPrefix) }
+
+// linkDOICheck records that key gave doi (Erik, 2026-12-03: the lineage of the DOIs
+// checked): its own DOI, or one derived for it from a URL, DBLP, an import. A link goes
+// with its entry (foreign key) and when nothing derives the DOI for the entry any more
+// (EnforceDOIChecks); a DOI checked stays in doi_checks while an entry holds it or a link
+// is left, so that it is not derived and checked afresh at every run.
+func linkDOICheck(doi, key string) {
+	if doi == "" || key == "" {
 		return
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		Library.Progress("  DOI checks: %d of DOIs no entry holds any more forgotten (proven dead ones kept).", n)
+	dbExecSave("linkDOICheck", `INSERT INTO doi_check_entries (doi, entry_key)
+		SELECT ?, entry_key FROM bib_entry_keys WHERE entry_key = ? ON CONFLICT DO NOTHING`, doi, key)
+}
+
+// mergeDOIChecks moves source's DOI links to target, which takes its place (a merge).
+func mergeDOIChecks(source, target string) {
+	dbExecSave("mergeDOIChecks", `UPDATE OR IGNORE doi_check_entries SET entry_key = ? WHERE entry_key = ?`, target, source)
+}
+
+// doiDerivableFor tells whether something of key, in the library or in the DBLP cache,
+// still gives doi: a field (a URL, a note), a superseded value, or its DBLP record.
+func doiDerivableFor(key, doi string) bool {
+	d := strings.ToLower(doi)
+	var n int
+	if bibQueryRow(`SELECT (SELECT COUNT(*) FROM bib_entries WHERE entry_key = ? AND instr(lower(value), ?) > 0)
+		+ (SELECT COUNT(*) FROM superseded_field_values WHERE entry_key = ? AND instr(lower(value), ?) > 0)`,
+		key, d, key, d).Scan(&n) == nil && n > 0 {
+		return true
 	}
-} // -doi_check_unchecked: -check_dois checks only the DOIs stored without doi.org's answer
+	var dblp string
+	if bibQueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = 'dblp'`, key).Scan(&dblp) != nil || dblp == "" {
+		return false
+	}
+	je := readDblpJSONEntry(dblp)
+	if je == nil {
+		return !FileExists(dblpDBPath()) // no DBLP cache: nothing to go by, so kept
+	}
+	for _, v := range je.Fields {
+		if strings.Contains(strings.ToLower(v), d) {
+			return true
+		}
+	}
+	for _, vs := range je.Multi {
+		for _, v := range vs {
+			if strings.Contains(strings.ToLower(v), d) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// deadDOIsHeldQuery gives the entries holding a DOI that is not registered (not found
+// doiFailsToGiveUp times, not kept by the person), or one of the test prefix.
+const deadDOIsHeldQuery = `SELECT b.entry_key, b.value FROM bib_entries b
+	WHERE b.field = 'doi' AND (b.value LIKE '10.5555/%' OR lower(b.value) IN (SELECT lower(c.doi) FROM doi_checks c
+	  WHERE c.status = 404 AND c.kept = 0 AND c.fails >= 3))`
+
+// removeDeadDOIs takes the DOIs that are not registered out of the entries that hold them
+// (Erik, 2026-12-03: no longer asked); they stay blocked (doiVerdict) for as long as
+// something derives them for an entry. Gives how many.
+func removeDeadDOIs() int {
+	type held struct{ key, doi string }
+	var dead []held
+	if rows, err := bibQuery(deadDOIsHeldQuery); err == nil {
+		for rows.Next() {
+			var h held
+			if rows.Scan(&h.key, &h.doi) == nil {
+				dead = append(dead, h)
+			}
+		}
+		rows.Close()
+	}
+	for i, h := range dead {
+		linkDOICheck(h.doi, h.key)
+		dbExecSave("removeDeadDOIs", `DELETE FROM bib_entries WHERE entry_key = ? AND field = 'doi' AND value = ?`, h.key, h.doi)
+		if i < 10 {
+			messagef("DOI %s removed from %s: not registered at doi.org.\n", h.doi, h.key)
+		} else if i == 10 {
+			messagef("… and %d more.\n", len(dead)-10)
+		}
+	}
+	if len(dead) > 0 {
+		bibEntriesModified = true
+	}
+	return len(dead)
+}
+
+// linkCheckedDOIsOnce links the DOIs checked before v30.302 to the entries holding them,
+// or with them in a URL (a DOI read from a URL), once. In Go: SQL comparing every DOI with
+// every URL took minutes.
+func linkCheckedDOIsOnce() {
+	const done = "doi_check_entries_linked"
+	if GetConfig(done, "") != "" {
+		return
+	}
+	checked := map[string]string{} // lower DOI → as stored in doi_checks
+	if rows, err := bibQuery(`SELECT doi FROM doi_checks`); err == nil {
+		for rows.Next() {
+			var d string
+			if rows.Scan(&d) == nil {
+				checked[strings.ToLower(d)] = d
+			}
+		}
+		rows.Close()
+	}
+	type link struct{ doi, key string }
+	var links []link
+	if rows, err := bibQuery(`SELECT entry_key, field, value FROM bib_entries WHERE field IN ('doi', 'url')
+		AND entry_key IN (SELECT entry_key FROM bib_entry_keys)`); err == nil {
+		for rows.Next() {
+			var k, f, v string
+			if rows.Scan(&k, &f, &v) != nil {
+				continue
+			}
+			v = strings.ToLower(v)
+			if f == "url" {
+				i := strings.Index(v, "10.")
+				if i < 0 {
+					continue
+				}
+				v = strings.TrimRight(v[i:], "/")
+			}
+			if d, ok := checked[v]; ok {
+				links = append(links, link{d, k})
+			}
+		}
+		rows.Close()
+	}
+	beginBibTransaction()
+	for _, l := range links {
+		bibExec(`INSERT OR IGNORE INTO doi_check_entries (doi, entry_key) VALUES (?, ?)`, l.doi, l.key) //nolint:errcheck
+	}
+	commitBibTransaction()
+	SetConfig(done, "1")
+}
+
+// EnforceDOIChecks keeps doi_checks and its links in step with the library (Erik,
+// 2026-12-03), when the library is opened: the DOIs not registered are taken out of the
+// entries; a link whose entry no longer holds or derives its DOI goes (and the test
+// prefix's); a DOI checked that no entry holds and no link keeps is forgotten.
+func EnforceDOIChecks() {
+	linkCheckedDOIsOnce()
+	removed := removeDeadDOIs()
+	type link struct{ doi, key string }
+	var loose []link
+	if rows, err := bibQuery(`SELECT l.doi, l.entry_key FROM doi_check_entries l
+		WHERE NOT EXISTS (SELECT 1 FROM bib_entries b WHERE b.entry_key = l.entry_key AND b.field = 'doi' AND lower(b.value) = lower(l.doi))`); err == nil {
+		for rows.Next() {
+			var k link
+			if rows.Scan(&k.doi, &k.key) == nil {
+				loose = append(loose, k)
+			}
+		}
+		rows.Close()
+	}
+	unlinked := 0
+	for _, k := range loose {
+		if isTestDOI(k.doi) || !doiDerivableFor(k.key, k.doi) {
+			dbExecSave("EnforceDOIChecks: link", `DELETE FROM doi_check_entries WHERE doi = ? AND entry_key = ?`, k.doi, k.key)
+			unlinked++
+		}
+	}
+	res, err := bibExecResult(`DELETE FROM doi_checks WHERE doi LIKE '10.5555/%' OR (
+		lower(doi) NOT IN (SELECT lower(value) FROM bib_entries WHERE field = 'doi')
+		AND doi NOT IN (SELECT doi FROM doi_check_entries))`)
+	forgotten := int64(0)
+	if err == nil {
+		forgotten, _ = res.RowsAffected()
+	}
+	if removed+unlinked > 0 || forgotten > 0 {
+		Library.Progress("  DOI checks: %d not registered taken out of entries; %d links to entries that no longer give the DOI dropped; %d DOIs no entry holds or gives forgotten.",
+			removed, unlinked, forgotten)
+	}
+}
 
 func ensureDOIChecksTableExists() {
 	tryCreateTableIfNeeded(`
@@ -88,6 +263,14 @@ func ensureDOIChecksTableExists() {
 		  kept    INT  NOT NULL DEFAULT 0, -- not registered, but kept as it is (by the person): not asked again
 		  fails   INT  NOT NULL DEFAULT 0, -- doi.org's "not found" answers so far (doiFailGap apart)
 		  failed  INT  NOT NULL DEFAULT 0  -- when the last counted one came
+		);`)
+	// Which entries gave each DOI (v30.302): a link goes with its entry.
+	tryCreateTableIfNeeded(`
+		CREATE TABLE IF NOT EXISTS doi_check_entries (
+		  doi       TEXT NOT NULL,
+		  entry_key TEXT NOT NULL,
+		  PRIMARY KEY (doi, entry_key),
+		  FOREIGN KEY (entry_key) REFERENCES bib_entry_keys(entry_key) ON DELETE CASCADE
 		);`)
 	// Tables from before the fails (v30.279): a "not found" so far is one.
 	if _, err := db.Exec(`ALTER TABLE doi_checks ADD COLUMN fails INT NOT NULL DEFAULT 0`); err == nil {
@@ -255,6 +438,9 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 		fails := make([]int, len(batch))
 		for i, doi := range batch {
 			fails[i] = recordDOIAnswer(doi, status[i])
+			for _, k := range byDOI[doi] {
+				linkDOICheck(doi, k)
+			}
 		}
 		for i, doi := range batch {
 			switch status[i] {
@@ -271,16 +457,11 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 					continue
 				}
 				notRegistered++
-				if l.askBrokenDOI(doi, byDOI[doi]) {
-					if resume {
-						SetConfig(configDOICheckNext, doi) // stopped at the question: the next check asks it again
-					}
-					messagef("DOI check stopped at %s; Check goes on there.\n", doi)
-					l.reportDOICheck(notRegistered, notFoundYet, noAnswer)
-					return
-				}
 			}
 		}
+	}
+	if n := removeDeadDOIs(); n > 0 { // not asked any more (Erik, 2026-12-03)
+		messagef("DOIs not registered at doi.org taken out of their entries: %d (they are not stored again while something gives them).\n", n)
 	}
 	if resume {
 		SetConfig(configDOICheckNext, "") // done: the next check begins at the first DOI
@@ -324,68 +505,6 @@ func uncheckedDOIs(byDOI map[string][]string) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// askBrokenDOI asks what to do with doi, not registered at doi.org, in keys: enter the
-// right DOI, delete it, keep it (not asked again), or skip it (asked again next time).
-// True: quit.
-func (l *TBibTeXLibrary) askBrokenDOI(doi string, keys []string) bool {
-	var kept int
-	bibQueryRow(`SELECT kept FROM doi_checks WHERE doi = ?`, doi).Scan(&kept) //nolint:errcheck
-	if kept != 0 {
-		return false
-	}
-	entries := make([]string, 0, len(keys))
-	for _, k := range keys {
-		entries = append(entries, fmt.Sprintf("%s (%s)", k, l.EntryFieldValueity(k, TitleField)))
-	}
-	ordered := []string{"e", "d", "k", "s", "q"}
-	for {
-		answer := l.WarningQuestionOrdered("What to do? (e=enter the right DOI, d=delete it, k=keep it as it is, s=skip, q=quit)",
-			ordered, "DOI %s is not registered at doi.org, in: %s", doi, strings.Join(entries, "; "))
-		switch answer {
-		case "e":
-			typed, err := l.AskForInput("The right DOI (Enter = back)")
-			if err != nil || strings.TrimSpace(typed) == "" {
-				continue
-			}
-			right := NormaliseDOIValue(l, typed)
-			if right == "" {
-				messagef("%s is not a DOI.\n", typed)
-				continue
-			}
-			switch doiStatus(right) {
-			case http.StatusOK:
-			case http.StatusNotFound:
-				messagef("%s is not registered at doi.org either.\n", right)
-				continue
-			default:
-				messagef("doi.org gave no clear answer about %s; try again.\n", right)
-				continue
-			}
-			for _, k := range keys {
-				setFieldByHand(k, "doi", right)
-			}
-			bibEntriesModified = true
-			recordDOIAnswer(right, http.StatusOK)
-			messagef("DOI of %s: %s\n", strings.Join(keys, ", "), right)
-			return false
-		case "d":
-			for _, k := range keys {
-				setFieldByHand(k, "doi", "")
-			}
-			bibEntriesModified = true
-			messagef("DOI %s removed from %s\n", doi, strings.Join(keys, ", "))
-			return false
-		case "k":
-			dbExecSave("askBrokenDOI: kept", `UPDATE doi_checks SET kept = 1 WHERE doi = ?`, doi)
-			return false
-		case "s":
-			return false
-		case "q":
-			return true
-		}
-	}
 }
 
 // doiBrokenInEntriesQuery counts the DOIs not registered at doi.org that entries still hold
@@ -467,6 +586,9 @@ func deferDOIChecks() func() {
 
 // doiVerdict is doiAcceptable without a word: whether doi may be stored, and if not, why.
 func doiVerdict(key, doi string) (bool, string) {
+	if isTestDOI(doi) {
+		return false, "10.5555/… is the prefix of items without a registered DOI (ACM's digital library): never registered at doi.org"
+	}
 	if doi == "" || !doiCheckOnWrite {
 		return true, ""
 	}
@@ -479,6 +601,7 @@ func doiVerdict(key, doi string) (bool, string) {
 	pending := false // not found before, fewer than doiFailsToGiveUp times
 	switch bibQueryRow(`SELECT status, kept, fails, failed FROM doi_checks WHERE doi = ?`, doi).Scan(&status, &kept, &fails, &failed) {
 	case nil:
+		linkDOICheck(doi, key) // key gives it (again)
 		switch {
 		case status == http.StatusNotFound && kept == 0 && fails >= doiFailsToGiveUp:
 			return false, fmt.Sprintf("not registered at doi.org (not found %d times, on different days)", fails)
@@ -496,10 +619,12 @@ func doiVerdict(key, doi string) (bool, string) {
 			return false, fmt.Sprintf("doi.org did not find it (%d of %d tries; tried again by the DOI tasks' Unchecked)", fails, doiFailsToGiveUp)
 		}
 		noteDOIUnchecked(doi)
+		linkDOICheck(doi, key)
 		return true, ""
 	}
 	status = doiStatusWith(doiQuickClient, doi, 2)
 	fails = recordDOIAnswer(doi, status)
+	linkDOICheck(doi, key)
 	switch {
 	case status == http.StatusNotFound && fails >= doiFailsToGiveUp:
 		return false, fmt.Sprintf("not registered at doi.org (not found %d times, on different days)", fails)
