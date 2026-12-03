@@ -30,10 +30,50 @@
 package main
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 	"time"
 )
+
+// EnforceShortenInverses keeps the field mappings a superset of the Shortened values read
+// backwards (Erik, 2026-12-03): for each curated short form, the mapping short → long, so
+// a source that writes "LNBIP" is stored as "Lecture Notes in Business Information
+// Processing". Run when the library is opened, and after an edit of Shortened values. A
+// short form that maps to something else already is left as it is and named in one line
+// (publisher "{ACM}" → "ACM").
+func (l *TBibTeXLibrary) EnforceShortenInverses() {
+	added := 0
+	var conflicts []string
+	for field, pairs := range loadShortenMappingsFromDb() {
+		if field == "author" || field == "editor" {
+			continue
+		}
+		for _, p := range pairs {
+			long, short := p[0], p[1]
+			if short == "" || short == long {
+				continue
+			}
+			if cur, has := l.GenericFieldSourceToTarget[field][short]; has {
+				if cur != long && l.MapFieldValue(field, cur) != l.MapFieldValue(field, long) {
+					conflicts = append(conflicts, fmt.Sprintf("%s %q → %q", field, short, cur))
+				}
+				continue
+			}
+			l.AddGenericFieldAlias(field, short, long, true)
+			if l.GenericFieldSourceToTarget[field][short] != "" {
+				added++
+			}
+		}
+	}
+	if added > 0 {
+		l.Progress("  Shortened values: %d short form(s) now map to their long form (Field mappings).", added)
+	}
+	if len(conflicts) > 0 {
+		sort.Strings(conflicts)
+		l.Progress("  Shortened values whose short form maps to something else (left as they are): %s.", strings.Join(conflicts, "; "))
+	}
+}
 
 // tShortForm is a derived short form, with the number of library entries whose DBLP
 // record has it.

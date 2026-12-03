@@ -526,6 +526,9 @@ func doTableEdit(args []string) {
 			}
 		}
 	}
+	if done && t.Name == "shorten_mappings" {
+		Library.EnforceShortenInverses() // the short form maps to the long one (shorten_derived.go)
+	}
 	if t.Name == "preferred_aliases" {
 		writesKeptInMemory([]string{"key_aliases"}, nil) // its entry is read again (bib_entries), as any edit
 	} else if t.inMemory() {

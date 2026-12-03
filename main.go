@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.294"
+const AppVersion = "30.295"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -186,6 +186,7 @@ func loadMappingFiles() {
 	Library.ReadMetadataFile()
 	Library.ReadEntryFlagsFile()
 	Library.CheckFieldMappings()
+	Library.EnforceShortenInverses() // shorten_derived.go
 	Library.CheckNameFormConsistency()
 }
 
