@@ -193,6 +193,7 @@ func (l *TBibTeXLibrary) ReadAddressMappings() {
 	maybeBootstrapStateCountriesTable()
 	maybeBootstrapCountryNamesTable()
 	maybeBootstrapBooktitleCountryNamesTable()
+	completeBooktitleCountryNames() // proceedings_titles.go
 	loadStateNamesFromDb(l)
 	loadStateCountriesFromDb(l)
 	loadCountryNamesFromDb(l)

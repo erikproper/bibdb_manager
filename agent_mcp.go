@@ -93,7 +93,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -184,19 +184,32 @@ var mcpTools = []TMCPTool{
 			"reason":   map[string]any{"type": "string", "description": "why they are one publication"},
 			"evidence": map[string]any{"type": "string", "description": "URLs, DOIs, pages"},
 		}}},
+	{"bib_table", "Read one of the library's editable tables (" + strings.Join(agentTables, ", ") + "): its help text, columns, key columns, and its rows (filtered by words in query). E.g. title_locations (parts of a booktitle that are a location, left out with shorten_proceeding_titles) and title_abbreviations (words abbreviated in proceedings titles). Read it before proposing rows.",
+		mcpObject(map[string][2]string{
+			"table": {"string", "the table"},
+			"query": {"string", "only the rows that contain every word"},
+			"limit": {"integer", "rows to return (default 200)"},
+		})},
+	{"bib_propose_table_rows", "Propose rows for one of the editable tables (see bib_table): new rows, or a new value for a row there (same key). E.g. from a paper's .bbl file: the locations its booktitles still carry (title_locations: one column, location) or words to abbreviate (title_abbreviations: word, abbreviation, in the style of the rows there). The person reviews them in the web UI's Dialogue tab (or they are applied at once with -yes).",
+		map[string]any{"type": "object", "required": []string{"table", "rows", "reason"}, "properties": map[string]any{
+			"table":    map[string]any{"type": "string", "description": "the table"},
+			"rows":     map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}, "description": "each row: column → value, all the table's columns"},
+			"reason":   map[string]any{"type": "string", "description": "why these rows"},
+			"evidence": map[string]any{"type": "string", "description": "where they were seen (e.g. the .bbl file and its lines)"},
+		}}},
 	{"bib_wait", "Wait for the person to answer in the web UI's Dialogue tab, instead of asking them to say \"continue\": returns once no job has an open question and the proposal named (id) is no longer open or being applied, or when the time is up (default 300 s, at most 600 s; then call it again). Call it right after a proposal or link asks a question, or after asking the person to review a proposal; then read the outcome (it includes the proposal) and carry on.",
 		mcpObject(map[string][2]string{
 			"id":      {"string", "a proposal (p…) to wait for, too"},
 			"seconds": {"integer", "at most this long (default 300, at most 600)"},
 		})},
-	{"bib_dblp", "Look up the local DBLP store: by DBLP key (or part of one), by title (matched apart from case, accents and punctuation), by a library entry (key: its title; also says its current DBLP key), or by an author's DBLP name or ORCID, narrowed by words of the title or year (query). Each record: its DBLP key, type, fields, as BibTeX, its crossref parent, and library_key when the library already has it. Use it before bib_add_entry: a DBLP record gives a better entry than typed fields. Link a record to a library entry with bib_propose (field dblp, value the DBLP key): the entry is then merged with the record.",
+	{"bib_dblp", "Look up the local DBLP store: by words alone (query: words of the title, venue, year, authors or editors; case and accents do not count; a word of 3+ letters also matches longer words; best matches first), by DBLP key (or part of one), by title (matched apart from case, accents and punctuation), by a library entry (key: its title; also says its current DBLP key), or by an author's DBLP name or ORCID, narrowed by words of the title or year (query). Each record: its DBLP key, type, fields, as BibTeX, its crossref parent, and library_key when the library already has it. Use it before bib_add_entry: a DBLP record gives a better entry than typed fields. Link a record to a library entry with bib_propose (field dblp, value the DBLP key): the entry is then merged with the record.",
 		mcpObject(map[string][2]string{
 			"dblp":  {"string", "a DBLP key (e.g. conf/er/Proper22), or part of one"},
 			"title": {"string", "a title"},
 			"key":   {"string", "a library entry (global key or alias): look up its title"},
 			"name":  {"string", "an author's name as DBLP has it"},
 			"orcid": {"string", "an author's ORCID"},
-			"query": {"string", "with name or orcid: words that must occur in the title, venue or year"},
+			"query": {"string", "alone: words to search the whole store by (title, venue, year, authors); with name or orcid: words that must occur in the title, venue or year"},
 			"limit": {"integer", "records to return (default 20, at most 200)"},
 		})},
 	{"bib_add_entry", "Propose a publication the library does not have as a new entry (e.g. from a paper's own bib file). First make sure it is not in the library (bib_resolve on its key, bib_search on its DOI and title words): the manager refuses it when an entry has the same DOI or title, naming them; if you checked those and they are other publications, call again with their keys in keys. Give the entry type, the fields (BibTeX/LaTeX values: authors as \"Last, First and Last, First\", braces for capitals to keep, \\& for &; correct and complete them first from the DOI metadata or the publisher), its key in the source file (kept as a key alias), a reason and the evidence. When DBLP has it (bib_dblp), give its DBLP key in dblp instead of type and fields: the entry is then added from DBLP (with its crossref parent), and fields you give only fill in what DBLP lacks (e.g. an abstract). It is a proposal: the person reviews it in the web UI, or it is applied at once when the server runs with -yes. bib_proposal then gives its new key (new_entry.key).",

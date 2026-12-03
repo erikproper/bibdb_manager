@@ -257,6 +257,9 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
          background: #323232; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.3);
          display: flex; gap: 12px; align-items: center; z-index: 20; font-size: 14px; pointer-events: none; }
 #toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
+pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
+#dblpresults .tick { cursor: pointer; }
+#dblpresults .tick.on, #dblpresults .tick.kept { cursor: default; }
 #banner { display: none; background: var(--warn); color: #000; padding: 8px 16px; flex: none; }
 </style>
 </head>
@@ -268,6 +271,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
     <button data-tab="status">Status</button>
     <button data-tab="search">Search</button>
     <button data-tab="tables">Tables</button>
+    <button data-tab="dblp">Search DBLP</button>
     <button data-tab="groups">Groups</button>
     <button data-tab="dialogue">Dialogue<span class="waiting idle" title="No question waiting"></span></button>
     <button data-tab="tasks">Tasks</button>
@@ -284,6 +288,10 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
   <section class="panel" id="panel-tables" hidden><div class="narrow">
     <p class="muted" style="font-size:13px;margin:0 0 12px">Each table can have a tab of its own: choose the ones to show in the tab bar.</p>
     <div id="tablelist"><p class="muted">Loading…</p></div></div></section>
+  <section class="panel" id="panel-dblp" hidden><div class="narrow" style="max-width:1100px">
+    <div class="card"><form id="dblpform" style="display:flex;gap:6px;align-items:center"><input type="search" id="dblpq" placeholder="Words of the title, venue, year or authors; a DBLP key; or an ORCID" style="flex:1"><button class="action" type="submit">Search</button></form>
+      <p class="muted" style="font-size:13px;margin:8px 0 0">Searches the local DBLP store. A tick: in the library; tick an open box to add the record (preferred key, checks).</p></div>
+    <div id="dblpresults"></div></div></section>
   <section class="panel" id="panel-groups" hidden><div class="narrow">
     <p class="muted" style="font-size:13px;margin:0 0 12px">A group chosen here gets a tab of its own: the entries with a member tick (shift-click ticks a range). A new group is made by giving it a first member.</p>
     <div class="card"><div style="display:flex;gap:6px;align-items:center"><input type="text" id="newgroup" placeholder="New group name" style="flex:1"><button class="action" id="newgroupgo">Open</button></div></div>
@@ -702,7 +710,7 @@ async function loadProposals() {
   $("proprecentcard").hidden = !d.recent.length;
   $("proprecent").innerHTML = d.recent.map((p) => '<tr><td class="year">' + esc(new Date(p.decided || p.created).toLocaleString()) + "</td><td><b>" + esc(p.id) + "</b> " + esc(p.reason) +
     '<br><span class="muted">' + esc(p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
-    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" && !p.merge ? '<button class="plain" data-undo="'  + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
+    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" && !p.merge && !p.table ? '<button class="plain" data-undo="'  + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
   for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
 }
@@ -710,16 +718,16 @@ function proposalHTML(p) {
   const rows = p.rows.map((r, i) => {
     const long = r.field === "abstract" || (r.new || "").length > 80 || (r.old || "").length > 80;
     const input = long ? '<textarea rows="4" data-v="' + i + '">' + esc(r.new) + "</textarea>" : '<input type="text" data-v="' + i + '" value="' + esc(r.new) + '">';
-    const usable = r.key || p.new_entry;
+    const usable = r.key || p.new_entry || p.table;
     return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (usable && !(r.problems || []).length ? " checked" : "") + (usable ? "" : " disabled") + "></td>" +
-      "<td>" + (r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
+      "<td>" + (p.table ? esc(p.table.title) : r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry || p.table ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
       '<td class="field">' + esc(r.field) + '</td><td class="pold">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + "</td><td>" + input +
       ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
   }).join("");
-  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
+  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
     (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
-    '<table class="list"><tr><th></th><th>entry</th><th>field</th><th>now</th><th>proposed (you may adjust it)</th></tr>' + rows + "</table>" +
+    '<table class="list"><tr><th></th><th>' + (p.table ? "table" : "entry") + '</th><th>' + (p.table ? "key" : "field") + '</th><th>now</th><th>proposed (you may adjust it)</th></tr>' + rows + "</table>" +
     '<div class="pbar"><button class="action" data-do="apply"' + (p.state !== "open" ? " disabled" : "") + '>Apply the ticked rows</button><button class="plain" data-do="reject">Reject all</button><span class="muted pmsg">' + (p.state === "applying" ? "Applying…" : "") + "</span></div></div>";
 }
 function wireProposal(el) {
@@ -1051,6 +1059,60 @@ for (const b of document.querySelectorAll("[data-action]")) b.onclick = async ()
   showTab("activity");
   setTimeout(loadActions, 300);
 };
+// ---- Search DBLP: the local DBLP store, only what a search finds (it is not in memory) ----
+let dblpShown = [], dblpTimer = 0;
+async function addDblp(key) {
+  try {
+    const r = await fetch(BASE + "/api/dblpfind", { method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ dblp: key }) });
+    if (!r.ok) throw new Error(await r.text());
+    return await r.json();
+  } catch (e) { lost(e); alert(e.message || e); return null; }
+}
+function dblpRows(d) {
+  if (!d.records.length) return '<p class="muted">' + esc(d.note || "Nothing found.") + "</p>";
+  return '<div class="card">' + (d.note ? '<p class="muted">' + esc(d.note) + "</p>" : "") +
+    '<table class="list"><tr><th></th><th>Title</th><th>Authors</th><th>Venue</th><th>Year</th><th>DBLP</th></tr>' +
+    d.records.map((r) => '<tr data-dblprow="' + esc(r.dblp) + '"><td style="width:28px">' +
+      (r.library_key ? '<span class="tick on" title="In the library: ' + esc(r.library_key) + '">✓</span>'
+        : r.adding === "adding" ? '<span class="tick kept" title="Being added">✓</span>'
+        : '<span class="tick" data-dblptick="' + esc(r.dblp) + '" title="' + esc(r.adding || "Tick to add it to the library") + '">✓</span>') +
+      "</td><td>" + (r.library_key ? '<a href="#" data-entry="' + esc(r.library_key) + '">' + esc(r.title) + "</a>" : esc(r.title)) +
+      '</td><td>' + esc(r.authors) + "</td><td>" + esc(r.venue) + '</td><td class="num">' + esc(r.year) +
+      '</td><td><a href="#" data-dblp="' + esc(r.dblp) + '">' + esc(r.dblp) + "</a></td></tr>").join("") +
+    "</table>" + (d.more ? '<p class="muted">More found than shown: add words to narrow it down.</p>' : "") + "</div>";
+}
+function showDblp(d) {
+  dblpShown = d.records.map((r) => r.dblp);
+  $("dblpresults").innerHTML = dblpRows(d);
+  clearTimeout(dblpTimer);
+  if (d.records.some((r) => r.adding === "adding")) dblpTimer = setTimeout(refreshDblp, 2000); // until added
+}
+async function refreshDblp() {
+  if (!dblpShown.length) return;
+  try {
+    const d = await get("/api/dblpfind?keys=" + encodeURIComponent(dblpShown.join(",")), "json");
+    const note = $("dblpresults").querySelector(".card > p.muted"), more = !!$("dblpresults").querySelector("table + p.muted");
+    showDblp({ records: d.records, more, note: note ? note.textContent : "" });
+  } catch (e) { lost(e); }
+}
+$("dblpform").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("dblpq").value.trim();
+  if (!q) return;
+  $("dblpresults").innerHTML = '<p class="muted">Searching…</p>';
+  try { showDblp(await get("/api/dblpfind?q=" + encodeURIComponent(q), "json")); }
+  catch (err) { lost(err); $("dblpresults").innerHTML = '<p class="muted">' + esc(err.message || err) + "</p>"; }
+};
+$("dblpresults").addEventListener("click", async (e) => {
+  const t = e.target.closest("[data-dblptick]");
+  if (!t) return;
+  e.stopPropagation();
+  t.className = "tick kept"; t.removeAttribute("data-dblptick"); t.title = "Being added";
+  await addDblp(t.closest("tr").dataset.dblprow);
+  refreshDblp();
+});
+onShow.dblp = () => $("dblpq").focus();
 onShow.dialogue = loadActions;
 every("dialogue", 1000, loadActions);
 
@@ -2302,7 +2364,8 @@ function placeOverlay() { $("overlay").style.top = document.querySelector("heade
 window.addEventListener("resize", () => { if ($("overlay").classList.contains("open")) placeOverlay(); });
 async function show(item) {
   try {
-    const html = await get(item.kind === "entry" ? "/frag/entry/" + encodeURIComponent(item.id) : "/frag/author/" + encodeURIComponent(item.id));
+    const html = await get(item.kind === "entry" ? "/frag/entry/" + encodeURIComponent(item.id)
+      : item.kind === "dblp" ? "/frag/dblp?key=" + encodeURIComponent(item.id) : "/frag/author/" + encodeURIComponent(item.id));
     popup(item.title, html, true);
     if (item.kind === "entry") showSelectTicks(item.id);
     else if (item.origin && item.origin.startsWith("sel-")) showListTicks(item.origin.slice(4));
@@ -2422,7 +2485,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overl
 
 // ---- clicks inside fragments ----
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-entry],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
+  const el = e.target.closest("[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -2459,6 +2522,14 @@ document.addEventListener("click", async (e) => {
     } catch (err) { lost(err); }
     return;
   }
+  if (el.dataset.dblpadd) { // in a DBLP record's pop-up
+    el.disabled = true;
+    const d = await addDblp(el.dataset.dblpadd);
+    el.textContent = d && d.library_key ? "In the library: " + d.library_key : d ? "Adding: see the Activity tab" : "Add it";
+    el.disabled = !!d;
+    return;
+  }
+  if (el.dataset.dblp) { open1("dblp", el.dataset.dblp, "DBLP " + el.dataset.dblp); return; }
   if (el.dataset.editauthor) openEditAuthor(el.dataset.editauthor);
   else if (el.dataset.edit) openEdit(el.dataset.edit);
   else if (el.dataset.entry) openEntry(el.dataset.entry);
@@ -2564,7 +2635,7 @@ else showTab(location.hash.slice(1) || "search");
   <table>
     {{if .Authors}}<tr><td class="field">author</td><td class="eq">=</td><td>{{"{"}}{{template "people" .Authors}}{{"},"}}</td></tr>{{end}}
     {{if .Editors}}<tr><td class="field">editor</td><td class="eq">=</td><td>{{"{"}}{{template "people" .Editors}}{{"},"}}</td></tr>{{end}}
-    {{range .Fields}}<tr><td class="field">{{.Name}}</td><td class="eq">=</td><td>{{"{"}}{{if .Entry}}<a href="#" data-entry="{{.Entry}}">{{.Value}}</a>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener"{{if .Dead}} class="deadlink" title="{{.Dead}}"{{end}}>{{.Value}}</a>{{else}}{{.Value}}{{end}}{{"},"}}</td></tr>{{end}}
+    {{range .Fields}}<tr><td class="field">{{.Name}}</td><td class="eq">=</td><td>{{"{"}}{{if .Entry}}<a href="#" data-entry="{{.Entry}}">{{.Value}}</a>{{else if .Dblp}}<a href="#" data-dblp="{{.Dblp}}" title="The record in the local DBLP store">{{.Value}}</a>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener"{{if .Dead}} class="deadlink" title="{{.Dead}}"{{end}}>{{.Value}}</a>{{else}}{{.Value}}{{end}}{{"},"}}</td></tr>{{end}}
     {{if .GroupsField}}<tr><td class="field">groups</td><td class="eq">=</td><td>{{"{"}}{{.GroupsField}}{{"},"}}</td></tr>{{end}}
   </table>
   <div>}</div>

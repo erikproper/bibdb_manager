@@ -83,6 +83,12 @@ var dblpDBSchema = []string{
 	`CREATE TABLE person_orcids (orcid TEXT, key TEXT, preferred INTEGER NOT NULL, PRIMARY KEY (orcid, key)) WITHOUT ROWID`,
 	// person_oldies: a homepages record that only redirects (crossref) to another.
 	`CREATE TABLE person_oldies (key TEXT PRIMARY KEY, target TEXT NOT NULL) WITHOUT ROWID`,
+	// search_words: the words of each publication (title, booktitle, journal, series,
+	// year, authors, editors), for a search by words (Search DBLP tab, bib_dblp; Erik
+	// 2026-12-03). Contentless (rowid = entries.id), without positions: words and
+	// prefixes, no phrases. Case and accents do not count.
+	`CREATE VIRTUAL TABLE search_words USING fts5(text, content='', detail=none,
+		tokenize='unicode61 remove_diacritics 2')`,
 }
 
 // dblpDBStagingSchema holds the links during a build, in a separate file that
@@ -91,6 +97,7 @@ var dblpDBStagingSchema = []string{
 	`CREATE TABLE staging.title_links (value TEXT, key TEXT, entry_id INTEGER)`,
 	`CREATE TABLE staging.person_entries (value TEXT, key TEXT, entry_id INTEGER)`,
 	`CREATE TABLE staging.orcid_entries (value TEXT, key TEXT, entry_id INTEGER)`,
+	`CREATE TABLE staging.search_words (entry_id INTEGER, text TEXT)`,
 }
 
 // dblpDBLinkTables lists the link tables with their lookup column.
@@ -171,6 +178,9 @@ var dblpReadQueries = map[string]string{
 	"search": `SELECT key FROM entries INDEXED BY entries_key
 		WHERE instr(key, ?) > 0 ORDER BY key LIMIT ?`,
 	"meta": `SELECT name, value FROM meta`,
+	// The word index (v30.298); absent in an older store.
+	"words": `SELECT e.key FROM search_words s JOIN entries e ON e.id = s.rowid
+		WHERE search_words MATCH ? ORDER BY rank LIMIT ?`,
 	// Person tables (step 23.1); absent in a store built before 30.21.
 	"person_names":  `SELECT key FROM person_names WHERE name = ? ORDER BY key`,
 	"person_orcids": `SELECT orcid FROM person_orcids WHERE key = ? ORDER BY preferred DESC, orcid`,
@@ -181,7 +191,7 @@ var dblpReadQueries = map[string]string{
 }
 
 // dblpQuietQueries fail silently when their table is absent (an older store).
-var dblpQuietQueries = map[string]bool{"person_names": true, "person_orcids": true, "orcid_persons": true,
+var dblpQuietQueries = map[string]bool{"words": true, "person_names": true, "person_orcids": true, "orcid_persons": true,
 	"all_person_orcids": true}
 
 // dblpStmt returns the prepared statement for a named read query, opening the
@@ -392,6 +402,7 @@ type TDblpDBBuilder struct {
 	titles   *dblpDBTableBuffer
 	persons  *dblpDBTableBuffer
 	orcids   *dblpDBTableBuffer
+	words    *dblpDBTableBuffer
 	stmtFull map[*dblpDBTableBuffer]*sql.Stmt
 }
 
@@ -443,7 +454,8 @@ func newDblpDBBuilder() (*TDblpDBBuilder, error) {
 	b.titles = &dblpDBTableBuffer{table: "staging.title_links", columns: 3}
 	b.persons = &dblpDBTableBuffer{table: "staging.person_entries", columns: 3}
 	b.orcids = &dblpDBTableBuffer{table: "staging.orcid_entries", columns: 3}
-	b.tables = []*dblpDBTableBuffer{b.entries, b.titles, b.persons, b.orcids}
+	b.words = &dblpDBTableBuffer{table: "staging.search_words", columns: 2}
+	b.tables = []*dblpDBTableBuffer{b.entries, b.titles, b.persons, b.orcids, b.words}
 	for _, t := range b.tables {
 		if b.stmtFull[t], err = db.Prepare(t.insertSQL(dblpDBRowsPerInsert)); err != nil {
 			db.Close()
@@ -457,10 +469,11 @@ func newDblpDBBuilder() (*TDblpDBBuilder, error) {
 	return b, nil
 }
 
-// addEntry adds one DBLP entry with its index links. A key seen before in this
-// build replaces the earlier entry (see finish).
+// addEntry adds one DBLP entry with its index links and its words (""; not
+// searchable by words). A key seen before in this build replaces the earlier entry
+// (see finish).
 func (b *TDblpDBBuilder) addEntry(dblpKey, mdate, crossref string, data []byte,
-	titleHashes, personNames, orcids []string) error {
+	titleHashes, personNames, orcids []string, words string) error {
 	id := b.nextID
 	b.nextID++
 	var cr any // NULL keeps the row out of the partial crossref index
@@ -482,6 +495,11 @@ func (b *TDblpDBBuilder) addEntry(dblpKey, mdate, crossref string, data []byte,
 	}
 	for _, o := range orcids {
 		if err := b.add(b.orcids, o, dblpKey, id); err != nil {
+			return err
+		}
+	}
+	if words != "" {
+		if err := b.add(b.words, id, words); err != nil {
 			return err
 		}
 	}
@@ -705,7 +723,8 @@ func (b *TDblpDBBuilder) removeDuplicates() (int, error) {
 	}
 	if n > 0 {
 		for _, t := range []string{"entries WHERE id", "staging.title_links WHERE entry_id",
-			"staging.person_entries WHERE entry_id", "staging.orcid_entries WHERE entry_id"} {
+			"staging.person_entries WHERE entry_id", "staging.orcid_entries WHERE entry_id",
+			"staging.search_words WHERE entry_id"} {
 			if _, err := b.db.Exec(`DELETE FROM ` + t + ` IN (SELECT id FROM dropped)`); err != nil {
 				return 0, err
 			}
@@ -770,6 +789,13 @@ func (b *TDblpDBBuilder) finishBuild(meta TDblpMeta, progress func(format string
 			lt[0] + ` ORDER BY value, key`); err != nil {
 			return fmt.Errorf("filling %s: %w", lt[0], err)
 		}
+	}
+	progress("Indexing the words of the publications...")
+	if _, err := b.db.Exec(`INSERT INTO search_words (rowid, text) SELECT entry_id, text FROM staging.search_words`); err != nil {
+		return fmt.Errorf("filling search_words: %w", err)
+	}
+	if _, err := b.db.Exec(`INSERT INTO search_words (search_words) VALUES ('optimize')`); err != nil {
+		return fmt.Errorf("optimizing search_words: %w", err)
 	}
 	if _, err := b.db.Exec(`DETACH DATABASE staging`); err != nil {
 		return err

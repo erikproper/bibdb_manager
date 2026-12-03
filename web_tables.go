@@ -104,6 +104,10 @@ func init() {
 	for _, t := range []TWebTable{
 		{Name: "shorten_mappings", Title: "Shortened values", Group: "Mappings", Columns: []string{"field", "original", "shortened"}, Keys: []string{"field", "original"},
 			Help: "Short forms used when writing bib files with shortening on (the sync config's \"shorten\"): in that field, the original value is written as the shortened one (e.g. a long booktitle as its acronym). The library itself keeps the original."},
+		{Name: "title_abbreviations", Title: "Title abbreviations", Group: "Mappings", Columns: []string{"word", "abbreviation"}, Keys: []string{"word"},
+			Help: "Words abbreviated in booktitles (of @inproceedings) and titles of @proceedings when writing bib files with the sync config's \"shorten_proceeding_titles\" on (follow mode), e.g. International → Intl. Whole words; a capitalised word also in its lower-case form. The library itself keeps the full title."},
+		{Name: "title_locations", Title: "Locations in titles", Group: "Mappings", Columns: []string{"location"}, Keys: []string{"location"},
+			Help: "Parts of a booktitle (between commas) that are a location and are left out with \"shorten_proceeding_titles\" on, e.g. Virtual Event. A country (Country names in titles), with the state and city before it, is left out anyway."},
 		{Name: "country_names", Title: "Country names (address)", Group: "Mappings", Columns: []string{"alias", "canonical"}, Keys: []string{"alias"},
 			Help: "Every known form of a country name (also in other languages, and ISO codes such as US), mapped to the one used. Used to normalise the address field."},
 		{Name: "state_names", Title: "State names", Group: "Mappings", Columns: []string{"alias", "canonical"}, Keys: []string{"alias"},

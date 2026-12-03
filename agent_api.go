@@ -84,30 +84,35 @@ type TAgentArgs struct {
 	ORCID   string `json:"orcid,omitempty"`   // dblp: an author's ORCID
 	Seconds int    `json:"seconds,omitempty"` // wait: at most this long
 
+	Table string              `json:"table,omitempty"` // table, propose_table_rows
+	Rows  []map[string]string `json:"rows,omitempty"`  // propose_table_rows: column → value
+
 	client string // the agent making the call (set by the service, not by the agent)
 	yes    bool   // the agent runs with -yes: its proposals are applied at once
 }
 
 // agentCalls are the calls by name.
 var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, error){
-	"where":            agentWhere,
-	"jobs":             agentJobs,
-	"entry":            agentEntry,
-	"search":           agentSearch,
-	"resolve":          agentResolve,
-	"paper":            agentPaper,
-	"author":           agentAuthor,
-	"pdf_text":         agentPDFText,
-	"propose":          agentPropose,
-	"proposal":         agentProposal,
-	"report_suspect":   agentReportSuspect,
-	"suspects":         agentSuspects,
-	"other_abstracts":  agentOtherAbstracts,
-	"abstract_sources": agentAbstractSources,
-	"add_entry":        agentAddEntry,
-	"dblp":             agentDblp,
-	"wait":             agentWait,
-	"propose_merge":    agentProposeMerge,
+	"where":              agentWhere,
+	"jobs":               agentJobs,
+	"entry":              agentEntry,
+	"search":             agentSearch,
+	"resolve":            agentResolve,
+	"paper":              agentPaper,
+	"author":             agentAuthor,
+	"pdf_text":           agentPDFText,
+	"propose":            agentPropose,
+	"proposal":           agentProposal,
+	"report_suspect":     agentReportSuspect,
+	"suspects":           agentSuspects,
+	"other_abstracts":    agentOtherAbstracts,
+	"abstract_sources":   agentAbstractSources,
+	"add_entry":          agentAddEntry,
+	"dblp":               agentDblp,
+	"wait":               agentWait,
+	"propose_merge":      agentProposeMerge,
+	"table":              agentTableRows,
+	"propose_table_rows": agentProposeTableRows,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:

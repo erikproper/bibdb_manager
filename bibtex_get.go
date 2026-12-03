@@ -63,6 +63,7 @@ type TBibGetConfig struct {
 	BiberMode           bool     `json:"biber_mode"`
 	Shorten             bool     `json:"shorten"`
 	ShortenFile         string   `json:"shorten_file"`
+	ShortenProcTitles   bool     `json:"shorten_proceeding_titles"` // follow: booktitles (inproceedings) and proceedings titles without their location, words abbreviated (proceedings_titles.go)
 	IncludeURL          bool     `json:"include_url"`
 	DefaultLangIDs      []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
 	UrldateAsNote       bool     `json:"urldate_as_note"`
@@ -84,6 +85,8 @@ type TBibGetConfig struct {
 	// Runtime-only: the fields not written, per entry type ("*": every type), from
 	// ignore_fields_file.
 	ignoredFields map[string]map[string]bool
+	// Runtime-only: the tables shorten_proceeding_titles uses.
+	procTitles *TProceedingsTitles
 }
 
 // migrateRawConfigFileNames migrates "file_name" → "file_names" in a raw JSON map.
@@ -148,6 +151,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"biber_mode", json.RawMessage(`false`)},
 		{"shorten", json.RawMessage(`false`)},
 		{"shorten_file", json.RawMessage(`""`)},
+		{"shorten_proceeding_titles", json.RawMessage(`false`)},
 		{"urldate_as_note", json.RawMessage(`false`)},
 		{"to_appear_as_note", json.RawMessage(`true`)},
 		{"clip_contributors", json.RawMessage(`0`)},
@@ -1033,6 +1037,9 @@ func (l *TBibTeXLibrary) entryGetString(
 		if cfg.Shorten {
 			mapped = applyShortenAll(shorten, shortenDerived, field, mapped) // shorten_derived.go
 		}
+		if cfg.procTitles != nil && isProceedingsTitle(entry.EntryType(), field) {
+			mapped = cfg.procTitles.shorten(l, mapped) // proceedings_titles.go
+		}
 		if cfg.Hyphenations && hyphenateFields.Contains(field) {
 			mapped = applyHyphenation(hyphenations, mapped)
 		}
@@ -1232,8 +1239,8 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 		dbInteraction.Progress("\nSync %s: %s", modeLabel, cfg.FileName)
 		dbInteraction.Progress("  doi=%-3s  isbn=%-3s  url=%-3s  dblp=%-3s  researchgate=%-3s  key_mapping=%-3s",
 			on(cfg.IncludeDOI), on(cfg.IncludeISBN), on(cfg.IncludeURL), on(cfg.IncludeDblp), on(cfg.IncludeResearchgate), on(cfg.KeyMapping))
-		dbInteraction.Progress("  biber=%-3s  shorten=%-3s  urldate_as_note=%-3s  hyphenations=%-3s  fix=%-3s  format=%s",
-			on(cfg.BiberMode), on(cfg.Shorten), on(cfg.UrldateAsNote), on(cfg.Hyphenations), on(cmdFix), cfg.Format)
+		dbInteraction.Progress("  biber=%-3s  shorten=%-3s  shorten_proceeding_titles=%-3s  urldate_as_note=%-3s  hyphenations=%-3s  fix=%-3s  format=%s",
+			on(cfg.BiberMode), on(cfg.Shorten), on(cfg.ShortenProcTitles), on(cfg.UrldateAsNote), on(cfg.Hyphenations), on(cmdFix), cfg.Format)
 		dbInteraction.Progress("  Keys  : %d entr%s from %s", len(pairs), map[bool]string{true: "y", false: "ies"}[len(pairs) == 1], mapFilePath+KeysFileExtension)
 		if selectFileFound {
 			dbInteraction.Progress("  Select: %d statement(s) → %d extra entr%s from %s", len(selectStmts), len(extraCanonicals), map[bool]string{true: "y", false: "ies"}[len(extraCanonicals) == 1], mapFilePath+".select")
@@ -1249,6 +1256,10 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 			localPath := resolveRelative(cfg.ShortenFile)
 			shorten = mergeShortenMappings(shorten, readShortenMappingsFile(localPath))
 		}
+	}
+
+	if cfg.ShortenProcTitles {
+		cfg.procTitles = loadProceedingsTitles()
 	}
 
 	if cfg.IgnoreFieldsFile != "" {
@@ -1689,6 +1700,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false
+		cfg.ShortenProcTitles = false
 	}
 	return cfg
 }

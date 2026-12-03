@@ -93,6 +93,7 @@ type TProposal struct {
 	Message  string          `json:"message,omitempty"`
 	New      *TProposalNew   `json:"new_entry,omitempty"` // a new entry (agent_add_entry.go)
 	Merge    *TProposalMerge `json:"merge,omitempty"`     // a merge (agent_merge.go)
+	Table    *TProposalTable `json:"table,omitempty"`     // rows of a table (agent_table_rows.go)
 	Rows     []TProposalRow  `json:"rows"`
 }
 
@@ -153,6 +154,9 @@ func proposalFoundApplied(p *TProposal) bool {
 		return false
 	}
 	defer ro.Close()
+	if p.Table != nil {
+		return tableProposalFoundApplied(p)
+	}
 	if p.Merge != nil {
 		into := agentResolveKey(ro, p.Merge.Other)
 		if into == "" || into != agentResolveKey(ro, p.Merge.Keep) {
@@ -579,7 +583,7 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	var chosenAt []int
 	for i := range p.Rows {
 		row := p.Rows[i]
-		if !accept[i] || (row.Key == "" && p.New == nil) {
+		if !accept[i] || (row.Key == "" && p.New == nil && p.Table == nil) {
 			continue
 		}
 		row.Value = strings.TrimSpace(values[i])
@@ -591,6 +595,18 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	if len(chosen) == 0 {
 		proposalsMu.Unlock()
 		return nil, &tProposalError{http.StatusBadRequest, "No row accepted (or every accepted value is the stored one): use Reject to close the proposal."}
+	}
+	if p.Table != nil { // table rows
+		for _, row := range chosen {
+			if len(row.Problems) > 0 && row.Value == row.New {
+				proposalsMu.Unlock()
+				return nil, &tProposalError{http.StatusBadRequest, "Not applied: " + row.Field + ": " + strings.Join(row.Problems, "; ") + ". Untick it, or adjust its value."}
+			}
+		}
+		p.State = proposalApplying
+		saveProposals()
+		proposalsMu.Unlock()
+		return tableSave(p, chosen, chosenAt), nil
 	}
 	if p.Merge != nil { // a merge: the Dialogue tab's job, which may ask
 		p.State = proposalApplying
@@ -681,6 +697,11 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 	if p.Merge != nil {
 		proposalsMu.Unlock()
 		http.Error(rw, "A merge is not undone here.", http.StatusConflict)
+		return
+	}
+	if p.Table != nil {
+		proposalsMu.Unlock()
+		http.Error(rw, "Table rows are not undone here: change them in the Tables tab ("+p.Table.Title+").", http.StatusConflict)
 		return
 	}
 	if p.New != nil {

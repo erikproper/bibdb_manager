@@ -135,6 +135,8 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/job/", w.handleJob)
 	mux.HandleFunc(prefix+"/api/qpdf", w.handleQuestionPDF)
 	mux.HandleFunc(prefix+"/api/dblpsearch", w.handleDBLPSearch)
+	mux.HandleFunc(prefix+"/api/dblpfind", w.handleDBLPFind)
+	mux.HandleFunc(prefix+"/frag/dblp", w.handleDBLPFrag)
 	mux.HandleFunc(prefix+"/api/stop", w.handleStop)
 	mux.HandleFunc(prefix+"/api/prefs", w.handlePrefs)
 	mux.HandleFunc(prefix+"/frag/edit/", w.handleEditFrag)
@@ -574,6 +576,7 @@ func webContributorNames(ro *sql.DB) map[string]string {
 // entry's pop-up (Entry).
 type webField struct {
 	Name, Value, Link, Entry string
+	Dblp                     string // a DBLP key: opens its record in the local store (web_dblp.go)
 	Dead                     string // why the link is dead (url_checks, doi_checks): shown in red
 }
 
@@ -607,6 +610,8 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		field := webField{Name: f, Value: v}
 		if f == "crossref" {
 			field.Entry = v
+		} else if f == "dblp" {
+			field.Dblp = v
 		} else {
 			field.Link = webFieldLink(f, v)
 		}

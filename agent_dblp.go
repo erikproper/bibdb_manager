@@ -149,6 +149,7 @@ func agentDblp(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	note := ""
 	title := strings.TrimSpace(a.Title)
 	entryDblp := ""
+	answer0 := "" // a note on a search by words
 	if a.Key != "" {
 		key := agentResolveKey(ro, a.Key)
 		if key == "" {
@@ -179,10 +180,17 @@ func agentDblp(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	case title != "":
 		keys = readDblpTitleLinks(libraryTitleHash(title))
 		if len(keys) == 0 {
-			note = "No DBLP record with this title (the title must match apart from case, accents and punctuation): try the author's DBLP name with words of the title as query."
+			note = "No DBLP record with this title (the title must match apart from case, accents and punctuation): try query, with words of the title and authors."
 		}
+	case strings.TrimSpace(a.Query) != "": // words alone: the store's word index (web_dblp.go)
+		var more bool
+		keys, more, note = dblpFind(a.Query, limit)
+		if more {
+			answer0 = fmt.Sprintf("More than %d records match: add words (of the title, venue, year or authors) to narrow it down.", limit)
+		}
+		a.Query = "" // found by these words already (authors too)
 	default:
-		return nil, fmt.Errorf("dblp: give a dblp key, a title, a library key, an author's name or an ORCID")
+		return nil, fmt.Errorf("dblp: give query (words of the title, venue, year or authors), a dblp key, a title, a library key, an author's name or an ORCID")
 	}
 	words := agentDblpWords(a.Query)
 	if (a.Name != "" || a.ORCID != "") && len(words) == 0 && title != "" {
@@ -238,6 +246,8 @@ func agentDblp(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	answer["records"], answer["total"] = records, total
 	if note != "" && total == 0 {
 		answer["note"] = note
+	} else if answer0 != "" {
+		answer["note"] = answer0
 	}
 	if a.Key != "" {
 		answer["entry_dblp"] = entryDblp

@@ -602,7 +602,11 @@ outer:
 		if crossref == dblpKey {
 			crossref = "" // a self-reference is no parent
 		}
-		if err := b.addEntry(dblpKey, mdate, crossref, jsonBytes, titleHashes, personNames, orcids); err != nil {
+		words := ""
+		if entryType != "www" {
+			words = dblpSearchWords(je)
+		}
+		if err := b.addEntry(dblpKey, mdate, crossref, jsonBytes, titleHashes, personNames, orcids, words); err != nil {
 			parseErr = fmt.Errorf("storing entry %s: %w", dblpKey, err)
 			break outer
 		}

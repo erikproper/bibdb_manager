@@ -161,6 +161,7 @@ func connectToDatabase() {
 	}
 	ensureShortenMappingsTableExists()
 	ensureShortenDerivedTableExists()
+	ensureProceedingsTitleTablesExist()
 	ensureBibEntryKeysTableExists()
 	ensureBibTablesExist()
 	contributorRolesActive = tableModTime("contributor_roles") > 0
@@ -357,6 +358,7 @@ func reopenDb(path string) {
 	}
 	ensureShortenMappingsTableExists()
 	ensureShortenDerivedTableExists()
+	ensureProceedingsTitleTablesExist()
 	ensureBibEntryKeysTableExists()
 	ensureBibTablesExist()
 	contributorRolesActive = tableModTime("contributor_roles") > 0
