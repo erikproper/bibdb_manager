@@ -553,6 +553,25 @@ func (w *TWebUI) handleSelect(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply(map[string]any{"started": len(keys)})
+	case "duplicates": // the selected entries whose title group has unresolved duplicates (-1: not known yet)
+		keys, known := s.selectedWith(duplicateKeys)
+		n := len(keys)
+		if !known {
+			n = -1
+		}
+		reply(map[string]any{"duplicates": n})
+	case "fixdup": // fix their duplicates, questions in the Dialogue tab
+		keys, _ := s.selectedWith(duplicateKeys)
+		if len(keys) == 0 {
+			http.Error(rw, "No selected entry has possible duplicates.", http.StatusConflict)
+			return
+		}
+		title := fmt.Sprintf("Duplicates of %d entr%s in %s", len(keys), map[bool]string{true: "y", false: "ies"}[len(keys) == 1], s.File.Name)
+		if err := w.service.runActionsJob(title, [][]string{append([]string{"-fix_duplicates"}, keys...)}, false, nil); err != nil {
+			http.Error(rw, err.Error(), http.StatusConflict)
+			return
+		}
+		reply(map[string]any{"started": len(keys)})
 	case "gitpush":
 		// Three tasks in a row, each with its report (Erik, 2026-11-29): save the .keys
 		// file, sync the .bib file, commit and push the two.
@@ -989,6 +1008,12 @@ func (w *TWebUI) handleSelStates(rw http.ResponseWriter, r *http.Request) {
 // dblpCandidates are the selected entries without a DBLP key that have DBLP candidates;
 // known is false while the library is not loaded, or busy being written.
 func (s *TSelectSession) dblpCandidates() (keys []string, known bool) {
+	return s.selectedWith(dblpCandidateKeys)
+}
+
+// selectedWith is pick applied to the selected entries, read from the loaded library;
+// known false when the library is not at hand (loading, or a job writing).
+func (s *TSelectSession) selectedWith(pick func([]string) []string) (keys []string, known bool) {
 	s.mu.Lock()
 	var selected []string
 	for _, k := range s.order {
@@ -1005,5 +1030,5 @@ func (s *TSelectSession) dblpCandidates() (keys []string, known bool) {
 	if entryCache == nil {
 		return nil, false
 	}
-	return dblpCandidateKeys(selected), true
+	return pick(selected), true
 }

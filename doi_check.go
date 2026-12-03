@@ -57,9 +57,27 @@ const (
 var cmdDOICheckFromStart bool // -doi_check_from_start: -check_dois begins at the first DOI again
 var cmdDOICheckUnchecked bool
 
-// doiRetryDueQuery gives the DOIs not found before, fewer than doiFailsToGiveUp times,
-// whose next try is due (argument: the time before which the last fail lies).
-const doiRetryDueQuery = `SELECT doi FROM doi_checks WHERE status = 404 AND kept = 0 AND fails < 3 AND failed < ?` // -doi_check_unchecked: -check_dois checks only the DOIs stored without doi.org's answer
+// doiRetryDueQuery gives the DOIs entries hold that were not found before, fewer than
+// doiFailsToGiveUp times, and whose next try is due (argument: the time before which the
+// last fail lies).
+const doiRetryDueQuery = `SELECT c.doi FROM doi_checks c
+	JOIN (SELECT DISTINCT lower(value) AS doi FROM bib_entries WHERE field = 'doi') held ON held.doi = lower(c.doi)
+	WHERE c.status = 404 AND c.kept = 0 AND c.fails < 3 AND c.failed < ?`
+
+// EnforceDOIChecksSubset keeps doi_checks to the DOIs entries hold (Erik, 2026-12-03:
+// "only check DOIs we actually still have"), and the proven dead ones (not found 3 times),
+// which stay so that they do not come back from a URL, DBLP or an import. Run when the
+// library is opened.
+func EnforceDOIChecksSubset() {
+	res, err := bibExecResult(`DELETE FROM doi_checks WHERE NOT (status = 404 AND kept = 0 AND fails >= 3)
+		AND lower(doi) NOT IN (SELECT lower(value) FROM bib_entries WHERE field = 'doi')`)
+	if err != nil {
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		Library.Progress("  DOI checks: %d of DOIs no entry holds any more forgotten (proven dead ones kept).", n)
+	}
+} // -doi_check_unchecked: -check_dois checks only the DOIs stored without doi.org's answer
 
 func ensureDOIChecksTableExists() {
 	tryCreateTableIfNeeded(`
@@ -271,8 +289,8 @@ func (l *TBibTeXLibrary) CheckDOIs() {
 }
 
 // uncheckedDOIs are the library's DOIs stored without doi.org's answer (status 0; such a
-// DOI the library no longer has is forgotten), and the DOIs due for another try after a
-// "not found" (doiRetryDueQuery).
+// DOI the library no longer has is forgotten), and the DOIs entries hold that are due for
+// another try after a "not found" (doiRetryDueQuery).
 func uncheckedDOIs(byDOI map[string][]string) []string {
 	rows, err := bibQuery(`SELECT doi FROM doi_checks WHERE status = 0`)
 	if err != nil {
@@ -291,7 +309,7 @@ func uncheckedDOIs(byDOI map[string][]string) []string {
 	}
 	rows.Close()
 	// And those doi.org did not find before, fewer than doiFailsToGiveUp times, due for
-	// their next try (also a DOI read from a URL, which no entry holds).
+	// their next try (only DOIs entries hold).
 	if rows, err = bibQuery(doiRetryDueQuery, time.Now().Unix()-int64(doiFailGap.Seconds())); err == nil {
 		for rows.Next() {
 			var doi string

@@ -379,7 +379,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
 </template>
 <template id="searchtpl">
   <div class="selbar" hidden><b class="selname"></b><span class="selinfo muted"></span>
-    <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="action selmatch" hidden>Match DBLP candidates</button><button class="plain selclose">Close</button>
+    <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="action selmatch" hidden>Match DBLP candidates</button><button class="action seldup" hidden>Fix duplicates</button><button class="plain selclose">Close</button>
     <span class="selmsg"></span></div>
   <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"><label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> include abstracts</label></div>
   <div class="searchinfo"><span class="count muted"></span><button class="toggle selonly" hidden title="Show only the selected entries (green and amber)">Selection</button>
@@ -1275,6 +1275,7 @@ class SearchView {
       q("selsync").onclick = () => this.selAction("sync");
       q("selgit").onclick = () => this.selAction("gitpush");
       q("selmatch").onclick = () => this.matchDblp();
+      q("seldup").onclick = () => this.fixDuplicates();
       q("selclose").onclick = () => this.closeSelect();
       this.setInfo(sel);
       this.checkCandidates();
@@ -1306,9 +1307,23 @@ class SearchView {
         const d = await this.post("candidates"), n = d.candidates || 0;
         if (n < 0) { b.hidden = true; this.checkCandidates(true); return; } // the library is loading or busy: again soon
         b.hidden = n === 0;
+        b.textContent = "Match DBLP candidates (" + n + ")";
         b.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " DBLP candidates (same title) without a DBLP key: offer them (questions in the Dialogue tab)";
       } catch (e) { b.hidden = true; }
+      // Possible duplicates of the selected entries (Erik, 2026-12-03): after the DBLP
+      // button, as a DBLP match often brings duplicates in.
+      const dup = this.panel.querySelector(".seldup");
+      try {
+        const d = await this.post("duplicates"), n = d.duplicates || 0;
+        dup.hidden = n <= 0;
+        dup.textContent = "Fix duplicates (" + n + ")";
+        dup.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " possible duplicates (same title, not yet told apart): resolve them (questions in the Dialogue tab)";
+      } catch (e) { dup.hidden = true; }
     }, later ? 5000 : 0);
+  }
+  async fixDuplicates() {
+    try { await this.post("fixdup"); this.panel.querySelector(".seldup").hidden = true; showTab("dialogue"); loadActions(); }
+    catch (e) { lost(e); alert(e.message || e); }
   }
   async matchDblp() {
     try { await this.post("match"); this.panel.querySelector(".selmatch").hidden = true; showTab("dialogue"); loadActions(); }

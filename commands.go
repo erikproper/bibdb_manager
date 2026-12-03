@@ -193,7 +193,7 @@ func init() {
 			kind:     commandWrite,
 			selected: func() bool { return cmdFixDuplicates },
 			run: func(args []string) {
-				doFixDuplicates()
+				doFixDuplicates(args...)
 			},
 		},
 		{

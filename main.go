@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.295"
+const AppVersion = "30.297"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -187,6 +187,7 @@ func loadMappingFiles() {
 	Library.ReadEntryFlagsFile()
 	Library.CheckFieldMappings()
 	Library.EnforceShortenInverses() // shorten_derived.go
+	EnforceDOIChecksSubset()         // doi_check.go
 	Library.CheckNameFormConsistency()
 }
 
@@ -1704,6 +1705,36 @@ func countUnresolvedGroups() int {
 
 // dblpCandidateKeys are those of keys without a DBLP key that have a DBLP title candidate
 // not yet dismissed (as countDblpCandidates counts them).
+// duplicateKeys are those of keys whose title group has unresolved duplicates (a Select
+// tab's "Fix duplicates": Erik, 2026-12-03).
+func duplicateKeys(keys []string) []string {
+	var out []string
+	for _, key := range keys {
+		key = Library.MapEntryKey(key)
+		if !Library.EntryExists(key) {
+			continue
+		}
+		idx := TeXStringIndexer(Library.EntryFieldValueity(key, TitleField))
+		if idx == "" {
+			continue
+		}
+		group, ok := Library.TitleIndex[idx]
+		if !ok {
+			continue
+		}
+		var canonicals []string
+		for _, k := range group.ElementsSorted() {
+			if k == Library.MapEntryKey(k) {
+				canonicals = append(canonicals, k)
+			}
+		}
+		if len(canonicals) >= 2 && hasUnresolvedPairs(canonicals) {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
 func dblpCandidateKeys(keys []string) []string {
 	var out []string
 	for _, key := range keys {
@@ -2601,12 +2632,25 @@ func hasUnresolvedPairs(canonicals []string) bool {
 // (fixed-point content-equal auto-merge + interactive merge/non-double for
 // differing pairs) and then links each surviving variation to DBLP while
 // honouring the invariant that no two variations share a DBLP key.
-func doFixDuplicates() {
+// doFixDuplicates is -fix_duplicates [key...]: the title groups with unresolved
+// duplicates; with keys, only the groups of those entries (a Select tab's selection).
+func doFixDuplicates(only ...string) {
 	if openLibraryToUpdate() {
 		Library.ReadKeyNonDoublesFile()
-		Library.FixDblpHierarchy()
+		buckets := Library.TitleIndex
+		if len(only) > 0 {
+			buckets = TStringSetMap{}
+			for _, k := range cleanKeys(only) {
+				k = Library.MapEntryKey(k)
+				if idx := TeXStringIndexer(Library.EntryFieldValueity(k, TitleField)); idx != "" && Library.EntryExists(k) {
+					buckets[idx] = Library.TitleIndex[idx]
+				}
+			}
+		} else {
+			Library.FixDblpHierarchy()
+		}
 	outer:
-		for _, keySet := range Library.TitleIndex {
+		for _, keySet := range buckets {
 			var canonicals []string
 			for _, k := range keySet.ElementsSorted() {
 				if k == Library.MapEntryKey(k) {

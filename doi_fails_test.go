@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -94,8 +95,26 @@ func TestDOIChecksDeferred(t *testing.T) {
 	if ok, _ := doiVerdict("EP-1", "10.1/dud"); ok {
 		t.Error("a DOI not found before was taken")
 	}
-	got := uncheckedDOIs(map[string][]string{"10.1/new": {"EP-1"}})
+	db.Exec(`INSERT INTO bib_entries VALUES ('EP-2', 'doi', '10.1/dud')`) //nolint:errcheck
+	recordDOIAnswer("10.1/gone", http.StatusNotFound)
+	db.Exec(`UPDATE doi_checks SET failed = failed - ? - 10 WHERE doi = '10.1/gone'`, int64(doiFailGap.Seconds())) //nolint:errcheck
+	got := uncheckedDOIs(map[string][]string{"10.1/new": {"EP-1"}, "10.1/dud": {"EP-2"}})
 	if len(got) != 2 {
-		t.Errorf("unchecked: %v, want the new one and the dud", got)
+		t.Errorf("unchecked: %v, want the new one and the dud an entry holds (not the gone one)", got)
+	}
+	// Only DOIs entries hold stay, and the proven dead ones (v30.296).
+	db.Exec(`INSERT INTO bib_entries VALUES ('EP-1', 'doi', '10.1/new')`)                                      //nolint:errcheck
+	db.Exec(`INSERT INTO doi_checks (doi, status, checked, fails, failed) VALUES ('10.1/dead', 404, 1, 3, 1)`) //nolint:errcheck
+	EnforceDOIChecksSubset()
+	var left []string
+	rows, _ := db.Query(`SELECT doi FROM doi_checks ORDER BY doi`)
+	for rows.Next() {
+		var d string
+		rows.Scan(&d) //nolint:errcheck
+		left = append(left, d)
+	}
+	rows.Close()
+	if strings.Join(left, " ") != "10.1/dead 10.1/dud 10.1/new" {
+		t.Errorf("left: %v", left)
 	}
 }
