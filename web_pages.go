@@ -646,6 +646,7 @@ const questionAlert = (() => {
     },
   };
 })();
+let seenProposals = 0; // open proposals at the last poll
 let pdfInBrowser = false; // "Open the PDF" shows it in a browser tab (the service's pdf_viewer setting)
 async function pollState() {
   let st;
@@ -655,7 +656,11 @@ async function pollState() {
   // The Dialogue tab's light (red, blinking): the current job waits for an answer,
   // wherever it was started; or the library could not load without one.
   const waitTitle = st.asking ? "A question waits for your answer here"
-    : (st.answer && !st.busy) ? "The library is not loaded: it needed an answer. Run Check here, or bib.manager in a terminal." : "";
+    : (st.answer && !st.busy) ? "The library is not loaded: it needed an answer. Run Check here, or bib.manager in a terminal."
+    : st.proposals ? st.proposals + " proposal" + (st.proposals === 1 ? "" : "s") + " from agents wait for your review here" : "";
+  // A new proposal from an agent: a heads-up (Erik, 2026-12-04: one came in unnoticed).
+  if (st.proposals > seenProposals) { toast("A proposal from an agent waits for your review in the Dialogue tab."); if (current === "dialogue") { propSig = ""; loadProposals(); } }
+  seenProposals = st.proposals || 0;
   const dlgTitle = waitTitle || "No question waiting";
   tabBtn.innerHTML = "Dialogue" + '<span class="' + (waitTitle ? "waiting" : "waiting idle") + '" title="' + esc(dlgTitle) + '"></span>';
   tabBtn.title = dlgTitle;
@@ -1059,8 +1064,9 @@ for (const b of document.querySelectorAll("[data-action]")) b.onclick = async ()
   showTab("activity");
   setTimeout(loadActions, 300);
 };
-// ---- Search DBLP: the local DBLP store, only what a search finds (it is not in memory) ----
-let dblpShown = [], dblpTimer = 0;
+// ---- Search DBLP: the local DBLP store, only what a search finds (it is not in memory).
+// 200 at a time, "Show more" for the next; ticks are queued (dblpAdds) and turn green ----
+let dblpState = { q: "", records: [], more: false, note: "" }, dblpTimer = 0;
 async function addDblp(key) {
   try {
     const r = await fetch(BASE + "/api/dblpfind", { method: "POST",
@@ -1069,48 +1075,63 @@ async function addDblp(key) {
     return await r.json();
   } catch (e) { lost(e); alert(e.message || e); return null; }
 }
+const dblpPending = (r) => r.adding === "adding" || r.adding === "queued";
 function dblpRows(d) {
   if (!d.records.length) return '<p class="muted">' + esc(d.note || "Nothing found.") + "</p>";
   return '<div class="card">' + (d.note ? '<p class="muted">' + esc(d.note) + "</p>" : "") +
+    '<p class="muted" style="margin:0 0 6px">' + d.records.length + (d.more ? "+" : "") + " found</p>" +
     '<table class="list"><tr><th></th><th>Title</th><th>Authors</th><th>Venue</th><th>Year</th><th>DBLP</th></tr>' +
     d.records.map((r) => '<tr data-dblprow="' + esc(r.dblp) + '"><td style="width:28px">' +
       (r.library_key ? '<span class="tick on" title="In the library: ' + esc(r.library_key) + '">✓</span>'
-        : r.adding === "adding" ? '<span class="tick kept" title="Being added">✓</span>'
+        : dblpPending(r) ? '<span class="tick kept" title="' + (r.adding === "queued" ? "Queued: added after the ones before it" : "Being added") + '">✓</span>'
         : '<span class="tick" data-dblptick="' + esc(r.dblp) + '" title="' + esc(r.adding || "Tick to add it to the library") + '">✓</span>') +
       "</td><td>" + (r.library_key ? '<a href="#" data-entry="' + esc(r.library_key) + '">' + esc(r.title) + "</a>" : esc(r.title)) +
       '</td><td>' + esc(r.authors) + "</td><td>" + esc(r.venue) + '</td><td class="num">' + esc(r.year) +
       '</td><td><a href="#" data-dblp="' + esc(r.dblp) + '">' + esc(r.dblp) + "</a></td></tr>").join("") +
-    "</table>" + (d.more ? '<p class="muted">More found than shown: add words to narrow it down.</p>' : "") + "</div>";
+    "</table>" + (d.more ? '<p><button class="plain" id="dblpmore">Show more</button></p>' : "") + "</div>";
 }
-function showDblp(d) {
-  dblpShown = d.records.map((r) => r.dblp);
-  $("dblpresults").innerHTML = dblpRows(d);
+function showDblp() {
+  $("dblpresults").innerHTML = dblpRows(dblpState);
+  const more = $("dblpmore");
+  if (more) more.onclick = async () => {
+    more.disabled = true; more.textContent = "Loading…";
+    try {
+      const d = await get("/api/dblpfind?q=" + encodeURIComponent(dblpState.q) + "&from=" + dblpState.records.length, "json");
+      dblpState.records = dblpState.records.concat(d.records); dblpState.more = d.more;
+      showDblp();
+    } catch (e) { lost(e); more.disabled = false; more.textContent = "Show more"; }
+  };
   clearTimeout(dblpTimer);
-  if (d.records.some((r) => r.adding === "adding")) dblpTimer = setTimeout(refreshDblp, 2000); // until added
+  if (dblpState.records.some(dblpPending)) dblpTimer = setTimeout(refreshDblp, 2000); // until added
 }
-async function refreshDblp() {
-  if (!dblpShown.length) return;
+async function refreshDblp() { // the ticked ones again (the rest does not change)
+  const keys = dblpState.records.filter((r) => dblpPending(r) || r.adding).map((r) => r.dblp);
+  if (!keys.length) return;
   try {
-    const d = await get("/api/dblpfind?keys=" + encodeURIComponent(dblpShown.join(",")), "json");
-    const note = $("dblpresults").querySelector(".card > p.muted"), more = !!$("dblpresults").querySelector("table + p.muted");
-    showDblp({ records: d.records, more, note: note ? note.textContent : "" });
-  } catch (e) { lost(e); }
+    const d = await get("/api/dblpfind?keys=" + encodeURIComponent(keys.join(",")), "json");
+    const now = Object.fromEntries(d.records.map((r) => [r.dblp, r]));
+    dblpState.records = dblpState.records.map((r) => now[r.dblp] || r);
+    const y = window.scrollY; showDblp(); window.scrollTo(0, y);
+  } catch (e) { lost(e); dblpTimer = setTimeout(refreshDblp, 4000); }
 }
 $("dblpform").onsubmit = async (e) => {
   e.preventDefault();
   const q = $("dblpq").value.trim();
   if (!q) return;
   $("dblpresults").innerHTML = '<p class="muted">Searching…</p>';
-  try { showDblp(await get("/api/dblpfind?q=" + encodeURIComponent(q), "json")); }
+  try { const d = await get("/api/dblpfind?q=" + encodeURIComponent(q), "json"); dblpState = { q, records: d.records, more: d.more, note: d.note || "" }; showDblp(); }
   catch (err) { lost(err); $("dblpresults").innerHTML = '<p class="muted">' + esc(err.message || err) + "</p>"; }
 };
 $("dblpresults").addEventListener("click", async (e) => {
   const t = e.target.closest("[data-dblptick]");
   if (!t) return;
   e.stopPropagation();
-  t.className = "tick kept"; t.removeAttribute("data-dblptick"); t.title = "Being added";
-  await addDblp(t.closest("tr").dataset.dblprow);
-  refreshDblp();
+  const key = t.dataset.dblptick, rec = dblpState.records.find((r) => r.dblp === key);
+  t.className = "tick kept"; t.removeAttribute("data-dblptick"); t.title = "Queued";
+  if (rec) rec.adding = "queued";
+  const d = await addDblp(key);
+  if (rec) { rec.adding = d ? (d.adding || "") : ""; if (d && d.library_key) rec.library_key = d.library_key; }
+  clearTimeout(dblpTimer); dblpTimer = setTimeout(refreshDblp, 1000);
 });
 onShow.dblp = () => $("dblpq").focus();
 onShow.dialogue = loadActions;

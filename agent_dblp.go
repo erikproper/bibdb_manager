@@ -184,7 +184,7 @@ func agentDblp(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		}
 	case strings.TrimSpace(a.Query) != "": // words alone: the store's word index (web_dblp.go)
 		var more bool
-		keys, more, note = dblpFind(a.Query, limit)
+		keys, more, note = dblpFind(a.Query, max(a.Offset, 0), limit)
 		if more {
 			answer0 = fmt.Sprintf("More than %d records match: add words (of the title, venue, year or authors) to narrow it down.", limit)
 		}

@@ -35,7 +35,7 @@ func TestDblpWords(t *testing.T) {
 		db.Exec(`INSERT INTO search_words (rowid, text) VALUES (?, ?)`, i+1, dblpSearchWords(&r.je)) //nolint:errcheck
 	}
 	find := func(q string) []string {
-		rows, err := db.Query(dblpReadQueries["words"], dblpWordsMatch(q), 10)
+		rows, err := db.Query(dblpReadQueries["words"], dblpWordsMatch(q), 10, 0)
 		if err != nil {
 			t.Fatalf("%s: %s", q, err)
 		}

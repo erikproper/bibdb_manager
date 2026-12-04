@@ -264,6 +264,7 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 		"unpushed":     readLibraryUnpushed() != nil,
 		"answer":       libraryNeedsAnswer.Load() || actionsTab.Asking(),
 		"asking":       actionsTab.Asking(),
+		"proposals":    openProposalCount(),
 		"counts":       currentActionCounts(),
 		"due":          tasksDue(),
 		"pdfInBrowser": pdfsInBrowser(),

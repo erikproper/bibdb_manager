@@ -180,7 +180,7 @@ var dblpReadQueries = map[string]string{
 	"meta": `SELECT name, value FROM meta`,
 	// The word index (v30.298); absent in an older store.
 	"words": `SELECT e.key FROM search_words s JOIN entries e ON e.id = s.rowid
-		WHERE search_words MATCH ? ORDER BY rank LIMIT ?`,
+		WHERE search_words MATCH ? ORDER BY rank LIMIT ? OFFSET ?`,
 	// Person tables (step 23.1); absent in a store built before 30.21.
 	"person_names":  `SELECT key FROM person_names WHERE name = ? ORDER BY key`,
 	"person_orcids": `SELECT orcid FROM person_orcids WHERE key = ? ORDER BY preferred DESC, orcid`,

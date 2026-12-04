@@ -40,6 +40,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -79,6 +80,23 @@ type TProposalRow struct {
 	Value    string   `json:"value,omitempty"`    // the value accepted (the person may adjust it)
 	Stored   string   `json:"stored,omitempty"`   // what the library stored (normalised)
 	Outcome  string   `json:"outcome,omitempty"`
+}
+
+// proposalKeptFields are the fields a proposal emptying them is flagged for.
+var proposalKeptFields = map[string]bool{"author": true, "editor": true, "title": true, "entrytype": true, "year": true}
+
+// openProposalCount is the number of proposals waiting for the person.
+func openProposalCount() int {
+	proposalsMu.Lock()
+	defer proposalsMu.Unlock()
+	loadProposals()
+	n := 0
+	for _, p := range proposals {
+		if p.State == proposalOpen {
+			n++
+		}
+	}
+	return n
 }
 
 // TProposal is a change set from an agent.
@@ -279,6 +297,20 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 			}
 		}
 	}
+	// An entry the library lacks cannot be changed (Erik, 2026-12-04: a new entry sent as
+	// changes to an unknown key gave a proposal no row of which could be ticked): refused,
+	// pointing at bib_add_entry, so the agent sends it the right way.
+	var unknown []string
+	for _, c := range a.Changes {
+		if agentResolveKey(ro, c.Key) == "" && !slices.Contains(unknown, c.Key) {
+			unknown = append(unknown, c.Key)
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, fmt.Errorf("propose: no entry %s in the library: bib_propose changes existing entries. "+
+			"A publication the library lacks is proposed with bib_add_entry (with dblp when bib_dblp finds it); "+
+			"a key of a paper's bib file is resolved with bib_resolve first", strings.Join(unknown, ", "))
+	}
 	seen := map[string]bool{}
 	for _, c := range a.Changes {
 		row := TProposalRow{Asked: c.Key, Field: strings.ToLower(strings.TrimSpace(c.Field)), New: strings.TrimSpace(c.Value)}
@@ -324,6 +356,11 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		}
 		if row.Key != "" && row.New == row.Old {
 			continue // nothing to change
+		}
+		if row.New == "" && row.Old != "" && proposalKeptFields[row.Field] {
+			// Not applied at once (-yes), unticked in the Dialogue tab (2026-12-04: an empty
+			// author value, from a script's mistake, emptied an entry's authors).
+			row.Problems = append(row.Problems, "this empties the "+row.Field+" field")
 		}
 		if id := row.Key + "\x00" + row.Field; seen[id] && row.Key != "" {
 			row.Problems = append(row.Problems, "proposed twice in this proposal (the first is kept)")

@@ -34,11 +34,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 )
 
 const (
-	dblpFindLimitDefault = 50
+	dblpFindLimitDefault = 200
 	dblpFindLimitMax     = 200
 )
 
@@ -72,10 +73,10 @@ func dblpWordsMatch(query string) string {
 	return strings.Join(terms, " ")
 }
 
-// searchDblpWords gives the DBLP keys whose words match query, the best matches first, at
-// most limit+1 (one more tells there are more). ok is false when the store has no word
-// index (built before v30.298).
-func searchDblpWords(query string, limit int) (keys []string, ok bool) {
+// searchDblpWords gives the DBLP keys whose words match query, the best matches first,
+// from offset on, at most limit+1 (one more tells there are more). ok is false when the
+// store has no word index (built before v30.298).
+func searchDblpWords(query string, offset, limit int) (keys []string, ok bool) {
 	match := dblpWordsMatch(query)
 	if match == "" {
 		return nil, true
@@ -84,7 +85,7 @@ func searchDblpWords(query string, limit int) (keys []string, ok bool) {
 	if s == nil {
 		return nil, false
 	}
-	rows, err := s.Query(match, limit+1)
+	rows, err := s.Query(match, limit+1, offset)
 	if err != nil {
 		return nil, true
 	}
@@ -102,11 +103,12 @@ var orcidPattern = regexp.MustCompile(`^(https://orcid\.org/)?\d{4}-\d{4}-\d{4}-
 
 // dblpFind searches the DBLP store: an ORCID gives its records; a DBLP key its record, a
 // part of a key (with a "/") the keys that contain it; anything else is searched by
-// words. Gives at most limit keys (no person pages), whether there are more, and a note
-// when nothing could be searched.
-func dblpFind(query string, limit int) (keys []string, more bool, note string) {
+// words. Gives at most limit keys from offset on (no person pages), whether there are
+// more, and a note when nothing could be searched.
+func dblpFind(query string, offset, limit int) (keys []string, more bool, note string) {
 	query = strings.TrimSpace(query)
 	var found []string
+	paged := false // found starts at offset already
 	switch {
 	case query == "":
 		return nil, false, ""
@@ -118,11 +120,13 @@ func dblpFind(query string, limit int) (keys []string, more bool, note string) {
 		if readDblpJSONEntry(key) != nil {
 			found = []string{key}
 		} else {
-			found = searchDblpKeysContaining(key, limit)
+			found = searchDblpKeysContaining(key, offset+limit)
 		}
 	default:
 		var ok bool
-		if found, ok = searchDblpWords(query, limit); !ok {
+		if found, ok = searchDblpWords(query, offset, limit); ok {
+			paged = true
+		} else {
 			// An older store: a whole title, or an author's name as DBLP has it.
 			found = readDblpTitleLinks(libraryTitleHash(query))
 			if len(found) == 0 {
@@ -131,8 +135,16 @@ func dblpFind(query string, limit int) (keys []string, more bool, note string) {
 			note = "Searching by words needs the DBLP cache's word index, which this cache does not have yet (it is built by Update cache, under Tasks, DBLP). Until then, only a whole title or an author's full name (as DBLP has it) is found."
 		}
 	}
+	skip := offset
+	if paged {
+		skip = 0
+	}
 	for _, k := range found {
 		if strings.HasPrefix(k, "homepages/") {
+			continue
+		}
+		if skip > 0 {
+			skip--
 			continue
 		}
 		if len(keys) == limit {
@@ -153,15 +165,79 @@ type TDblpFound struct {
 	Venue      string `json:"venue"`
 	Year       string `json:"year"`
 	LibraryKey string `json:"library_key,omitempty"` // the entry that holds it
-	Adding     string `json:"adding,omitempty"`      // "adding", or why adding it failed
+	Adding     string `json:"adding,omitempty"`      // "queued", "adding", or why adding it failed
 }
 
-// dblpAdds are the records being added from the Search DBLP tab (DBLP key → "adding", or
-// why it failed); a record added is held by an entry, and forgotten here.
+// dblpAdds are the records ticked in the Search DBLP tab (DBLP key → "queued", "adding",
+// or why adding it failed); a record added is held by an entry, and forgotten here. Ticks
+// are queued (Erik, 2026-12-04: waiting for each one was annoying): one job adds all that
+// are queued, and when it ends the next job takes those ticked meanwhile. A busy service
+// (another job) is tried again every few seconds.
 var dblpAdds = struct {
 	sync.Mutex
-	state map[string]string
+	state   map[string]string
+	queue   []string
+	running bool
+	retry   bool
 }{state: map[string]string{}}
+
+const dblpAddRetry = 5 * time.Second
+
+// kickDblpAdds starts a job for the queued records, unless one runs.
+func (w *TWebUI) kickDblpAdds() {
+	dblpAdds.Lock()
+	if dblpAdds.running || len(dblpAdds.queue) == 0 {
+		dblpAdds.Unlock()
+		return
+	}
+	keys := dblpAdds.queue
+	dblpAdds.queue, dblpAdds.running = nil, true
+	for _, k := range keys {
+		dblpAdds.state[k] = "adding"
+	}
+	dblpAdds.Unlock()
+	title := "Add DBLP entry " + keys[0]
+	if len(keys) > 1 {
+		title = fmt.Sprintf("Add %d DBLP entries", len(keys))
+	}
+	err := w.service.runActionsJob(title, [][]string{append([]string{"-add_dblp_entry"}, keys...)}, false, func(int) {
+		held := map[string]string{}
+		if ro, err := openReadOnly(); err == nil {
+			held = agentDblpLibraryKeys(ro, keys)
+			ro.Close()
+		}
+		dblpAdds.Lock()
+		for _, k := range keys {
+			if held[k] != "" {
+				delete(dblpAdds.state, k)
+			} else {
+				dblpAdds.state[k] = "not added: see the task's report in the Activity tab"
+			}
+		}
+		dblpAdds.running = false
+		dblpAdds.Unlock()
+		w.kickDblpAdds()
+	})
+	if err != nil { // the service is busy: back in the queue, tried again shortly
+		dblpAdds.Lock()
+		dblpAdds.queue = append(keys, dblpAdds.queue...)
+		for _, k := range keys {
+			dblpAdds.state[k] = "queued"
+		}
+		dblpAdds.running = false
+		again := !dblpAdds.retry
+		dblpAdds.retry = true
+		dblpAdds.Unlock()
+		if again {
+			time.AfterFunc(dblpAddRetry, func() {
+				dblpAdds.Lock()
+				dblpAdds.retry = false
+				dblpAdds.Unlock()
+				w.kickDblpAdds()
+			})
+		}
+	}
+}
 
 // dblpFoundRecords describes the records keys, with the entries that hold them.
 func dblpFoundRecords(keys []string) []TDblpFound {
@@ -213,6 +289,9 @@ func (w *TWebUI) handleDBLPFind(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query().Get("q")
+	offset := 0
+	fmt.Sscan(r.URL.Query().Get("from"), &offset) //nolint:errcheck // none: 0
+	offset = max(offset, 0)
 	limit := dblpFindLimitDefault
 	if n, err := fmt.Sscan(r.URL.Query().Get("limit"), &limit); n != 1 || err != nil || limit <= 0 {
 		limit = dblpFindLimitDefault
@@ -223,7 +302,7 @@ func (w *TWebUI) handleDBLPFind(rw http.ResponseWriter, r *http.Request) {
 	if ks := r.URL.Query().Get("keys"); ks != "" { // the records shown, again (after a tick)
 		keys = strings.Split(ks, ",")
 	} else {
-		keys, more, note = dblpFind(q, limit)
+		keys, more, note = dblpFind(q, offset, limit)
 	}
 	answer := map[string]any{"records": dblpFoundRecords(keys), "more": more}
 	if note != "" {
@@ -232,8 +311,8 @@ func (w *TWebUI) handleDBLPFind(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, answer)
 }
 
-// dblpAdd adds a DBLP record to the library: -add_dblp_entry as a job (its questions in
-// the Dialogue tab).
+// dblpAdd queues a DBLP record to be added to the library: -add_dblp_entry as a job (its
+// questions in the Dialogue tab; see dblpAdds).
 func (w *TWebUI) dblpAdd(rw http.ResponseWriter, r *http.Request) {
 	key := normalizeDblpKey(strings.TrimSpace(r.FormValue("dblp")))
 	if key == "" || readDblpJSONEntry(key) == nil {
@@ -249,30 +328,19 @@ func (w *TWebUI) dblpAdd(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	dblpAdds.Lock()
-	if dblpAdds.state[key] == "adding" {
+	if st := dblpAdds.state[key]; st == "adding" || st == "queued" {
 		dblpAdds.Unlock()
-		writeJSON(rw, map[string]any{"adding": "adding"})
+		writeJSON(rw, map[string]any{"adding": st})
 		return
 	}
-	dblpAdds.state[key] = "adding"
+	dblpAdds.state[key] = "queued"
+	dblpAdds.queue = append(dblpAdds.queue, key)
 	dblpAdds.Unlock()
-	err := w.service.runActionsJob("Add DBLP entry "+key, [][]string{{"-add_dblp_entry", key}}, false, func(code int) {
-		dblpAdds.Lock()
-		defer dblpAdds.Unlock()
-		if code == 0 {
-			delete(dblpAdds.state, key)
-		} else {
-			dblpAdds.state[key] = "not added: see the task's report in the Activity tab"
-		}
-	})
-	if err != nil {
-		dblpAdds.Lock()
-		delete(dblpAdds.state, key)
-		dblpAdds.Unlock()
-		http.Error(rw, err.Error(), http.StatusConflict)
-		return
-	}
-	writeJSON(rw, map[string]any{"adding": "adding"})
+	w.kickDblpAdds()
+	dblpAdds.Lock()
+	st := dblpAdds.state[key]
+	dblpAdds.Unlock()
+	writeJSON(rw, map[string]any{"adding": st})
 }
 
 // handleDBLPFrag is a DBLP record's pop-up (?key=): its BibTeX as the local store has
