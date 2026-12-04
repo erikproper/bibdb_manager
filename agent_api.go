@@ -84,6 +84,15 @@ type TAgentArgs struct {
 	ORCID   string `json:"orcid,omitempty"`   // dblp: an author's ORCID
 	Seconds int    `json:"seconds,omitempty"` // wait: at most this long
 
+	Summary  string `json:"summary,omitempty"`  // report_app_problem
+	Tool     string `json:"tool,omitempty"`     // report_app_problem: the tool used
+	Sent     string `json:"sent,omitempty"`     // report_app_problem: what was sent
+	Answer   string `json:"answer,omitempty"`   // report_app_problem: what came back
+	Expected string `json:"expected,omitempty"` // report_app_problem: what was expected
+	Note     string `json:"note,omitempty"`     // app_problem: fixed in, or why declined
+
+	Remove []string `json:"remove,omitempty"` // select_keys: keys to take out of the .keys file
+
 	Table string              `json:"table,omitempty"` // table, propose_table_rows
 	Rows  []map[string]string `json:"rows,omitempty"`  // propose_table_rows: column → value
 
@@ -113,6 +122,10 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"propose_merge":      agentProposeMerge,
 	"table":              agentTableRows,
 	"propose_table_rows": agentProposeTableRows,
+	"report_app_problem": agentReportAppProblem,
+	"app_problems":       agentAppProblems,
+	"app_problem":        agentAppProblem,
+	"select_keys":        agentSelectKeys,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:

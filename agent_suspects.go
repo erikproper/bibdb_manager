@@ -268,7 +268,7 @@ func (w *TWebUI) handleSuspects(rw http.ResponseWriter, r *http.Request) {
 
 // aiSuspectPrompt is the task: look into a suspect and propose the fix.
 func aiSuspectPrompt(s TSuspect) string {
-	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_search, bib_pdf_text, bib_dblp, bib_propose, bib_propose_merge, bib_report_suspect). You change nothing yourself: you propose, and the owner decides.
+	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_search, bib_pdf_text, bib_dblp, bib_propose, bib_propose_merge, bib_report_suspect). You change nothing yourself: you propose, and the owner decides. If a tool itself does not do what it should (refuses what it should take, misleads), report that with bib_report_app_problem.
 
 A suspected data error was filed (%s):
 - entries: %s

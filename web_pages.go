@@ -351,6 +351,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     </div>
     <div class="card" id="propcard" hidden><h2>Proposals from agents <span class="muted" style="font-size:12px">(nothing changes until you apply)</span></h2><div id="props"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
+    <div class="card" id="appcard" hidden><h2>Problems with the app, reported by agents <span class="muted" style="font-size:12px">(for a development session, with your go-ahead)</span></h2><div id="appprobs"></div></div>
     <div class="card" id="suscard" hidden><h2>Reported by agents <span class="muted" style="font-size:12px">(suspected errors, with their evidence)</span></h2><div id="sus"></div></div>
     <div class="card" id="proprecentcard" hidden><h2>Recent proposals</h2><table class="list" id="proprecent"></table></div>
   </div></section>
@@ -779,9 +780,38 @@ async function loadSuspects() {
     } catch (e) { lost(e); say(String(e.message || e)); }
   };
 }
+// ---- problems with the app reported by agents (agent_app_problems.go) ----
+let appSig = "";
+async function loadAppProblems() {
+  let d;
+  try { d = await get("/api/appproblems", "json"); } catch (e) { return; }
+  const sig = JSON.stringify(d.open.map((x) => [x.id, (x.more || []).length]));
+  if (sig === appSig) return;
+  appSig = sig;
+  $("appcard").hidden = !d.open.length;
+  const line = (label, v) => v ? '<div class="sev"><span class="muted">' + label + ":</span> " + esc(v) + "</div>" : "";
+  $("appprobs").innerHTML = d.open.map((x) => '<div class="sus" data-id="' + esc(x.id) + '"><b>' + esc(x.id) + "</b> " + esc(x.summary) +
+    ' <span class="muted">— ' + esc(x.client) + ", version " + esc(x.version) + ", " + esc(new Date(x.reported).toLocaleString()) + "</span>" +
+    line("Tool", x.tool) + line("Sent", x.sent) + line("Answer", x.answer) + line("Expected", x.expected) + line("Context", x.context) +
+    ((x.keys || []).length ? '<div class="sev"><span class="muted">Entries:</span> ' + x.keys.map((k) => '<a href="#" data-entry="' + esc(k) + '">' + esc(k) + "</a>").join(", ") + "</div>" : "") +
+    ((x.more || []).length ? '<div class="sev"><span class="muted">Reported again:</span> ' + x.more.map(esc).join("<br>") + "</div>" : "") +
+    '<div class="pbar"><button class="plain" data-app="fixed">Fixed</button><button class="plain" data-app="declined">Declined</button><span class="muted smsg"></span></div></div>').join("");
+  for (const b of $("appprobs").querySelectorAll("[data-app]")) b.onclick = async () => {
+    const box = b.closest(".sus");
+    const note = prompt(b.dataset.app === "fixed" ? "Fixed in which version?" : "Why declined?", b.dataset.app === "fixed" ? "{{.Version}}" : "");
+    if (note === null) return;
+    try {
+      const r = await fetch(BASE + "/api/appproblems", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ id: box.dataset.id, state: b.dataset.app, note }) });
+      if (!r.ok) throw new Error(await r.text());
+      toast(box.dataset.id + ": " + b.dataset.app + "."); appSig = ""; loadAppProblems();
+    } catch (e) { lost(e); box.querySelector(".smsg").textContent = String(e.message || e); }
+  };
+}
 async function loadActions() {
   loadProposals();
   loadSuspects();
+  loadAppProblems();
   try { dlg = await get("/api/actions", "json"); } catch (e) { lost(e); return; }
   const d = dlg;
   // Only a question belongs here (Erik, 2026-11-28): what runs is in the Activity tab.
@@ -1635,14 +1665,16 @@ class SearchView {
 
   // ---- Select tabs ----
   setInfo(info) {
+    const taken = this.sel && this.sel.external !== undefined && info.external !== this.sel.external;
     this.sel = Object.assign(this.sel || {}, info);
+    if (taken) this.reload(); // the .keys file changed outside this tab: its ticks taken in
     const el = this.el;
     el.selname.textContent = info.name + ".keys";
     el.selname.title = info.dir;
     el.selinfo.textContent = info.selected + " selected" + (info.kept ? ", " + info.kept + " kept (blue)" : "") +
       (info.unknown ? ", " + info.unknown + " not in the library (kept)" : "") +
       (info.changes ? " — " + info.changes + " change" + (info.changes === 1 ? "" : "s") + " not saved" : "");
-    el.selmsg.textContent = info.message || "";
+    el.selmsg.textContent = [info.message, info.outside].filter(Boolean).join(" ");
     const gb = this.panel.querySelector(".selgit"); if (gb) gb.hidden = !info.git;
   }
   async post(action, body) {

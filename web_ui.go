@@ -129,6 +129,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/abstracts/", w.handleAbstracts)
 	mux.HandleFunc(prefix+"/api/ai", w.handleAI)
 	mux.HandleFunc(prefix+"/api/suspects", w.handleSuspects)
+	mux.HandleFunc(prefix+"/api/appproblems", w.handleAppProblems)
 	mux.HandleFunc(prefix+"/api/suspect/", w.handleSuspects)
 	mux.HandleFunc(prefix+"/api/ai/", w.handleAI)
 	mux.HandleFunc(prefix+"/api/proposal/", w.handleProposal)

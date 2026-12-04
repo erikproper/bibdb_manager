@@ -63,23 +63,28 @@ type TSelectEntry struct {
 
 // TSelectSession is one Select tab.
 type TSelectSession struct {
-	ID      string
-	File    TSelectFile
-	mu      sync.Mutex
-	entries map[string]*TSelectEntry // by canonical key
-	order   []string                 // canonical keys: the .keys file's order, added ones after
-	unknown []string                 // .keys lines whose entry the library does not know (kept as they are)
-	changes int                      // changes since the last save
-	edits   int                      // changes ever (the "only selected" list is redone after one)
-	message string                   // the last save's or sync's outcome
-	opened  time.Time
-	gitOnce sync.Once
-	git     bool // the folder is in a git working tree (gitOnce)
+	ID       string
+	File     TSelectFile
+	mu       sync.Mutex
+	entries  map[string]*TSelectEntry // by canonical key
+	order    []string                 // canonical keys: the .keys file's order, added ones after
+	unknown  []string                 // .keys lines whose entry the library does not know (kept as they are)
+	changes  int                      // changes since the last save
+	edits    int                      // changes ever (the "only selected" list is redone after one)
+	message  string                   // the last save's or sync's outcome
+	opened   time.Time
+	base     tKeysFile       // the .keys file as last read or saved here
+	touched  map[string]bool // entries ticked or unticked here since the last save
+	external int             // changes taken in from the file (the page reloads its list)
+	outside  string          // what was taken in last
+	gitOnce  sync.Once
+	git      bool // the folder is in a git working tree (gitOnce)
 }
 
 var (
 	selectSessions   = map[string]*TSelectSession{}
 	selectSessionsMu sync.Mutex
+	keysFileMu       sync.Mutex // a .keys file read and written by the service (a Select tab, select_keys)
 )
 
 func (f TSelectFile) keysPath() string { return filepath.Join(f.Dir, f.Name+KeysFileExtension) }
@@ -200,33 +205,33 @@ func openSelectSessions(files []TSelectFile) string {
 	return first
 }
 
-// read loads the session's .keys file: "local;canonical" lines, or with the
-// preferred alias as a third column (a bare key is
-// a canonical one, its local key the preferred alias). Old keys are mapped to
-// their entry.
-func (s *TSelectSession) read() {
-	s.entries = map[string]*TSelectEntry{}
-	s.order, s.unknown, s.changes = nil, nil, 0
-	data, err := os.ReadFile(s.File.keysPath())
+// tKeysFile is a .keys file as a Select tab reads it: canonical keys in the file's order,
+// their local keys, and the lines whose entry the library does not know.
+type tKeysFile struct {
+	order   []string
+	local   map[string]string
+	unknown []string
+	mod     time.Time // the file's modification time ("" when it is missing)
+	size    int64
+}
+
+// readKeysForSelect reads a .keys file: "local;canonical" lines, or with the preferred
+// alias as a third column (a bare key is a canonical one; its local key is "" here). Old
+// keys are mapped to their entry.
+func readKeysForSelect(path string) tKeysFile {
+	kf := tKeysFile{local: map[string]string{}}
+	if fi, err := os.Stat(path); err == nil {
+		kf.mod, kf.size = fi.ModTime(), fi.Size()
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return kf
 	}
 	ro, err := openReadOnly()
 	if err != nil {
-		return
+		return kf
 	}
 	defer ro.Close()
-	resolve := func(key string) string {
-		var n int
-		if ro.QueryRow(`SELECT COUNT(*) FROM bib_entries WHERE entry_key = ? AND field = 'entrytype'`, key).Scan(&n) == nil && n > 0 {
-			return key
-		}
-		var canonical string
-		if ro.QueryRow(`SELECT key FROM old_keys WHERE alias = ?`, key).Scan(&canonical) == nil {
-			return canonical
-		}
-		return ""
-	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -236,17 +241,101 @@ func (s *TSelectSession) read() {
 		if !paired {
 			canonical, local = local, ""
 		}
-		key := resolve(canonical)
-		if key == "" || s.entries[key] != nil {
-			s.unknown = append(s.unknown, line)
+		key := agentResolveKey(ro, canonical)
+		if key == "" {
+			kf.unknown = append(kf.unknown, line)
 			continue
 		}
+		if _, dup := kf.local[key]; dup {
+			kf.unknown = append(kf.unknown, line)
+			continue
+		}
+		kf.local[key] = local
+		kf.order = append(kf.order, key)
+	}
+	return kf
+}
+
+// read loads the session's .keys file.
+func (s *TSelectSession) read() {
+	s.entries = map[string]*TSelectEntry{}
+	s.order, s.unknown, s.changes = nil, nil, 0
+	s.touched = map[string]bool{}
+	kf := readKeysForSelect(s.File.keysPath())
+	s.unknown = kf.unknown
+	for _, key := range kf.order {
+		local := kf.local[key]
 		if local == "" {
 			local = s.newLocal(key)
 		}
+		kf.local[key] = local
 		s.entries[key] = &TSelectEntry{Local: local, State: selectOn}
 		s.order = append(s.order, key)
 	}
+	s.base = kf
+}
+
+// mergeFromFile takes in what someone else changed in the .keys file since the tab read
+// or saved it (Erik, 2026-12-04: another Claude session added keys, and a save here
+// overwrote them): keys added there are ticked here, keys removed there are dropped here,
+// a new local key there is taken; an entry ticked or unticked here since the last save
+// keeps what was done here. The lines of unknown entries are the file's. It tells whether
+// anything changed (s.mu held).
+func (s *TSelectSession) mergeFromFile() bool {
+	path := s.File.keysPath()
+	var mod time.Time
+	var size int64
+	if fi, err := os.Stat(path); err == nil {
+		mod, size = fi.ModTime(), fi.Size()
+	}
+	if mod.Equal(s.base.mod) && size == s.base.size {
+		return false
+	}
+	now := readKeysForSelect(path)
+	for _, key := range now.order {
+		if now.local[key] == "" {
+			now.local[key] = s.newLocal(key)
+		}
+	}
+	changed, added, removed := false, 0, 0
+	for _, key := range now.order {
+		local := now.local[key]
+		if was, had := s.base.local[key]; (had && was == local) || s.touched[key] {
+			continue
+		}
+		if e := s.entries[key]; e != nil {
+			e.Local, e.State = local, selectOn
+		} else {
+			s.entries[key] = &TSelectEntry{Local: local, State: selectOn}
+			s.order = append(s.order, key)
+			added++
+		}
+		changed = true
+	}
+	for key := range s.base.local {
+		if _, still := now.local[key]; !still && !s.touched[key] && s.entries[key] != nil {
+			delete(s.entries, key)
+			s.removeFromOrder(key)
+			changed = true
+			removed++
+		}
+	}
+	if strings.Join(now.unknown, "\n") != strings.Join(s.unknown, "\n") {
+		s.unknown = now.unknown
+		changed = true
+	}
+	s.base = now
+	if changed {
+		s.edits++
+		s.external++
+		if added+removed > 0 {
+			s.outside = fmt.Sprintf("Taken in from %s at %s: %d added, %d removed outside this tab.",
+				filepath.Base(path), time.Now().Format("15:04:05"), added, removed)
+		}
+		fmt.Fprintf(os.Stderr, "%s  select: %s changed outside the tab (%d added, %d removed); taken in\n",
+			time.Now().Format(time.DateTime), path, added, removed)
+	}
+	return changed
 }
 
 // preferredAlias is an entry's preferred alias ("" when it has none).
@@ -301,8 +390,12 @@ func (s *TSelectSession) toggle(key string) (int, error) {
 		}
 		ro.Close()
 	}
+	keysFileMu.Lock()
+	defer keysFileMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.mergeFromFile()
+	s.touched[key] = true
 	e := s.entries[key]
 	switch {
 	case e != nil && e.State == selectOn:
@@ -365,8 +458,11 @@ func (s *TSelectSession) state(key string) int {
 // unknown entries; the kept (blue) ones are dropped. The old file is kept as
 // .keys.old.
 func (s *TSelectSession) save() error {
+	keysFileMu.Lock()
+	defer keysFileMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.mergeFromFile()
 	var b strings.Builder
 	var order []string
 	preferred := preferredAliases(s.order)
@@ -400,6 +496,15 @@ func (s *TSelectSession) save() error {
 	}
 	s.order, s.changes = order, 0
 	s.edits++
+	s.touched, s.outside = map[string]bool{}, ""
+	s.base = tKeysFile{local: map[string]string{}, unknown: s.unknown}
+	for _, key := range order {
+		s.base.order = append(s.base.order, key)
+		s.base.local[key] = s.entries[key].Local
+	}
+	if fi, err := os.Stat(path); err == nil {
+		s.base.mod, s.base.size = fi.ModTime(), fi.Size()
+	}
 	s.message = fmt.Sprintf("Saved %s (%d entries) at %s.", filepath.Base(path), len(order), time.Now().Format("15:04:05"))
 	fmt.Fprintf(os.Stderr, "%s  select: saved %s (%d entries)\n", time.Now().Format(time.DateTime), path, len(order))
 	return nil
@@ -429,17 +534,22 @@ type TSelectInfo struct {
 	Changes  int    `json:"changes"`
 	Message  string `json:"message"`
 	Git      bool   `json:"git,omitempty"` // the files are in a git repository: Git Push
+	External int    `json:"external"`      // changes taken in from the .keys file
+	Outside  string `json:"outside"`       // what was taken in last
 }
 
 func (s *TSelectSession) info() TSelectInfo {
+	keysFileMu.Lock()
+	defer keysFileMu.Unlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.mergeFromFile()
 	s.gitOnce.Do(func() {
 		out, err := exec.Command("git", "-C", s.File.Dir, "rev-parse", "--is-inside-work-tree").Output()
 		s.git = err == nil && strings.TrimSpace(string(out)) == "true"
 	})
 	info := TSelectInfo{ID: s.ID, Name: s.File.Name, Dir: tildePath(s.File.Dir), Unknown: len(s.unknown),
-		Changes: s.changes, Message: s.message, Git: s.git}
+		Changes: s.changes, Message: s.message, Git: s.git, External: s.external, Outside: s.outside}
 	for _, e := range s.entries {
 		if e.State == selectOn {
 			info.Selected++

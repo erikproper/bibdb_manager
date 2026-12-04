@@ -93,7 +93,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -197,6 +197,31 @@ var mcpTools = []TMCPTool{
 			"reason":   map[string]any{"type": "string", "description": "why these rows"},
 			"evidence": map[string]any{"type": "string", "description": "where they were seen (e.g. the .bbl file and its lines)"},
 		}}},
+	{"bib_select_keys", "Add entries to a paper's .keys file (the keys its .bib file is made of), or take them out. Never edit a .keys file yourself: the web UI's Select tab would overwrite your lines; this tool writes the file as the app does, and an open Select tab takes the change in. A key may be a global key, alias, old key or the DBLP key of a library entry; it is added under its preferred alias, the local key to cite it with (answered per key). A publication the library lacks is not added (not_found): find it with bib_dblp, add it with bib_add_entry, then call this again. The .bib file gets the change at the next sync: run `bibdb_manager -sync` in the folder.",
+		map[string]any{"type": "object", "required": []string{"folder"}, "properties": map[string]any{
+			"folder": map[string]any{"type": "string", "description": "the paper's folder (with bib.config and its .keys file)"},
+			"name":   map[string]any{"type": "string", "description": "which .keys file, when the folder has several (the bib file's name, e.g. references)"},
+			"keys":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries to add"},
+			"remove": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries to take out"},
+		}}},
+	{"bib_report_app_problem", "Report a problem with this app itself (not with the library's data: that is bib_report_suspect): a tool that refuses what it should take, an answer that is wrong or misleading, a tool that is missing or too slow, an error you cannot get past. A development session fixes it structurally, with the person's go-ahead. Give what you tried (tool, sent), what came back (answer), what you expected, and why it matters for your task (context). Report it as soon as you meet it, then carry on as well as you can.",
+		map[string]any{"type": "object", "required": []string{"summary"}, "properties": map[string]any{
+			"summary":  map[string]any{"type": "string", "description": "the problem in one line"},
+			"tool":     map[string]any{"type": "string", "description": "the tool you used (e.g. bib_propose)"},
+			"sent":     map[string]any{"type": "string", "description": "what you sent (the arguments)"},
+			"answer":   map[string]any{"type": "string", "description": "what came back (the answer or error)"},
+			"expected": map[string]any{"type": "string", "description": "what you expected"},
+			"evidence": map[string]any{"type": "string", "description": "context: your task, why it matters"},
+			"keys":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries involved, if any"},
+		}}},
+	{"bib_app_problems", "The problems with this app reported so far (latest first), by state: open, fixed (note: in which version) or declined (note: why). Check before reporting one, and to see whether one you reported is fixed.",
+		mcpObject(map[string][2]string{"state": {"string", "open, fixed or declined"}})},
+	{"bib_app_problem", "Settle a reported problem with the app (for a development session, once the person agreed): state fixed (note: the version that fixes it), declined (note: why) or open.",
+		mcpObject(map[string][2]string{
+			"id":    {"string", "the problem (a…)"},
+			"state": {"string", "fixed, declined or open"},
+			"note":  {"string", "fixed: the version; declined: why"},
+		})},
 	{"bib_wait", "Wait for the person to answer in the web UI's Dialogue tab, instead of asking them to say \"continue\": returns once no job has an open question and the proposal named (id) is no longer open or being applied, or when the time is up (default 300 s, at most 600 s; then call it again). Call it right after a proposal or link asks a question, or after asking the person to review a proposal; then read the outcome (it includes the proposal) and carry on.",
 		mcpObject(map[string][2]string{
 			"id":      {"string", "a proposal (p…) to wait for, too"},
