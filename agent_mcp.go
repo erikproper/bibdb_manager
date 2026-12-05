@@ -93,7 +93,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -203,6 +203,13 @@ var mcpTools = []TMCPTool{
 			"name":   map[string]any{"type": "string", "description": "which .keys file, when the folder has several (the bib file's name, e.g. references)"},
 			"keys":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries to add"},
 			"remove": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries to take out"},
+		}}},
+	{"bib_field_overrides", "A paper's field overrides: per entry, a field written differently in the paper's bib file than the library has it (the library itself is not changed), e.g. to squeeze the bib file for a page limit: a shorter title or booktitle, a note left out. Without rows: the overrides there are. Each row: key (the paper's local key, or a global key/alias), field, value (\"\" leaves the field out of the bib file); delete \"yes\" removes that override. Kept in <bib file name>.fields; setting one turns field_overrides on in bib.config. Applied last, after the general rules (shorten, shorten_proceeding_titles, ignore_fields_file, clip_contributors), at the next sync: run `bibdb_manager -sync` in the folder. Keep each value a correct reference; prefer the general rules (and bib_propose_table_rows for title_abbreviations) over many overrides.",
+		map[string]any{"type": "object", "required": []string{"folder"}, "properties": map[string]any{
+			"folder": map[string]any{"type": "string", "description": "the paper's folder (with bib.config)"},
+			"name":   map[string]any{"type": "string", "description": "which bib file (a name of bib.config's file_names), when there are several"},
+			"rows": map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}},
+				"description": "each: key, field, value; or key, field, delete: yes"},
 		}}},
 	{"bib_report_app_problem", "Report a problem with this app itself (not with the library's data: that is bib_report_suspect): a tool that refuses what it should take, an answer that is wrong or misleading, a tool that is missing or too slow, an error you cannot get past. A development session fixes it structurally, with the person's go-ahead. Give what you tried (tool, sent), what came back (answer), what you expected, and why it matters for your task (context). Report it as soon as you meet it, then carry on as well as you can.",
 		map[string]any{"type": "object", "required": []string{"summary"}, "properties": map[string]any{
@@ -329,7 +336,10 @@ func handleMCP(msg mcpMessage) (any, *mcpError) {
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "bibdb_manager", "version": AppVersion},
 			"instructions": "The BibTeX library of " + bibTeXBaseName + ". You read it; you change nothing yourself: bib_propose proposes changes, which the person reviews in the web UI. Identify entries by their global key (EP-…); " +
-				"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text.",
+				"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text. " +
+				"A paper's references are its .keys file: change it with bib_select_keys, then run bibdb_manager -sync in its folder. " +
+				"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
+				"When a tool is missing, refuses what it should take or falls short, report it with bib_report_app_problem: a development session improves the app. Then carry on as well as you can.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil

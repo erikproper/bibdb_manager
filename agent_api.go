@@ -126,6 +126,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"app_problems":       agentAppProblems,
 	"app_problem":        agentAppProblem,
 	"select_keys":        agentSelectKeys,
+	"field_overrides":    agentFieldOverrides,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:

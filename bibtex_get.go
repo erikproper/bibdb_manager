@@ -69,6 +69,7 @@ type TBibGetConfig struct {
 	UrldateAsNote       bool     `json:"urldate_as_note"`
 	ToAppearAsNote      bool     `json:"to_appear_as_note"`  // follow: an entry with toappear gets "To appear" in its note
 	IgnoreFieldsFile    string   `json:"ignore_fields_file"` // follow: a CSV next to bib.config, "<type>;<field>" per line (type * for all): such fields are not written
+	FieldOverrides      bool     `json:"field_overrides"`    // follow: <file name>.fields next to bib.config, "<key>;<field>;<value>" per line: applied last (field_overrides.go)
 	ClipContributors    int      `json:"clip_contributors"`  // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
 	Hyphenations        bool     `json:"hyphenations"`       // insert \- hints from global_folder/hyphenations.csv
 	HarvestTransfer     string   `json:"harvest_transfer"`   // harvest: base name of target bib to append resolved keys into
@@ -85,6 +86,8 @@ type TBibGetConfig struct {
 	// Runtime-only: the fields not written, per entry type ("*": every type), from
 	// ignore_fields_file.
 	ignoredFields map[string]map[string]bool
+	// Runtime-only: the overrides of field_overrides_file.
+	fieldOverrides *TFieldOverrides
 	// Runtime-only: the tables shorten_proceeding_titles uses.
 	procTitles *TProceedingsTitles
 }
@@ -156,6 +159,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"to_appear_as_note", json.RawMessage(`true`)},
 		{"clip_contributors", json.RawMessage(`0`)},
 		{"ignore_fields_file", json.RawMessage(`""`)},
+		{"field_overrides", json.RawMessage(`false`)},
 		{"hyphenations", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
@@ -918,9 +922,19 @@ func (l *TBibTeXLibrary) entryGetString(
 	}
 
 	isSubset := cfg.Mode == "subset"
+	noteOverridden := false
 
 	for _, field := range BibTeXAllowedEntryFields[entry.EntryType()].Set().ElementsSorted() {
 		if field == EntryTypeField {
+			continue
+		}
+		if ov, has := cfg.fieldOverrides.get(canonicalKey, outputKey, field); has { // field_overrides_file: last word
+			if field == "note" {
+				noteOverridden = true
+			}
+			if ov != "" {
+				result += FormatBibTeXFieldAssignment("", field, ov)
+			}
 			continue
 		}
 		if cfg.ignoredFields[entry.EntryType()][field] || cfg.ignoredFields["*"][field] {
@@ -1054,7 +1068,7 @@ func (l *TBibTeXLibrary) entryGetString(
 		result += FormatBibTeXFieldAssignment("", field, mapped)
 	}
 
-	if urldateNote != "" {
+	if urldateNote != "" && !noteOverridden {
 		result += FormatBibTeXFieldAssignment("", "note", urldateNote)
 	}
 
@@ -1265,6 +1279,9 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 	if cfg.IgnoreFieldsFile != "" {
 		cfg.ignoredFields = readIgnoreFieldsFile(resolveRelative(cfg.IgnoreFieldsFile))
 	}
+	if cfg.FieldOverrides && cfg.Mode == "follow" {
+		cfg.fieldOverrides = readFieldOverrides(resolveRelative(cfg.FileName + FieldOverridesExtension))
+	}
 
 	var hyphenations THyphenations
 	if cfg.Hyphenations {
@@ -1451,6 +1468,7 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 	for _, ap := range autoParents {
 		writeOneEntry(ap.canonicalKey, ap.localKey, "")
 	}
+	cfg.fieldOverrides.reportUnused()
 
 	// Trailing format block: group definitions.
 	// For BibDesk: emit @comment{BibDesk Static Groups{...}} (subset-only; entry-based groups
@@ -1697,6 +1715,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.ToAppearAsNote = false // the toappear field is written as it is
 		cfg.ClipContributors = 0
 		cfg.IgnoreFieldsFile = ""
+		cfg.FieldOverrides = false
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false
