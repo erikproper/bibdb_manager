@@ -1590,29 +1590,29 @@ func (l *TBibTeXLibrary) IsKnownKey(key string) bool {
 	return bibEntryExists(key) || l.OldKeys.Has(key) || isContributor
 }
 
-// Generate a new key based on the ForwardKeyTime.
+// issuedKeys are the keys NewKey handed out in this run: a key is not in the library until
+// its entry is written, and a parent made while its child is being added (a DBLP volume, for
+// its paper) must not get the child's key (v30.321: six volumes took their paper's key,
+// and the papers went missing).
+var issuedKeys = map[string]bool{}
+
+// NewKey is a key not used yet: from ForwardKeyTime, or, as keys may not lie in the future,
+// from BackwardKeyTime going back. Never the same key twice in a run.
 func (l *TBibTeXLibrary) NewKey() string {
 	var key string
-
-	// We're not allowed to move into the future.
-	if ForwardKeyTime.After(time.Now()) {
-		// If we can't move forward, then look for a free key in the past
-		for key = KeyFromTime(BackwardKeyTime); l.IsKnownKey(key); {
-			// Move backward in time
-			BackwardKeyTime = BackwardKeyTime.Add(time.Duration(-1) * time.Second)
-
-			// Create the actual new key
+	for {
+		if ForwardKeyTime.After(time.Now()) {
 			key = KeyFromTime(BackwardKeyTime)
+			BackwardKeyTime = BackwardKeyTime.Add(-time.Second)
+		} else {
+			key = KeyFromTime(ForwardKeyTime)
+			ForwardKeyTime = ForwardKeyTime.Add(time.Second)
 		}
-	} else {
-		// Create the actual new key
-		key = KeyFromTime(ForwardKeyTime)
-
-		// Move to the next time for which we can generate a key.
-		ForwardKeyTime = ForwardKeyTime.Add(time.Second)
+		if !issuedKeys[key] && !l.IsKnownKey(key) {
+			issuedKeys[key] = true
+			return key
+		}
 	}
-
-	return key
 }
 
 /*
