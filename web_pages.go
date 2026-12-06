@@ -1402,6 +1402,10 @@ class SearchView {
       el.selonly.onclick = () => { this.only = !this.only; el.selonly.classList.toggle("on", this.only); this.reload(); };
       el.grid.addEventListener("click", (e) => { const t = e.target.closest(".mtick"); if (t) { e.stopPropagation(); this.memberClick(t, e.shiftKey); } });
       q("selclose").onclick = () => this.closeSelect();
+      const del = document.createElement("button"); del.className = "plain"; del.textContent = "Delete group";
+      del.title = "Delete this group: its entries are taken out of it (they stay in the library), and the rules no longer mention it";
+      q("selclose").before(del);
+      del.onclick = () => this.deleteGroup();
       this.memberInfo();
     }
   }
@@ -1572,6 +1576,24 @@ class SearchView {
     }
     this.memberInfo();
     groupsChanged();
+  }
+  async deleteGroup() {
+    const g = this.grp, say = (m) => { this.el.selmsg.textContent = m; };
+    let p;
+    try { p = await get("/api/groupdelete?group=" + encodeURIComponent(g), "json"); } catch (e) { lost(e); return; }
+    if (p.error) { say(p.error); return; }
+    const rules = p.changes.length ? "\n\nThe rules change (the old ones are kept):\n" + p.changes.join("\n") : "\n\nThe rules do not mention it.";
+    if (!confirm("Delete the group " + g + "?\n\n" + p.members + " entr" + (p.members === 1 ? "y is" : "ies are") +
+      " taken out of it; they stay in the library." + rules)) return;
+    say("Deleting…");
+    try {
+      const r = await fetch(BASE + "/api/groupdelete?group=" + encodeURIComponent(g), { method: "POST" });
+      if (!r.ok) throw new Error(await r.text());
+      const d = await awaitSave(await r.json(), say);
+      if (!d.ok) throw new Error(d.message || "not deleted");
+      toast(d.message || "Group " + g + " deleted.");
+      save("grouptabs", shownGroups().filter((n) => n !== g)); dropGroupTab(g); groupsChanged();
+    } catch (e) { lost(e); say(String(e.message || e)); }
   }
   paintMembers(list) {
     for (const i of list) { const t = this.el.grid.querySelector('tr[data-n="' + i + '"] .mtick'); if (t) t.outerHTML = this.memberHTML(this.rows[i].m); }

@@ -158,3 +158,42 @@ func doGroupMembers(args []string) {
 	bibEntriesModified = true
 	resultf("Group %s: %d added, %d taken out\n", req.Group, added, removed)
 }
+
+// handleGroupDelete deletes a group (POST /api/groupdelete?group=…: -delete_group, through
+// the save queue), after showing what goes (GET: its members, and the changes in the
+// rules; script_group_delete.go).
+func (w *TWebUI) handleGroupDelete(rw http.ResponseWriter, r *http.Request) {
+	group := strings.TrimSpace(r.FormValue("group"))
+	if group == "" {
+		http.Error(rw, "give the group", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodPost {
+		cwd, _ := os.Getwd()
+		v := &TWebSave{cmds: [][]string{{"-delete_group", group}}, dir: cwd, out: &collectSink{},
+			outcome: func(codes []int) (bool, string) {
+				groupMembersVersion.Add(1)
+				if len(codes) == 1 && codes[0] == 0 {
+					return true, "Group " + group + " deleted (see the Activity tab for the changes in the rules)."
+				}
+				return false, "Group " + group + " not deleted: see the Activity tab."
+			}}
+		w.answerSave(rw, v)
+		return
+	}
+	out := map[string]any{"group": group, "members": 0, "changes": []string{}}
+	if ro, err := openReadOnly(); err == nil {
+		var n int
+		ro.QueryRow(`SELECT COUNT(*) FROM bib_groups WHERE group_name = ?`, group).Scan(&n) //nolint:errcheck
+		out["members"] = n
+		ro.Close()
+	}
+	if data, err := os.ReadFile(libraryBase() + ScriptFilePath); err == nil {
+		if _, changes, err := scriptWithoutGroup(string(data), group); err != nil {
+			out["error"] = err.Error()
+		} else if changes != nil {
+			out["changes"] = changes
+		}
+	}
+	writeJSON(rw, out)
+}

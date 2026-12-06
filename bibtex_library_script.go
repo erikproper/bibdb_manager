@@ -44,16 +44,18 @@ const (
 )
 
 type scriptToken struct {
-	kind stok
-	val  string
-	line int
+	kind       stok
+	val        string
+	line       int
+	start, end int // rune offsets in the source (script_group_delete.go)
 }
 
 type scriptLexer struct {
-	src    []rune
-	pos    int
-	line   int
-	peeked *scriptToken
+	src     []rune
+	pos     int
+	line    int
+	peeked  *scriptToken
+	lastEnd int // the end of the last token taken (next)
 }
 
 func newScriptLexer(src string) *scriptLexer {
@@ -82,9 +84,12 @@ func (lx *scriptLexer) next() scriptToken {
 	if lx.peeked != nil {
 		t := *lx.peeked
 		lx.peeked = nil
+		lx.lastEnd = t.end
 		return t
 	}
-	return lx.scan()
+	t := lx.scan()
+	lx.lastEnd = t.end
+	return t
 }
 
 func (lx *scriptLexer) peek() scriptToken {
@@ -95,7 +100,16 @@ func (lx *scriptLexer) peek() scriptToken {
 	return *lx.peeked
 }
 
+// scan is the next token, with its offsets.
 func (lx *scriptLexer) scan() scriptToken {
+	lx.skipSpaceAndComments()
+	start := lx.pos
+	t := lx.scanToken()
+	t.start, t.end = start, lx.pos
+	return t
+}
+
+func (lx *scriptLexer) scanToken() scriptToken {
 	lx.skipSpaceAndComments()
 	if lx.pos >= len(lx.src) {
 		return scriptToken{kind: stokEOF, line: lx.line}
@@ -169,7 +183,8 @@ func (lx *scriptLexer) scan() scriptToken {
 			return scriptToken{kind: stokIdent, val: string(lx.src[start:lx.pos]), line: line}
 		}
 		lx.pos++ // skip unknown character
-		return lx.scan()
+		t := lx.scan()
+		return t
 	}
 }
 
@@ -177,25 +192,27 @@ func (lx *scriptLexer) scan() scriptToken {
 
 type scriptStmt interface{ isStmt() }
 
-type sBlock           struct{ stmts []scriptStmt }
-type sAddToGroup      struct{ group string }
+type sBlock struct{ stmts []scriptStmt }
+type sAddToGroup struct{ group string }
 type sRemoveFromGroup struct{ group string }
-type sIssueWarning    struct{ msg string }
+type sIssueWarning struct{ msg string }
 
 // Field actions (step 24): sanity rules as data. They change the entry's own fields
 // (not values inherited from a crossref parent).
 type sRemoveField struct{ field string }
 type sMoveField struct{ from, to string }
 type sSetField struct{ field, value string }
-type sIf              struct {
-	cond  scriptCond
-	then  scriptStmt
-	elifs []sElif
-	else_ scriptStmt
+type sIf struct {
+	cond   scriptCond
+	then   scriptStmt
+	elifs  []sElif
+	else_  scriptStmt
+	elseAt int // the offset of "else"
 }
 type sElif struct {
 	cond scriptCond
 	body scriptStmt
+	at   int // the offset of "elif"
 }
 
 func (*sBlock) isStmt()           {}
@@ -209,16 +226,31 @@ func (*sSetField) isStmt()        {}
 
 type scriptCond interface{ isCond() }
 
-type sCondAnd              struct{ left, right scriptCond }
-type sCondEntryType        struct{ entryType string }
-type sCondGroupSetAny      struct{ set string; negated bool }
+type sCondAnd struct{ left, right scriptCond }
+type sCondEntryType struct{ entryType string }
+type sCondGroupSetAny struct {
+	set     string
+	negated bool
+}
 type sCondGroupSetMultiple struct{ set string }
-type sCondInGroup          struct{ group string; negated bool }
-type sCondFieldIncludes    struct{ field, value string }
-type sCondFieldEquals      struct{ field, value string }
-type sCondFieldEmpty       struct{ field string; negated bool }
-type sCondFieldNumCmp      struct{ field, op string; value int }
-type sCondFieldMatches     struct{ field string; re *regexp.Regexp }
+type sCondInGroup struct {
+	group   string
+	negated bool
+}
+type sCondFieldIncludes struct{ field, value string }
+type sCondFieldEquals struct{ field, value string }
+type sCondFieldEmpty struct {
+	field   string
+	negated bool
+}
+type sCondFieldNumCmp struct {
+	field, op string
+	value     int
+}
+type sCondFieldMatches struct {
+	field string
+	re    *regexp.Regexp
+}
 
 func (*sCondAnd) isCond()              {}
 func (*sCondEntryType) isCond()        {}
@@ -232,9 +264,11 @@ func (*sCondFieldNumCmp) isCond()      {}
 func (*sCondFieldMatches) isCond()     {}
 
 type scriptProgram struct {
-	groupSets map[string][]string
-	rules     []*sIf
-	changes   int // group assignments added or removed during this run
+	groupSets    map[string][]string
+	groupRefs    []tScriptSpan       // the group names in group set definitions, with their offsets
+	spans        map[any]tScriptSpan // statements and conditions: their offsets in the source
+	rules        []*sIf
+	changes      int // group assignments added or removed during this run
 	fieldChanges int // fields removed, moved or set during this run
 }
 
@@ -243,6 +277,23 @@ type scriptProgram struct {
 type scriptParser struct {
 	lx     *scriptLexer
 	errors []string
+	spans  map[any]tScriptSpan
+}
+
+// tScriptSpan is a part of the source: [start, end) in runes; val, a group name.
+type tScriptSpan struct {
+	start, end int
+	val        string
+}
+
+// span notes where node lies: from start to the end of the last token taken.
+func (p *scriptParser) span(node any, start int) {
+	if p.spans == nil {
+		p.spans = map[any]tScriptSpan{}
+	}
+	if node != nil {
+		p.spans[node] = tScriptSpan{start: start, end: p.lx.lastEnd}
+	}
 }
 
 func (p *scriptParser) errorf(line int, format string, args ...any) {
@@ -288,7 +339,9 @@ func (p *scriptParser) parseProgram() *scriptProgram {
 		if p.is("define") {
 			p.parseDefine(prog)
 		} else if p.is("if") {
+			start := p.lx.peek().start
 			if rule := p.parseIf(); rule != nil {
+				p.span(rule, start)
 				prog.rules = append(prog.rules, rule)
 			}
 		} else {
@@ -296,6 +349,7 @@ func (p *scriptParser) parseProgram() *scriptProgram {
 		}
 		p.optSemi()
 	}
+	prog.spans = p.spans
 	return prog
 }
 
@@ -314,7 +368,9 @@ func (p *scriptParser) parseDefine(prog *scriptProgram) {
 	}
 	var groups []string
 	for p.lx.peek().kind == stokString {
-		groups = append(groups, p.lx.next().val)
+		t := p.lx.next()
+		groups = append(groups, t.val)
+		prog.groupRefs = append(prog.groupRefs, tScriptSpan{t.start, t.end, t.val})
 	}
 	prog.groupSets[name] = groups
 }
@@ -329,20 +385,29 @@ func (p *scriptParser) parseIf() *sIf {
 	}
 	node := &sIf{cond: cond, then: then}
 	for p.is("elif") {
-		p.lx.next()
+		at := p.lx.next().start
 		ec := p.parseCond()
 		p.eat("then")
 		eb := p.parseStmt()
-		node.elifs = append(node.elifs, sElif{ec, eb})
+		node.elifs = append(node.elifs, sElif{ec, eb, at})
 	}
 	if p.is("else") {
-		p.lx.next()
+		node.elseAt = p.lx.next().start
 		node.else_ = p.parseStmt()
 	}
 	return node
 }
 
 func (p *scriptParser) parseStmt() scriptStmt {
+	start := p.lx.peek().start
+	s := p.parseStmtAt()
+	if s != nil {
+		p.span(s, start)
+	}
+	return s
+}
+
+func (p *scriptParser) parseStmtAt() scriptStmt {
 	t := p.lx.peek()
 	switch {
 	case p.is("begin"):
@@ -461,16 +526,27 @@ func (p *scriptParser) parseIssue() scriptStmt {
 }
 
 func (p *scriptParser) parseCond() scriptCond {
+	start := p.lx.peek().start
 	left := p.parseSimpleCond()
 	for p.is("and") {
 		p.lx.next()
 		right := p.parseSimpleCond()
 		left = &sCondAnd{left, right}
+		p.span(left, start)
 	}
 	return left
 }
 
 func (p *scriptParser) parseSimpleCond() scriptCond {
+	start := p.lx.peek().start
+	c := p.parseSimpleCondAt()
+	if c != nil {
+		p.span(c, start)
+	}
+	return c
+}
+
+func (p *scriptParser) parseSimpleCondAt() scriptCond {
 	// Allow "is ..." as shorthand for "the entry is ..." in continuation clauses.
 	if p.is("is") {
 		return p.parseEntryCond()

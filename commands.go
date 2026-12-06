@@ -650,6 +650,18 @@ func init() {
 			},
 		},
 		{
+			name:     "delete_group",
+			kind:     commandWrite,
+			selected: func() bool { return cmdDeleteGroup },
+			run: func(args []string) {
+				if len(args) != 1 {
+					messageln("Usage: -delete_group <group>")
+					endRun(1)
+				}
+				doDeleteGroup(args)
+			},
+		},
+		{
 			name:     "remove_from_group",
 			kind:     commandWrite,
 			selected: func() bool { return cmdRemoveFromGroup },

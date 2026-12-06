@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.317"
+const AppVersion = "30.318"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -187,7 +187,7 @@ func loadMappingFiles() {
 	Library.ReadEntryFlagsFile()
 	Library.CheckFieldMappings()
 	Library.EnforceShortenInverses() // shorten_derived.go
-	EnforceDOIChecks()         // doi_check.go
+	EnforceDOIChecks()               // doi_check.go
 	Library.CheckNameFormConsistency()
 }
 
@@ -4229,6 +4229,7 @@ var (
 	cmdUseAliases               bool
 	cmdAddToGroup               bool
 	cmdRemoveFromGroup          bool
+	cmdDeleteGroup              bool
 	cmdSetGroups                bool
 	cmdSetField                 bool
 	cmdHarvestAbstracts         bool
@@ -4377,6 +4378,7 @@ func main() {
 	flag.BoolVar(&cmdMap, "map", false, "also record alias→key in the project map file (with -entry_key_alias)")
 	flag.BoolVar(&cmdAddToGroup, "add_to_group", false, "add an entry to a group: -add_to_group <key> <group>")
 	flag.BoolVar(&cmdRemoveFromGroup, "remove_from_group", false, "remove an entry from a group")
+	flag.BoolVar(&cmdDeleteGroup, "delete_group", false, "delete a group: -delete_group <group> (its entries taken out of it, the rules cleaned of it)")
 	flag.BoolVar(&cmdSetGroups, "set_groups", false, "set group membership: -set_groups <key> [+] <group>...")
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
