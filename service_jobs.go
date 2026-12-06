@@ -552,4 +552,5 @@ func (s *TService) loadAtStart() {
 	}
 	libraryNeedsAnswer.Store(false)
 	fmt.Fprintf(os.Stderr, "%s  library loaded\n", time.Now().Format(time.DateTime))
+	restoreSelectTabs()
 }

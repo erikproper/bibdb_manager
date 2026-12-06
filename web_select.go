@@ -197,6 +197,7 @@ func openSelectSessions(files []TSelectFile) string {
 			selectSessions[session.ID] = session
 			fmt.Fprintf(os.Stderr, "%s  select tab for %s (%d entries)\n", time.Now().Format(time.DateTime),
 				f.keysPath(), len(session.entries))
+			saveSelectTabsLocked()
 		}
 		if first == "" {
 			first = session.ID
@@ -740,6 +741,7 @@ func (w *TWebUI) handleSelect(rw http.ResponseWriter, r *http.Request) {
 		}
 		selectSessionsMu.Lock()
 		delete(selectSessions, id)
+		saveSelectTabsLocked()
 		selectSessionsMu.Unlock()
 		fmt.Fprintf(os.Stderr, "%s  select tab for %s closed\n", time.Now().Format(time.DateTime), s.File.keysPath())
 		rw.WriteHeader(http.StatusNoContent)

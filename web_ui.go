@@ -81,13 +81,11 @@ func (w *TWebUI) handleLive(rw http.ResponseWriter, r *http.Request) {
 }
 
 func newWebUI(s *TService) *TWebUI {
-	b := make([]byte, 16)
-	rand.Read(b) //nolint:errcheck
 	port := servicePort
 	if port == 0 {
 		port = defaultServicePort
 	}
-	return &TWebUI{service: s, token: hex.EncodeToString(b), port: port,
+	return &TWebUI{service: s, token: webToken(), port: port,
 		pages: template.Must(template.New("").Funcs(webTemplateFuncs()).Parse(webPages))}
 }
 
@@ -141,6 +139,10 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/frag/dblp", w.handleDBLPFrag)
 	mux.HandleFunc(prefix+"/api/stop", w.handleStop)
 	mux.HandleFunc(prefix+"/api/prefs", w.handlePrefs)
+	mux.HandleFunc(prefix+"/api/started", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Set("Cache-Control", "no-store")
+		fmt.Fprint(rw, w.started())
+	})
 	mux.HandleFunc(prefix+"/frag/edit/", w.handleEditFrag)
 	mux.HandleFunc(prefix+"/api/edit/", w.handleEditSave)
 	mux.HandleFunc(prefix+"/frag/editauthor/", w.handleEditAuthorFrag)
@@ -227,6 +229,7 @@ func openReadOnly() (*sql.DB, error) {
 func (w *TWebUI) render(rw http.ResponseWriter, name string, data map[string]any) {
 	data["Base"] = "/" + w.token
 	data["Library"] = bibTeXBaseName
+	data["Started"] = w.started()
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-store")
 	if err := w.pages.ExecuteTemplate(rw, name, data); err != nil {

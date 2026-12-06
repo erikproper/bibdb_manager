@@ -213,6 +213,10 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .prop:first-child { border-top: none; }
 .prop table td { font-size: 13px; vertical-align: top; }
 .prop td.pold { color: var(--muted, #777); white-space: pre-wrap; max-width: 260px; }
+.prop table { width: 100%; }
+.prop td.pold.long { max-width: none; width: 35%; }
+.prop td.pnew.long { width: 55%; }
+.prop td textarea { resize: vertical; line-height: 1.45; }
 .prop td input[type=text], .prop td textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 4px 6px;
        border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .prop .pprob { color: var(--danger); font-size: 12px; }
@@ -404,6 +408,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
 <script>
 "use strict";
 const BASE = "{{.Base}}";
+const STARTED = "{{.Started}}";
 const $ = (id) => document.getElementById(id);
 
 // ---- preferences: kept by the service in web_ui.json in the local DB folder ----
@@ -427,8 +432,26 @@ async function get(path, kind) {
 function lost(e) {
   if (e instanceof TypeError) {
     $("conn").textContent = stopped ? "service stopped" : "no connection to the service";
+    waitForService();
   }
 }
+// waitForService reloads the page once the service answers again after a restart (a new
+// start time; the address stays the same: web_restore.go), with its tabs.
+let waitingForService = false;
+function waitForService() {
+  if (waitingForService) return;
+  waitingForService = true;
+  const tick = setInterval(async () => {
+    try {
+      const r = await fetch(BASE + "/api/started", { cache: "no-store" });
+      if (!r.ok) return;
+      if ((await r.text()).trim() !== STARTED) { clearInterval(tick); location.reload(); return; }
+      clearInterval(tick); waitingForService = false; $("conn").textContent = ""; // the same service: a hiccup
+    } catch (err) { /* not back yet */ }
+  }, 2000);
+}
+// The Edit and Contributor tabs, kept across a restart (web_restore.go).
+function keepEditTabs() { save("edittabs", Object.keys(views).filter((n) => /^(edit|author)-/.test(n))); }
 
 // ---- tabs: all panels stay in the page, so each keeps its state ----
 const onShow = {}, timers = {};
@@ -723,11 +746,13 @@ async function loadProposals() {
 function proposalHTML(p) {
   const rows = p.rows.map((r, i) => {
     const long = r.field === "abstract" || (r.new || "").length > 80 || (r.old || "").length > 80;
-    const input = long ? '<textarea rows="4" data-v="' + i + '">' + esc(r.new) + "</textarea>" : '<input type="text" data-v="' + i + '" value="' + esc(r.new) + '">';
+    // A long value (an abstract) gets a wide, tall box: about 90 characters a line, at most 24 lines.
+    const lines = Math.min(24, Math.max(4, Math.ceil((r.new || "").length / 90) + 1));
+    const input = long ? '<textarea rows="' + lines + '" data-v="' + i + '">' + esc(r.new) + "</textarea>" : '<input type="text" data-v="' + i + '" value="' + esc(r.new) + '">';
     const usable = r.key || p.new_entry || p.table;
     return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (usable && !(r.problems || []).length ? " checked" : "") + (usable ? "" : " disabled") + "></td>" +
       "<td>" + (p.table ? esc(p.table.title) : r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry || p.table ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
-      '<td class="field">' + esc(r.field) + '</td><td class="pold">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + "</td><td>" + input +
+      '<td class="field">' + esc(r.field) + '</td><td class="pold' + (long ? " long" : "") + '">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + '</td><td class="pnew' + (long ? " long" : "") + '">' + input +
       ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
   }).join("");
   return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
@@ -1380,7 +1405,7 @@ class SearchView {
       // selection as it was): a click then brings the list to the selection as it is now.
       el.selonly.onclick = () => {
         if (this.only && this.onlyStale) this.markOnlyStale(false);
-        else { this.only = !this.only; el.selonly.classList.toggle("on", this.only); this.markOnlyStale(false); }
+        else { this.only = !this.only; el.selonly.classList.toggle("on", this.only); this.keepState(); this.markOnlyStale(false); }
         this.reload();
       };
       el.grid.addEventListener("click", (e) => { const t = e.target.closest(".tick"); if (t) { e.stopPropagation(); this.toggle(t); } });
@@ -1408,6 +1433,22 @@ class SearchView {
       del.onclick = () => this.deleteGroup();
       this.memberInfo();
     }
+    this.restoreState();
+  }
+  // The search, groups and sorting of this tab, kept across a restart (web_restore.go).
+  stateName() { return this.sel ? "sel-" + this.sel.id : this.grp ? "grp-" + this.grp : "search"; }
+  keepState() {
+    const all = Object.assign({}, load("tabviews", {}));
+    all[this.stateName()] = { q: this.query, groups: [...this.groups], selSort: !!this.selSort, selDesc: !!this.selDesc, only: this.only };
+    save("tabviews", all);
+  }
+  restoreState() {
+    const st = load("tabviews", {})[this.stateName()];
+    if (!st) return;
+    this.query = st.q || ""; this.el.q.value = this.query;
+    this.groups = new Set(st.groups || []);
+    this.selSort = !!st.selSort; this.selDesc = !!st.selDesc;
+    if ((this.sel || this.grp) && typeof st.only === "boolean") { this.only = st.only; this.el.selonly.classList.toggle("on", this.only); }
   }
   show() {
     if (!this.started || this.seenLayout !== layoutVersion) { this.started = true; this.reload(); }
@@ -1507,7 +1548,7 @@ class SearchView {
   sortOn(c) {
     if (c === "sel" || c === "member") { // a Select or group tab's own sorting, not in the shared layout
       if (this.selSort) this.selDesc = !this.selDesc; else { this.selSort = true; this.selDesc = false; }
-      this.header(); this.fetchRows(true); return;
+      this.keepState(); this.header(); this.fetchRows(true); return;
     }
     this.selSort = false;
     if (layout.sort === c) layout.desc = !layout.desc;
@@ -1659,7 +1700,7 @@ class SearchView {
     } catch (e) { lost(e); if (my === this.gen) this.el.gridmore.textContent = String(e.message || e); }
     finally { if (my === this.gen) this.busy = false; }
   }
-  reload() { this.header(); this.el.gridbox.scrollTop = 0; this.fetchRows(true); }
+  reload() { this.keepState(); this.header(); this.el.gridbox.scrollTop = 0; this.fetchRows(true); }
   // refreshRows fetches the rows shown again (a new index), keeping the scroll position.
   async refreshRows() {
     if (this.only && this.onlyStale) return; // the Selection button (amber) brings it up to date
@@ -2281,6 +2322,7 @@ class EditView {
     if (b) b.remove();
     this.panel.remove();
     delete views[name];
+    keepEditTabs();
     if (current === name) showTab("search");
   }
   closeSelect() { this.close(); } // the × on the tab
@@ -2350,6 +2392,7 @@ class AuthorEditView {
     if (b) b.remove();
     this.panel.remove();
     delete views[name];
+    keepEditTabs();
     if (current === name) showTab("search");
   }
   closeSelect() { this.close(); }
@@ -2368,6 +2411,7 @@ function openEditAuthor(id) {
     panel.hidden = true;
     document.querySelector("main").appendChild(panel);
     views[name] = new AuthorEditView(panel, id);
+    keepEditTabs();
   }
   closePopup();
   showTab(name);
@@ -2388,6 +2432,7 @@ function openEdit(key, abstract) {
     panel.hidden = true;
     document.querySelector("main").appendChild(panel);
     views[name] = new EditView(panel, key);
+    keepEditTabs();
     if (abstract) views[name].wantAbstract = true;
   }
   closePopup();
@@ -2642,6 +2687,9 @@ layout.widths = Object.assign({}, layout.widths);
 views.search = new SearchView($("panel-search"), null);
 onShow.search = () => views.search.show();
 await refreshSelects();
+for (const n of load("edittabs", [])) { // the Edit and Contributor tabs open before a restart
+  if (n.startsWith("edit-")) openEdit(n.slice(5)); else if (n.startsWith("author-")) openEditAuthor(n.slice(7));
+}
 // #<tab>, or #entry:<key> (the Search tab with that entry's pop-up);
 // #<tab>/entry:<key> and #<tab>/author:<id>: that tab with the pop-up over it.
 const deep = location.hash.match(/^#(?:([^/]*)\/)?(entry|author):(.+)$/);

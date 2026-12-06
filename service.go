@@ -644,6 +644,7 @@ func (s *TService) stop(sink frameSink) {
 	}
 	s.listener.Close()
 	os.Remove(serviceSocketPath()) //nolint:errcheck
+	saveSelectTabsAtStop() // the Select tabs, with ticks not saved yet, for the next start (web_restore.go)
 	for {
 		s.mu.Lock()
 		busy, jobStop := s.busy, s.jobStop
