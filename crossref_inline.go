@@ -34,10 +34,15 @@ var crossrefNotInherited = map[string]bool{
 // crossrefDepth is how far up a chain of crossrefs fields are taken from.
 const crossrefDepth = 3
 
-// crossrefInherited are the fields entry takes from its crossref parents: field → value.
-func (l *TBibTeXLibrary) crossrefInherited(entry *TBibTeXEntry, cfg TBibGetConfig) map[string]string {
-	out := map[string]string{}
-	has := func(f string) bool { return entry.FieldValue(f) != "" || out[f] != "" }
+// crossrefInherited are the fields entry takes from its crossref parents: field → value,
+// and (final) those a parent has an override for in field_overrides (Erik, 2026-12-06: the
+// paper's erik.fields shortens the proceedings, "maass2025conceptual;booktitle;{ER} 2024";
+// taken over as they are, since they are what the paper wants written). An override with
+// an empty value: not taken over.
+func (l *TBibTeXLibrary) crossrefInherited(entry *TBibTeXEntry, cfg TBibGetConfig) (out, final map[string]string) {
+	out, final = map[string]string{}, map[string]string{}
+	taken := map[string]bool{}
+	has := func(f string) bool { return entry.FieldValue(f) != "" || taken[f] }
 	typ := entry.EntryType()
 	allowed := BibTeXAllowedEntryFields[typ].Set()
 	key := entry.FieldValue("crossref")
@@ -52,22 +57,33 @@ func (l *TBibTeXLibrary) crossrefInherited(entry *TBibTeXEntry, cfg TBibGetConfi
 		}
 		ptype := parent.EntryType()
 		ignored := func(f string) bool { return cfg.ignoredFields[ptype][f] || cfg.ignoredFields["*"][f] }
+		// take sets field f of entry from the parent's field pf: its override when it has one.
+		take := func(f, pf string) bool {
+			if ov, has := cfg.fieldOverrides.get(pk, pk, pf); has {
+				taken[f] = true
+				if ov != "" {
+					final[f] = ov
+				}
+				return true
+			}
+			if v := parent.FieldValue(pf); v != "" && !ignored(pf) {
+				out[f], taken[f] = v, true
+				return true
+			}
+			return false
+		}
 		if allowed.Contains("booktitle") && !has("booktitle") && BibTeXBookish.Contains(ptype) {
-			if v := parent.FieldValue("booktitle"); v != "" && !ignored("booktitle") {
-				out["booktitle"] = v
-			} else if v := parent.FieldValue("title"); v != "" {
-				out["booktitle"] = v
+			if !take("booktitle", "booktitle") {
+				take("booktitle", "title")
 			}
 		}
 		for _, f := range BibTeXAllowedEntryFields[ptype].Set().ElementsSorted() {
-			if f == EntryTypeField || crossrefNotInherited[f] || !allowed.Contains(f) || has(f) || ignored(f) {
+			if f == EntryTypeField || crossrefNotInherited[f] || !allowed.Contains(f) || has(f) {
 				continue
 			}
-			if v := parent.FieldValue(f); v != "" {
-				out[f] = v
-			}
+			take(f, f)
 		}
 		key = parent.FieldValue("crossref")
 	}
-	return out
+	return out, final
 }

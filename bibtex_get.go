@@ -925,9 +925,9 @@ func (l *TBibTeXLibrary) entryGetString(
 
 	isSubset := cfg.Mode == "subset"
 	noteOverridden := false
-	var inherited map[string]string // inline_crossrefs: the fields taken from its crossref parents
+	var inherited, inheritedFinal map[string]string // inline_crossrefs: the fields taken from its crossref parents
 	if cfg.InlineCrossrefs {
-		inherited = l.crossrefInherited(entry, cfg)
+		inherited, inheritedFinal = l.crossrefInherited(entry, cfg)
 	}
 
 	for _, field := range BibTeXAllowedEntryFields[entry.EntryType()].Set().ElementsSorted() {
@@ -941,6 +941,10 @@ func (l *TBibTeXLibrary) entryGetString(
 			if ov != "" {
 				result += FormatBibTeXFieldAssignment("", field, ov)
 			}
+			continue
+		}
+		if v, has := inheritedFinal[field]; has { // a parent's override, taken over as it is
+			result += FormatBibTeXFieldAssignment("", field, v)
 			continue
 		}
 		if cfg.ignoredFields[entry.EntryType()][field] || cfg.ignoredFields["*"][field] {

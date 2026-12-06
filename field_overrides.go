@@ -115,7 +115,7 @@ func readFieldOverrides(path string) *TFieldOverrides {
 	}
 	for i, o := range lines {
 		add(o.Key, o.Field, i)
-		if g := Library.MapEntryKey(o.Key); g != "" && g != o.Key {
+		if g := Library.entryKeyOf(o.Key); g != "" && g != o.Key { // an alias or old key: its entry
 			add(g, o.Field, i)
 		}
 	}
