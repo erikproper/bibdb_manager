@@ -197,6 +197,9 @@ func htmlEncodeNonASCII(s string) string {
 
 // texToHTML converts BibTeX field value TeX markup to clean HTML.
 func texToHTML(s string) string {
+	// \unicode{N}: the character itself (before < > are escaped: N may be one of them)
+	s = unicodeCommandsToText(s)
+
 	// A literal < or > is text, not markup ("<x: act> -- a web service …", Erik, 2026-12-01):
 	// escaped first, before this function adds tags of its own.
 	s = strings.ReplaceAll(s, "<", "&lt;")

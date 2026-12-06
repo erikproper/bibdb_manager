@@ -202,6 +202,7 @@ func (l *TBibTeXLibrary) ReadAddressMappings() {
 
 func (l *TBibTeXLibrary) ReadNameFormsFile() {
 	maybeMergeSpuriousContributors()
+	repairUnicodeContributorNames()
 	loadContributorsFromDb(l)
 	loadContributorIDOldiesFromDB(l)
 }

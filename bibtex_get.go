@@ -196,8 +196,13 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		return TBibGetConfig{}, false
 	}
 	if cfg.FileNames == "" {
-		messageln("bib.config: file_names is required")
-		return TBibGetConfig{}, false
+		// Without file_names, the folder's only .keys file is meant.
+		keys, _ := filepath.Glob("*" + KeysFileExtension)
+		if len(keys) != 1 {
+			messageln("bib.config: file_names is required (the folder has no single .keys file to take)")
+			return TBibGetConfig{}, false
+		}
+		cfg.FileNames = strings.TrimSuffix(keys[0], KeysFileExtension)
 	}
 	return cfg, true
 }
@@ -1754,7 +1759,12 @@ func readFileConfig(baseCfg TBibGetConfig, name, baseDir string) (TBibGetConfig,
 	cfg := baseCfg
 	cfg.FileName = name // default: file name matches config name
 
+	// A file named "bib" has no config of its own: bib.config is the folder's (FWF PI, 2026-12-07:
+	// read as the file's own, it lost its file_names at each sync, and the next sync failed).
 	rawData, err := os.ReadFile(cfgPath)
+	if name+ConfigFileExtension == "bib.config" {
+		err = os.ErrNotExist
+	}
 	if err != nil {
 		// No per-file config; default mode to "pull".
 		if cfg.Mode == "" {

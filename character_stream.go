@@ -219,7 +219,7 @@ func (c *TCharacterStream) NextCharacter() bool {
 		// outright). Escape it instead, the same fallback normaliseUnicodeRune uses for
 		// the same case in the post-parse normalisation pass.
 		if !mapped && c.textRunes[c.textRunesPosition] > 127 {
-			c.runeString = fmt.Sprintf(`\unicode{%d}`, c.textRunes[c.textRunesPosition])
+			c.runeString = normaliseUnicodeRune(c.textRunes[c.textRunesPosition]) // the Unicode map's LaTeX form, else \unicode{N}
 			mapped = true
 		}
 

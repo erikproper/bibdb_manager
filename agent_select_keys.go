@@ -198,7 +198,7 @@ func agentSelectKeys(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 
 	msg := fmt.Sprintf("%s: %d added, %d removed.", filepath.Base(path), len(added), len(removed))
 	if len(added)+len(removed) > 0 {
-		msg += " Cite an added entry with its local key. The .bib file gets the change at the next sync: run `bibdb_manager -sync` in the folder, or ask the person to press Sync in the Select tab. An open Select tab shows the change."
+		msg += " Cite an added entry with its local key. The .bib file gets the change at the next sync: run `" + syncCommand() + "` in the folder, or ask the person to press Sync in the Select tab. An open Select tab shows the change."
 	}
 	if len(notFound) > 0 {
 		msg += " Not in the library: " + strings.Join(notFound, ", ") + " (bib_dblp finds a publication in DBLP, bib_add_entry adds it; then call this again)."
@@ -217,4 +217,9 @@ func openSelectSessionFor(path string) *TSelectSession {
 		}
 	}
 	return nil
+}
+
+// syncCommand is the command that syncs a paper's folder with this library (run in the folder).
+func syncCommand() string {
+	return "bibdb_manager -base " + filepath.Join(bibTeXFolder, bibTeXBaseName) + " -sync"
 }

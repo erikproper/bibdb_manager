@@ -357,7 +357,7 @@ func agentFieldOverrides(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		msg += " field_overrides is off (bib.config, or the file's own <name>.config): a sync does not apply them (setting one turns it on)."
 	}
 	if set+deleted > 0 {
-		msg += " The bib file gets them at the next sync: run `bibdb_manager -sync` in the folder."
+		msg += " The bib file gets them at the next sync: run `" + syncCommand() + "` in the folder."
 	}
 	if lines == nil {
 		lines = []tFieldOverride{}
