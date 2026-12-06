@@ -43,7 +43,7 @@ import (
 // short form that maps to something else already is left as it is and named in one line
 // (publisher "{ACM}" → "ACM").
 func (l *TBibTeXLibrary) EnforceShortenInverses() {
-	added := 0
+	added, adjusted := 0, 0
 	var conflicts []string
 	for field, pairs := range loadShortenMappingsFromDb() {
 		if field == "author" || field == "editor" {
@@ -56,6 +56,14 @@ func (l *TBibTeXLibrary) EnforceShortenInverses() {
 			}
 			if cur, has := l.GenericFieldSourceToTarget[field][short]; has {
 				if cur != long && l.MapFieldValue(field, cur) != l.MapFieldValue(field, long) {
+					// The same value but for braces or case (Erik, 2026-12-06: "International
+					// Journal of e-Collaboration" against the library's "… {e-Collaboration}"):
+					// the row takes the library's form, else it never applies (shortening
+					// replaces the exact text), and this was said at every opening.
+					if shortFormKey(cur) == shortFormKey(long) && adjustShortenOriginal(field, long, cur) {
+						adjusted++
+						continue
+					}
 					conflicts = append(conflicts, fmt.Sprintf("%s %q → %q", field, short, cur))
 				}
 				continue
@@ -69,10 +77,25 @@ func (l *TBibTeXLibrary) EnforceShortenInverses() {
 	if added > 0 {
 		l.Progress("  Shortened values: %d short form(s) now map to their long form (Field mappings).", added)
 	}
+	if adjusted > 0 {
+		setTableDate("shorten_mappings", time.Now().UnixMicro())
+		l.Progress("  Shortened values: %d row(s) now have the long form as the library writes it (braces, case).", adjusted)
+	}
 	if len(conflicts) > 0 {
 		sort.Strings(conflicts)
 		l.Progress("  Shortened values whose short form maps to something else (left as they are): %s.", strings.Join(conflicts, "; "))
 	}
+}
+
+// adjustShortenOriginal gives the Shortened values row of field with original from the
+// original to: the row of to, when there is one already, is kept, and the row of from goes.
+func adjustShortenOriginal(field, from, to string) bool {
+	var n int
+	bibQueryRow(`SELECT COUNT(*) FROM shorten_mappings WHERE field = ? AND original = ?`, field, to).Scan(&n) //nolint:errcheck
+	if n > 0 {
+		return bibExec(`DELETE FROM shorten_mappings WHERE field = ? AND original = ?`, field, from) == nil
+	}
+	return bibExec(`UPDATE shorten_mappings SET original = ? WHERE field = ? AND original = ?`, to, field, from) == nil
 }
 
 // tShortForm is a derived short form, with the number of library entries whose DBLP
