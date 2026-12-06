@@ -55,6 +55,7 @@ func (l *TBibTeXLibrary) crossrefInherited(entry *TBibTeXEntry, cfg TBibGetConfi
 		if !parent.Exists() {
 			break
 		}
+		cfg.fieldOverrides.coverKey(pk) // its overrides serve the inlining: not "matched nothing"
 		ptype := parent.EntryType()
 		ignored := func(f string) bool { return cfg.ignoredFields[ptype][f] || cfg.ignoredFields["*"][f] }
 		// take sets field f of entry from the parent's field pf: its override when it has one.

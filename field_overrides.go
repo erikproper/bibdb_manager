@@ -141,6 +141,19 @@ func (f *TFieldOverrides) get(canonical, outputKey, field string) (string, bool)
 	return f.lines[i].Value, true
 }
 
+// coverKey counts the lines of key (a global key) as applied: a crossref parent whose
+// fields are inlined (inline_crossrefs), even those it was not asked for.
+func (f *TFieldOverrides) coverKey(key string) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	for _, i := range f.byKey[key] {
+		f.used[i] = true
+	}
+	f.mu.Unlock()
+}
+
 // fields are the overridden fields of an entry (outputKey, canonical).
 func (f *TFieldOverrides) fields(canonical, outputKey string) []string {
 	if f == nil {

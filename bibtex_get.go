@@ -51,34 +51,35 @@ func generatedByHeader() string {
 
 // TBibGetConfig mirrors the sync config JSON file.
 type TBibGetConfig struct {
-	Mode                string   `json:"mode"`                // "full", "pull", or "" (default = pull)
-	FileNames           string   `json:"file_names"`          // canonical: semicolon-separated list of file names
-	FileName            string   `json:"file_name,omitempty"` // legacy alias for file_names (read-only); also used programmatically for single-file ops
-	KeyMapping          bool     `json:"key_mapping"`         // true (default): use aliases from .keys; false: use canonical keys
-	IncludeDOI          bool     `json:"include_doi"`
-	IncludeISBN         bool     `json:"include_isbn"`
-	IncludeDblp         bool     `json:"include_dblp"`
-	IncludeResearchgate bool     `json:"include_researchgate"`
-	IncludeAbstract     bool     `json:"include_abstract"` // follow: default off; other modes always on
-	BiberMode           bool     `json:"biber_mode"`
-	Shorten             bool     `json:"shorten"`
-	ShortenFile         string   `json:"shorten_file"`
-	ShortenProcTitles   bool     `json:"shorten_proceeding_titles"` // follow: booktitles (inproceedings) and proceedings titles without their location, words abbreviated (proceedings_titles.go)
-	IncludeURL          bool     `json:"include_url"`
-	DefaultLangIDs      []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
-	UrldateAsNote       bool     `json:"urldate_as_note"`
-	ToAppearAsNote      bool     `json:"to_appear_as_note"`  // follow: an entry with toappear gets "To appear" in its note
-	IgnoreFieldsFile    string   `json:"ignore_fields_file"` // follow: a CSV next to bib.config, "<type>;<field>" per line (type * for all): such fields are not written
-	InlineCrossrefs     bool     `json:"inline_crossrefs"`   // follow: an entry gets the fields of its crossref parent, and no crossref (crossref_inline.go)
-	FieldOverrides      bool     `json:"field_overrides"`    // follow: <file name>.fields next to bib.config, "<key>;<field>;<value>" per line: applied last (field_overrides.go)
-	ClipContributors    int      `json:"clip_contributors"`  // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
-	Hyphenations        bool     `json:"hyphenations"`       // insert \- hints from global_folder/hyphenations.csv
-	HarvestTransfer     string   `json:"harvest_transfer"`   // harvest: base name of target bib to append resolved keys into
-	PruneResolved       bool     `json:"prune_resolved"`     // harvest: rewrite source bib keeping only pending/skip-content entries
-	TrustedSubset       bool     `json:"trusted_subset"`     // subset: apply changes/adds/deletes without confirmation
-	PDFFiles            string   `json:"pdf_files"`          // subset/full: "" | "global" | "local"
-	Format              string   `json:"format"`             // output dialect: "bibdesk" (default) | "jabref"
-	SyncGroups          []string `json:"groups"`             // group names to sync to main DB; all others stay local
+	Mode                   string   `json:"mode"`                // "full", "pull", or "" (default = pull)
+	FileNames              string   `json:"file_names"`          // canonical: semicolon-separated list of file names
+	FileName               string   `json:"file_name,omitempty"` // legacy alias for file_names (read-only); also used programmatically for single-file ops
+	KeyMapping             bool     `json:"key_mapping"`         // true (default): use aliases from .keys; false: use canonical keys
+	IncludeDOI             bool     `json:"include_doi"`
+	IncludeISBN            bool     `json:"include_isbn"`
+	IncludeDblp            bool     `json:"include_dblp"`
+	IncludeResearchgate    bool     `json:"include_researchgate"`
+	IncludeAbstract        bool     `json:"include_abstract"` // follow: default off; other modes always on
+	BiberMode              bool     `json:"biber_mode"`
+	Shorten                bool     `json:"shorten"`
+	ShortenFile            string   `json:"shorten_file"`
+	ShortenProcTitles      bool     `json:"shorten_proceeding_titles"` // follow: booktitles (inproceedings) and proceedings titles without their location, words abbreviated (proceedings_titles.go)
+	IncludeURL             bool     `json:"include_url"`
+	DefaultLangIDs         []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
+	UrldateAsNote          bool     `json:"urldate_as_note"`
+	ToAppearAsNote         bool     `json:"to_appear_as_note"`            // follow: an entry with toappear gets "To appear" in its note
+	IgnoreFieldsFile       string   `json:"ignore_fields_file"`           // follow: a CSV next to bib.config, "<type>;<field>" per line (type * for all): such fields are not written
+	ShortenContribInitials bool     `json:"shorten_contributor_initials"` // follow: the First part of authors' and editors' names as initials (name_initials.go)
+	InlineCrossrefs        bool     `json:"inline_crossrefs"`             // follow: an entry gets the fields of its crossref parent, and no crossref (crossref_inline.go)
+	FieldOverrides         bool     `json:"field_overrides"`              // follow: <file name>.fields next to bib.config, "<key>;<field>;<value>" per line: applied last (field_overrides.go)
+	ClipContributors       int      `json:"clip_contributors"`            // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
+	Hyphenations           bool     `json:"hyphenations"`                 // insert \- hints from global_folder/hyphenations.csv
+	HarvestTransfer        string   `json:"harvest_transfer"`             // harvest: base name of target bib to append resolved keys into
+	PruneResolved          bool     `json:"prune_resolved"`               // harvest: rewrite source bib keeping only pending/skip-content entries
+	TrustedSubset          bool     `json:"trusted_subset"`               // subset: apply changes/adds/deletes without confirmation
+	PDFFiles               string   `json:"pdf_files"`                    // subset/full: "" | "global" | "local"
+	Format                 string   `json:"format"`                       // output dialect: "bibdesk" (default) | "jabref"
+	SyncGroups             []string `json:"groups"`                       // group names to sync to main DB; all others stay local
 
 	// Runtime-only (not serialised): all group assignments per canonical key, pre-built
 	// from the .sync state before the write phase. When non-nil, entryGetString uses this
@@ -162,6 +163,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"ignore_fields_file", json.RawMessage(`""`)},
 		{"field_overrides", json.RawMessage(`false`)},
 		{"inline_crossrefs", json.RawMessage(`false`)},
+		{"shorten_contributor_initials", json.RawMessage(`false`)},
 		{"hyphenations", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
@@ -1059,6 +1061,11 @@ func (l *TBibTeXLibrary) entryGetString(
 		}
 
 		mapped := l.MapEntryFieldValue(canonicalKey, field, value)
+		// initials after the mappings: a name mapping would take "Proper, H. A." back to the
+		// full name.
+		if cfg.ShortenContribInitials && (field == "author" || field == "editor") {
+			mapped = nameInitials(mapped)
+		}
 		// Shortening after the field mappings: a mapping "LNCS" → "Lecture Notes in Computer
 		// Science" undid the short form (Erik, 2026-12-02: the series kept popping up).
 		if cfg.Shorten {
@@ -1730,6 +1737,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.IgnoreFieldsFile = ""
 		cfg.FieldOverrides = false
 		cfg.InlineCrossrefs = false
+		cfg.ShortenContribInitials = false
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false

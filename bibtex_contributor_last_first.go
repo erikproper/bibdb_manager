@@ -135,6 +135,9 @@ var nameGenerations = map[string]bool{"Jr": true, "Sr": true, "Jun": true, "Sen"
 func (l *TBibTeXLibrary) lastFirstName(name string) string {
 	lf := bibtexLastFirst(name)
 	if lf == "" {
+		lf = vonInFront(name) // "Souza, Rodrigo Santos de" → "de Souza, Rodrigo Santos"
+	}
+	if lf == "" {
 		return name
 	}
 	if _, held := l.NameToContributorID[lf]; held {
@@ -218,6 +221,9 @@ func doNamesLastFirst() {
 	for _, c := range all {
 		lf := bibtexLastFirst(c.name)
 		if lf == "" {
+			lf = vonInFront(c.name) // the von part in front (bibtex_contributor_von_first.go)
+		}
+		if lf == "" {
 			continue
 		}
 		var others []string
@@ -260,6 +266,6 @@ func doNamesLastFirst() {
 			f.Close()
 		}
 	}
-	resultf("Contributors now stored \"Last, First\": %d; left as they were (another contributor holds that name: a homonym, or probably the same person): %d, see names_last_first.log.\n",
+	resultf("Contributors now stored \"von Last, First\": %d; left as they were (another contributor holds that name: a homonym, or probably the same person): %d, see names_last_first.log.\n",
 		changed, len(clashes))
 }
