@@ -69,6 +69,7 @@ type TBibGetConfig struct {
 	UrldateAsNote       bool     `json:"urldate_as_note"`
 	ToAppearAsNote      bool     `json:"to_appear_as_note"`  // follow: an entry with toappear gets "To appear" in its note
 	IgnoreFieldsFile    string   `json:"ignore_fields_file"` // follow: a CSV next to bib.config, "<type>;<field>" per line (type * for all): such fields are not written
+	InlineCrossrefs     bool     `json:"inline_crossrefs"`   // follow: an entry gets the fields of its crossref parent, and no crossref (crossref_inline.go)
 	FieldOverrides      bool     `json:"field_overrides"`    // follow: <file name>.fields next to bib.config, "<key>;<field>;<value>" per line: applied last (field_overrides.go)
 	ClipContributors    int      `json:"clip_contributors"`  // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
 	Hyphenations        bool     `json:"hyphenations"`       // insert \- hints from global_folder/hyphenations.csv
@@ -160,6 +161,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"clip_contributors", json.RawMessage(`0`)},
 		{"ignore_fields_file", json.RawMessage(`""`)},
 		{"field_overrides", json.RawMessage(`false`)},
+		{"inline_crossrefs", json.RawMessage(`false`)},
 		{"hyphenations", json.RawMessage(`false`)},
 		{"harvest_transfer", json.RawMessage(`""`)},
 		{"prune_resolved", json.RawMessage(`false`)},
@@ -923,6 +925,10 @@ func (l *TBibTeXLibrary) entryGetString(
 
 	isSubset := cfg.Mode == "subset"
 	noteOverridden := false
+	var inherited map[string]string // inline_crossrefs: the fields taken from its crossref parents
+	if cfg.InlineCrossrefs {
+		inherited = l.crossrefInherited(entry, cfg)
+	}
 
 	for _, field := range BibTeXAllowedEntryFields[entry.EntryType()].Set().ElementsSorted() {
 		if field == EntryTypeField {
@@ -1008,6 +1014,9 @@ func (l *TBibTeXLibrary) entryGetString(
 		}
 
 		value := entry.FieldValue(field)
+		if value == "" {
+			value = inherited[field]
+		}
 		if field == "langid" && !isSubset {
 			value = syncLangID(cfg.DefaultLangIDs, value)
 		}
@@ -1039,7 +1048,7 @@ func (l *TBibTeXLibrary) entryGetString(
 		// crossref: write the local key directly — skip MapEntryFieldValue because
 		// it would resolve the local key back to the canonical via MapEntryKey.
 		if field == "crossref" {
-			if crossrefLocalKey != "" {
+			if crossrefLocalKey != "" && !cfg.InlineCrossrefs {
 				result += FormatBibTeXFieldAssignment("", field, crossrefLocalKey)
 			}
 			continue
@@ -1341,7 +1350,7 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 	}
 	for _, resolved := range allCoveredCanonicalsIncludingExtras {
 		crossref := Library.EntryFieldValueity(resolved, "crossref")
-		if crossref == "" {
+		if crossref == "" || cfg.InlineCrossrefs { // inline_crossrefs: no parents needed
 			continue
 		}
 		resolvedCrossref := Library.MapEntryKey(crossref)
@@ -1716,6 +1725,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.ClipContributors = 0
 		cfg.IgnoreFieldsFile = ""
 		cfg.FieldOverrides = false
+		cfg.InlineCrossrefs = false
 		cfg.DefaultLangIDs = nil
 		cfg.BiberMode = false
 		cfg.Shorten = false

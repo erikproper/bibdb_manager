@@ -181,16 +181,18 @@ func (f *TFieldOverrides) reportUnused() {
 
 // agentFieldOverridesFile is the overrides file of the paper in folder: <name>.fields, for
 // the bib file name of bib.config's file_names (or its only one). on tells whether
-// field_overrides is on; with create, it is turned on in bib.config (named: it was off).
-func agentFieldOverridesFile(folder, name string, create bool) (path string, on, named bool, err error) {
+// field_overrides is on (bib.config, overlaid by the file's own <name>.config, as a sync
+// reads them); with create, it is turned on where the setting belongs: <name>.config when
+// there is one, else bib.config (turnedOn: the one it was turned on in).
+func agentFieldOverridesFile(folder, name string, create bool) (path string, on bool, turnedOn string, err error) {
 	cfgPath := filepath.Join(folder, "bib.config")
 	data, err := os.ReadFile(cfgPath)
 	if err != nil {
-		return "", false, false, fmt.Errorf("field_overrides: no bib.config in %s", folder)
+		return "", false, "", fmt.Errorf("field_overrides: no bib.config in %s", folder)
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return "", false, false, fmt.Errorf("field_overrides: cannot read bib.config: %v", err)
+		return "", false, "", fmt.Errorf("field_overrides: cannot read bib.config: %v", err)
 	}
 	var files string
 	json.Unmarshal(raw["file_names"], &files) //nolint:errcheck
@@ -211,23 +213,35 @@ func agentFieldOverridesFile(folder, name string, create bool) (path string, on,
 			found = found || n == name
 		}
 		if !found {
-			return "", false, false, fmt.Errorf("field_overrides: %s is not among the file_names in bib.config (%s)", name, strings.Join(names, ", "))
+			return "", false, "", fmt.Errorf("field_overrides: %s is not among the file_names in bib.config (%s)", name, strings.Join(names, ", "))
 		}
 	case len(names) == 1:
 		name = names[0]
 	default:
-		return "", false, false, fmt.Errorf("field_overrides: give name, one of the file_names in bib.config: %s", strings.Join(names, ", "))
+		return "", false, "", fmt.Errorf("field_overrides: give name, one of the file_names in bib.config: %s", strings.Join(names, ", "))
 	}
+	// The setting: in the file's own <name>.config when it has one (it overlays bib.config).
+	setPath, setRaw := cfgPath, raw
 	json.Unmarshal(raw[fieldOverridesConfigKey], &on) //nolint:errcheck
-	if !on && create {
-		raw[fieldOverridesConfigKey] = json.RawMessage(`true`)
-		out, _ := json.MarshalIndent(raw, "", "  ")
-		if err := os.WriteFile(cfgPath, append(out, '\n'), 0o644); err != nil {
-			return "", false, false, fmt.Errorf("field_overrides: cannot write bib.config: %v", err)
+	ownPath := filepath.Join(folder, name+ConfigFileExtension)
+	if ownData, err := os.ReadFile(ownPath); err == nil {
+		var own map[string]json.RawMessage
+		if json.Unmarshal(ownData, &own) == nil {
+			setPath, setRaw = ownPath, own
+			if v, has := own[fieldOverridesConfigKey]; has {
+				json.Unmarshal(v, &on) //nolint:errcheck
+			}
 		}
-		on, named = true, true
 	}
-	return filepath.Join(folder, name+FieldOverridesExtension), on, named, nil
+	if !on && create {
+		setRaw[fieldOverridesConfigKey] = json.RawMessage(`true`)
+		out, _ := json.MarshalIndent(setRaw, "", "  ")
+		if err := os.WriteFile(setPath, append(out, '\n'), 0o644); err != nil {
+			return "", false, "", fmt.Errorf("field_overrides: cannot write %s: %v", filepath.Base(setPath), err)
+		}
+		on, turnedOn = true, filepath.Base(setPath)
+	}
+	return filepath.Join(folder, name+FieldOverridesExtension), on, turnedOn, nil
 }
 
 // agentLocalKeys are the local key → global key pairs of the folder's .keys files.
@@ -247,7 +261,7 @@ func agentFieldOverrides(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		return nil, fmt.Errorf("field_overrides: give folder (the paper's folder, with bib.config)")
 	}
 	changing := len(a.Rows) > 0
-	path, on, named, err := agentFieldOverridesFile(a.Folder, a.Name, changing)
+	path, on, turnedOn, err := agentFieldOverridesFile(a.Folder, a.Name, changing)
 	if err != nil {
 		return nil, err
 	}
@@ -324,10 +338,10 @@ func agentFieldOverrides(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		}
 	}
 	msg := fmt.Sprintf("%s: %d override(s); %d set, %d deleted.", filepath.Base(path), len(lines), set, deleted)
-	if named {
-		msg += " bib.config now has field_overrides on."
+	if turnedOn != "" {
+		msg += " " + turnedOn + " now has field_overrides on."
 	} else if !on {
-		msg += " field_overrides is off in bib.config: a sync does not apply them (setting one turns it on)."
+		msg += " field_overrides is off (bib.config, or the file's own <name>.config): a sync does not apply them (setting one turns it on)."
 	}
 	if set+deleted > 0 {
 		msg += " The bib file gets them at the next sync: run `bibdb_manager -sync` in the folder."
