@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,6 +136,12 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 	}
 	needsWriteBack := migrateRawConfigFileNames(rawMap)
 	if renameLegacyConfigKeys(rawMap) {
+		needsWriteBack = true
+	}
+	if changed, err := renameReservedBibNames(".", rawMap); err != nil {
+		messageln("bib.config:", err)
+		return TBibGetConfig{}, false
+	} else if changed {
 		needsWriteBack = true
 	}
 
@@ -808,7 +815,6 @@ var biberEditionOrdinals = map[string]string{
 	"6th": "6", "7th": "7", "8th": "8", "9th": "9", "10th": "10",
 }
 
-// applyBiberMode converts month and edition values to biber-friendly form.
 // jabrefEscapePath escapes a file path for use inside a JabRef file = {:path:type} field.
 // Backslash, colon and semicolon must be escaped with a preceding backslash.
 func jabrefEscapePath(path string) string {
@@ -818,7 +824,19 @@ func jabrefEscapePath(path string) string {
 	return path
 }
 
+// reBiberDotless is an accent on a dotless i or j (\"\i, \'{\i}, \u\i, …).
+var reBiberDotless = regexp.MustCompile(`(\\[^a-zA-Z\s{}\\]|\\[uvHcdbkr]\s*)(?:\{\\([ij])\}|\\([ij])([^a-zA-Z]|$))`)
+
+// applyBiberMode converts values to biber-friendly form: month and edition values, and
+// an accent on a dotless i or j (Erik, 2026-12-07: biber turned {\"\i} into a dotless ı
+// plus a combining ¨, which pdfLaTeX cannot typeset; on a plain i biber gives the one
+// character ï).
 func applyBiberMode(field, value string) string {
+	if strings.Contains(value, `\i`) || strings.Contains(value, `\j`) {
+		for next := reBiberDotless.ReplaceAllString(value, "${1}{${2}${3}}${4}"); next != value; next = reBiberDotless.ReplaceAllString(value, "${1}{${2}${3}}${4}") {
+			value = next // again: a match takes the character after it, which may start the next one
+		}
+	}
 	switch field {
 	case "month":
 		if abbr, ok := biberMonth[value]; ok {

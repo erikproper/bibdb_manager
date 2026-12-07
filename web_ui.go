@@ -156,6 +156,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/pdfup/", w.handlePDFUpload)
 	mux.HandleFunc(prefix+"/api/pdfremove/", w.handlePDFRemove)
 	mux.HandleFunc(prefix+"/api/pdfundo/", w.handlePDFUndo)
+	mux.HandleFunc(prefix+"/api/pdfsplit/", w.handlePDFSplit)
 	// Any other address (e.g. the bare http://localhost:<port>/): say how to get
 	// in, without giving the token away.
 	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
@@ -685,6 +686,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"HasAbstract": hasAbstract,
 		"AIAgents":    aiAgents(),
 		"Others":      otherAbstracts,
+		"SplitOpen":   splitOpenCount(ro, key),
 	})
 }
 

@@ -34,6 +34,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -230,6 +231,7 @@ type TAIRequest struct {
 	Ended    time.Time `json:"ended,omitzero"`
 	State    string    `json:"state"` // running, done, failed
 	Proposal string    `json:"proposal,omitempty"`
+	Keys     []string  `json:"keys,omitempty"` // the entries its proposal is about, when not Key (a volume's papers)
 	Said     string    `json:"said,omitempty"` // the AI's last words
 
 	job *TJob // its entry in the Activity tab
@@ -249,6 +251,11 @@ func startAIAbstract(agentID, key string) (*TAIRequest, error) {
 // startAI gives the AI a task about key, in the background; kind and what name it in the
 // lists; a proposal with a row for key (for field, when given) is taken as its outcome.
 func startAI(agentID, key, kind, what, prompt, field string) (*TAIRequest, error) {
+	return startAIFor(agentID, key, kind, what, prompt, field, nil)
+}
+
+// startAIFor is startAI, its outcome a proposal with a row for one of keys (nil: key).
+func startAIFor(agentID, key, kind, what, prompt, field string, keys []string) (*TAIRequest, error) {
 	ai, ok := aiAgentByID(agentID)
 	if !ok {
 		return nil, fmt.Errorf("no such AI is set up (%q): install Claude Code or ChatGPT, or set ai_agents / ai_command in the settings", agentID)
@@ -274,7 +281,7 @@ func startAI(agentID, key, kind, what, prompt, field string) (*TAIRequest, error
 		return nil, fmt.Errorf("%d requests to the AI run already; try again when one is done", running)
 	}
 	aiCount++
-	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: kind, What: what, Field: field, Agent: agent, Started: time.Now(), State: "running"}
+	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: kind, What: what, Field: field, Keys: keys, Agent: agent, Started: time.Now(), State: "running"}
 	aiRequests = append(aiRequests, req)
 	if len(aiRequests) > 50 {
 		aiRequests = aiRequests[len(aiRequests)-50:]
@@ -303,7 +310,7 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 	for _, p := range proposals {
 		if p.Created.After(req.Started) {
 			for _, row := range p.Rows {
-				if row.Key == req.Key && (req.Field == "" || row.Field == req.Field) {
+				if (row.Key == req.Key || slices.Contains(req.Keys, row.Key)) && (req.Field == "" || row.Field == req.Field) {
 					proposal = p.ID
 				}
 			}

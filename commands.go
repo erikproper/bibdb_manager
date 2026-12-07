@@ -601,6 +601,18 @@ func init() {
 			},
 		},
 		{
+			name:     "cut_pdf",
+			kind:     commandWrite,
+			selected: func() bool { return cmdCutPDF },
+			run: func(args []string) {
+				if len(args) != 2 {
+					messageln("Usage: -cut_pdf <key> <first>-<last>")
+					endRun(1)
+				}
+				doCutPDF(args)
+			},
+		},
+		{
 			name:     "link_dblp",
 			kind:     commandWrite,
 			selected: func() bool { return cmdLinkDblp },
