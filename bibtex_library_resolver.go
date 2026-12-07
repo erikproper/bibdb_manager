@@ -128,6 +128,18 @@ func (l *TBibTeXLibrary) ResolveFieldValue(key, challengeKey, field, challengeRa
 		return challenge
 	}
 
+	// Two access dates: the most recent visit wins, without a question (Erik,
+	// 2026-12-07). Both are normalised to YYYY-MM-DD, which orders as strings; a value
+	// that is no such date (normalisation could not read it) is still asked.
+	isDateOrEmpty := func(s string) bool { return s == "" || IsValidDate(s) }
+	if field == "urldate" && !forceInteractive && isDateOrEmpty(current) && isDateOrEmpty(challenge) {
+		if challenge > current {
+			l.setLineage(key, field, challenge, sourceFromChallengeKey(challengeKey), false)
+			return challenge
+		}
+		return current
+	}
+
 	if field == "url" && l.IsRedundantURL(challenge, key) {
 		return ""
 	}
