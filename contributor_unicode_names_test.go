@@ -27,6 +27,9 @@ func TestCanonicalAccents(t *testing.T) {
 		`{\"u}ber {\o}`:            `{\"u}ber {\o}`,
 		`\cc x`:                    `\cc x`,
 		`plain`:                    `plain`,
+		`Gan{\\c c}arski`:          `Gan{\c{c}}arski`,
+		`C{\\'e}sar`:               `C{\'e}sar`,
+		`Bari{\\v s}i{\\'c}`:       `Bari{\v{s}}i{\'c}`,
 	} {
 		if got := canonicalAccents(in); got != want {
 			t.Errorf("canonicalAccents(%q) = %q, want %q", in, got, want)

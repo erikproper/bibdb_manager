@@ -60,6 +60,7 @@ func unicodeCommandsToText(s string) string {
 // two contributors of one Jerzy {\'S}wi{\k{a}}tek): a letter command takes its letter in braces
 // ({\c c} → {\c{c}}), a symbol accent takes it without ({\'{e}} → {\'e}).
 var (
+	reDoubledAccent       = regexp.MustCompile(`\\\\([a-zA-Z'"` + "`" + `^~=.])`) // \\c, \\' in a name: damaged, one backslash meant
 	reAccentLetterCommand = regexp.MustCompile(`\\([ckvuHdrb])(?:\s+([a-zA-Z])|\{([a-zA-Z])\})`)
 	reAccentSymbolBraced  = regexp.MustCompile(`\\(['"` + "`" + `^~=.])\{([a-zA-Z])\}`)
 )
@@ -69,8 +70,29 @@ func canonicalAccents(s string) string {
 	if !strings.Contains(s, `\`) {
 		return s
 	}
+	// A doubled backslash in a name is damage (a LaTeX line break; 2026-12-07: re-reading
+	// Gan{\\c c}arski broke the author list it was in): one backslash was meant.
+	s = reDoubledAccent.ReplaceAllString(s, `\${1}`)
 	s = reAccentLetterCommand.ReplaceAllString(s, `\${1}{${2}${3}}`)
 	return reAccentSymbolBraced.ReplaceAllString(s, `\${1}${2}`)
+}
+
+// nameSound tells whether a name can be read back as one name: balanced braces, no
+// doubled backslash.
+func nameSound(s string) bool {
+	depth := 0
+	for _, r := range s {
+		switch r {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0 && !strings.Contains(s, `\\`)
 }
 
 // canonicalName is a stored name in its one form: \unicode{N} mapped, accents canonical.
@@ -107,6 +129,10 @@ func repairUnicodeContributorNames() {
 		if name == r.b {
 			continue
 		}
+		if !nameSound(name) {
+			dbInteraction.Warning("Contributor %s (%s) is left as it is: its name in one form, %s, would not read back as one name", r.a, r.b, name)
+			continue
+		}
 		var other string
 		db.QueryRow(`SELECT id FROM contributors WHERE name = ? AND id <> ?`, name, r.a).Scan(&other) //nolint:errcheck
 		if other != "" {
@@ -118,7 +144,7 @@ func repairUnicodeContributorNames() {
 	}
 	// Their name forms.
 	for _, r := range read(`SELECT id, name FROM contributor_names WHERE name LIKE '%\%'`) {
-		if name := canonicalName(r.b); name != r.b {
+		if name := canonicalName(r.b); name != r.b && nameSound(name) {
 			dbExecSave("repair unicode names: contributor_names",
 				`INSERT OR IGNORE INTO contributor_names (id, name) VALUES (?, ?)`, r.a, name)
 			dbExecSave("repair unicode names: contributor_names", `DELETE FROM contributor_names WHERE id = ? AND name = ?`, r.a, r.b)
@@ -128,7 +154,7 @@ func repairUnicodeContributorNames() {
 	// The names as used in entries.
 	rows := read(`SELECT entry_key || char(31) || role || char(31) || position, name_used FROM entry_contributor_names WHERE name_used LIKE '%\%'`)
 	for _, r := range rows {
-		if name := canonicalName(r.b); name != r.b {
+		if name := canonicalName(r.b); name != r.b && nameSound(name) {
 			p := strings.Split(r.a, "\x1f")
 			dbExecSave("repair unicode names: entry_contributor_names",
 				`UPDATE entry_contributor_names SET name_used = ? WHERE entry_key = ? AND role = ? AND position = ?`, name, p[0], p[1], p[2])
