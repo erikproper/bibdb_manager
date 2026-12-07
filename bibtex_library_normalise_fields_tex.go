@@ -415,7 +415,7 @@ func NormaliseNamesString(l *TBibTeXLibrary, names string) string {
 	needsProtection := false
 	nextIsTokenOfSubTitle := false
 
-	l.TBibTeXTeX.TextString(ApplyLaTeXMap(names))
+	l.TBibTeXTeX.TextString(canonicalAccents(ApplyLaTeXMap(names))) // one accent form (contributor_unicode_names.go)
 	l.TBibTeXTeX.TeXSpacety()
 
 	for l.CollectTeXSpacety(&spacety) && l.CollectTeXToken(&token, false, &needsProtection, &nextIsTokenOfSubTitle) {

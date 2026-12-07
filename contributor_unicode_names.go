@@ -56,11 +56,32 @@ func unicodeCommandsToText(s string) string {
 	})
 }
 
-// repairUnicodeContributorNames maps the \unicode{N} in stored contributor names (see above).
+// Accent commands in one form, the Unicode map's (Erik, 2026-12-07: {\k a} and {\k{a}} made
+// two contributors of one Jerzy {\'S}wi{\k{a}}tek): a letter command takes its letter in braces
+// ({\c c} → {\c{c}}), a symbol accent takes it without ({\'{e}} → {\'e}).
+var (
+	reAccentLetterCommand = regexp.MustCompile(`\\([ckvuHdrb])(?:\s+([a-zA-Z])|\{([a-zA-Z])\})`)
+	reAccentSymbolBraced  = regexp.MustCompile(`\\(['"` + "`" + `^~=.])\{([a-zA-Z])\}`)
+)
+
+// canonicalAccents writes s's accent commands in the one form.
+func canonicalAccents(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	s = reAccentLetterCommand.ReplaceAllString(s, `\${1}{${2}${3}}`)
+	return reAccentSymbolBraced.ReplaceAllString(s, `\${1}${2}`)
+}
+
+// canonicalName is a stored name in its one form: \unicode{N} mapped, accents canonical.
+func canonicalName(s string) string { return canonicalAccents(mapUnicodeCommands(s)) }
+
+// repairUnicodeContributorNames maps the \unicode{N} in stored contributor names, and writes
+// their accents in the one form (see above).
 // A contributor whose repaired name is another contributor's is left as it is (a merge, for
 // the person to decide), and reported.
 func repairUnicodeContributorNames() {
-	if db == nil || len(normaliseUnicodeMap) == 0 {
+	if db == nil {
 		return
 	}
 	type tRow struct{ a, b string }
@@ -81,23 +102,23 @@ func repairUnicodeContributorNames() {
 	}
 	fixed := 0
 	// The contributors' own names.
-	for _, r := range read(`SELECT id, name FROM contributors WHERE name LIKE '%\unicode{%'`) {
-		name := mapUnicodeCommands(r.b)
+	for _, r := range read(`SELECT id, name FROM contributors WHERE name LIKE '%\%'`) {
+		name := canonicalName(r.b)
 		if name == r.b {
 			continue
 		}
 		var other string
 		db.QueryRow(`SELECT id FROM contributors WHERE name = ? AND id <> ?`, name, r.a).Scan(&other) //nolint:errcheck
 		if other != "" {
-			dbInteraction.Warning("Contributor %s (%s) is %s once its characters are mapped, the name of %s: merge them by hand", r.a, r.b, name, other)
+			dbInteraction.Warning("Contributor %s (%s) is %s once its characters are mapped and its accents written in one form, the name of %s: merge them by hand", r.a, r.b, name, other)
 			continue
 		}
 		dbExecSave("repair unicode names: contributors", `UPDATE contributors SET name = ? WHERE id = ?`, name, r.a)
 		fixed++
 	}
 	// Their name forms.
-	for _, r := range read(`SELECT id, name FROM contributor_names WHERE name LIKE '%\unicode{%'`) {
-		if name := mapUnicodeCommands(r.b); name != r.b {
+	for _, r := range read(`SELECT id, name FROM contributor_names WHERE name LIKE '%\%'`) {
+		if name := canonicalName(r.b); name != r.b {
 			dbExecSave("repair unicode names: contributor_names",
 				`INSERT OR IGNORE INTO contributor_names (id, name) VALUES (?, ?)`, r.a, name)
 			dbExecSave("repair unicode names: contributor_names", `DELETE FROM contributor_names WHERE id = ? AND name = ?`, r.a, r.b)
@@ -105,9 +126,9 @@ func repairUnicodeContributorNames() {
 		}
 	}
 	// The names as used in entries.
-	rows := read(`SELECT entry_key || char(31) || role || char(31) || position, name_used FROM entry_contributor_names WHERE name_used LIKE '%\unicode{%'`)
+	rows := read(`SELECT entry_key || char(31) || role || char(31) || position, name_used FROM entry_contributor_names WHERE name_used LIKE '%\%'`)
 	for _, r := range rows {
-		if name := mapUnicodeCommands(r.b); name != r.b {
+		if name := canonicalName(r.b); name != r.b {
 			p := strings.Split(r.a, "\x1f")
 			dbExecSave("repair unicode names: entry_contributor_names",
 				`UPDATE entry_contributor_names SET name_used = ? WHERE entry_key = ? AND role = ? AND position = ?`, name, p[0], p[1], p[2])
@@ -115,8 +136,8 @@ func repairUnicodeContributorNames() {
 		}
 	}
 	// Name mappings (alias → name).
-	for _, r := range read(`SELECT alias, name FROM name_mappings WHERE alias LIKE '%\unicode{%' OR name LIKE '%\unicode{%'`) {
-		alias, name := mapUnicodeCommands(r.a), mapUnicodeCommands(r.b)
+	for _, r := range read(`SELECT alias, name FROM name_mappings WHERE alias LIKE '%\%' OR name LIKE '%\%'`) {
+		alias, name := canonicalName(r.a), canonicalName(r.b)
 		if alias == r.a && name == r.b {
 			continue
 		}
@@ -127,6 +148,6 @@ func repairUnicodeContributorNames() {
 		fixed++
 	}
 	if fixed > 0 {
-		dbInteraction.Progress("Contributor names: %d with \\unicode{N} now in the LaTeX form of the Unicode map", fixed)
+		dbInteraction.Progress("Contributor names: %d now in the LaTeX form of the Unicode map (\\unicode{N} mapped, accents in one form)", fixed)
 	}
 }

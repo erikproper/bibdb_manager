@@ -16,3 +16,20 @@ func TestUnicodeCommands(t *testing.T) {
 		t.Errorf("texToHTML: %q", got)
 	}
 }
+
+func TestCanonicalAccents(t *testing.T) {
+	for in, want := range map[string]string{
+		`{\'S}wi{\k a}tek, Jerzy`:  `{\'S}wi{\k{a}}tek, Jerzy`,
+		`{\'S}wi{\k{a}}tek, Jerzy`: `{\'S}wi{\k{a}}tek, Jerzy`,
+		`Fran{\c c}ois`:            `Fran{\c{c}}ois`,
+		`Dvo{\v{r}}{\'{a}}k`:       `Dvo{\v{r}}{\'a}k`,
+		`B\u{a}dic\u{a}`:           `B\u{a}dic\u{a}`,
+		`{\"u}ber {\o}`:            `{\"u}ber {\o}`,
+		`\cc x`:                    `\cc x`,
+		`plain`:                    `plain`,
+	} {
+		if got := canonicalAccents(in); got != want {
+			t.Errorf("canonicalAccents(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
