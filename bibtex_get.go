@@ -838,9 +838,12 @@ func applyBiberMode(field, value string) string {
 		}
 	}
 	switch field {
-	case "month":
-		if abbr, ok := biberMonth[value]; ok {
-			return abbr
+	case "month": // any case (2026-12-07: "Aug", "Oct" stayed names); "Sept" too
+		v := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(value), "."))
+		for name, number := range biberMonth {
+			if strings.ToLower(name) == v || v == "sept" && number == "9" {
+				return number
+			}
 		}
 	case "edition":
 		if num, ok := biberEditionOrdinals[value]; ok {

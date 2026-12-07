@@ -61,3 +61,11 @@ func TestBiberDotless(t *testing.T) {
 		}
 	}
 }
+
+func TestBiberMonth(t *testing.T) {
+	for in, want := range map[string]string{"Aug": "8", "aug": "8", "August": "8", "OCT": "10", "Sept.": "9", "March - April": "March - April"} {
+		if got := applyBiberMode("month", in); got != want {
+			t.Errorf("month %q = %q, want %q", in, got, want)
+		}
+	}
+}
