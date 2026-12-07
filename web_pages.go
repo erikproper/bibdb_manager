@@ -318,6 +318,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <div class="card"><h2>PDF</h2><div class="actbtns">
         <button class="plain" data-action="get_pdfs" title="Download missing PDFs from the url fields ending in .pdf">Get from URL</button>
         <button class="plain" data-action="get_arxiv" title="Download missing PDFs of arXiv eprints from arXiv (one every 3 s; Stop when it is enough)">Get from arXiv</button>
+        {{range .AIAgents}}<button class="plain" data-action="split_volumes_{{.ID}}" title="Cut the papers' PDFs from their book's or proceedings' PDF: the page finder places what it can, and those are cut at once; {{.Name}} places the rest, volume by volume, each its proposal in the Dialogue tab (applying it cuts them)">Split books/proceedings, with {{.Name}}</button>{{else}}<button class="plain" data-action="split_volumes" title="Cut the papers' PDFs from their book's or proceedings' PDF: those the page finder places (no AI is set up for the rest)">Split books/proceedings</button>{{end}}
         <button class="plain" data-action="check_pdfs" title="Check the PDFs (health, own title, duplicates), going on where the last check stopped (Stop when it is enough)">Check</button>
         <button class="plain" data-action="check_pdfs_new" title="Check the PDFs from the first one again">Check from the start</button>
         <button class="plain" data-action="add_failed" title="Add the URLs of the last failed downloads to Bad URLs, so that Get skips them">Add failed</button></div>

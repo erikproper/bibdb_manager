@@ -458,6 +458,21 @@ func pdfSplitPlan(ro *sql.DB, parent string) (TSplitPlan, error) {
 		return plan, nil
 	}
 	splitPlace(children, pages)
+	printed := 0
+	for _, c := range children {
+		if from, to, ok := splitPrinted(c.Pages); ok {
+			printed += to - from + 1
+		}
+	}
+	placed := 0
+	for _, c := range children {
+		if c.First > 0 {
+			placed++
+		}
+	}
+	if placed == 0 && printed > 2*len(pages) {
+		plan.Problem = fmt.Sprintf("its PDF has %d pages, its papers without a PDF %d: front matter only, or another volume?", len(pages), printed)
+	}
 	for _, c := range children {
 		if c.First > 0 {
 			plan.Placed = append(plan.Placed, c)
@@ -730,4 +745,142 @@ func splitOpenCount(ro *sql.DB, key string) int {
 	}
 	children, _ := splitChildren(ro, key)
 	return len(children)
+}
+
+// --- all volumes (the Tasks tab) ---
+
+// splitVolumes are the volumes with a PDF and at least one child without one.
+func splitVolumes(ro *sql.DB) []string {
+	rows, err := ro.Query(`SELECT DISTINCT value FROM bib_entries WHERE field = 'crossref' ORDER BY value`)
+	if err != nil {
+		return nil
+	}
+	var parents []string
+	for rows.Next() {
+		var p string
+		if rows.Scan(&p) == nil && FileExists(entryPDFPath(p)) {
+			parents = append(parents, p)
+		}
+	}
+	rows.Close()
+	var out []string
+	for _, p := range parents {
+		if children, _ := splitChildren(ro, p); len(children) > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// doSplitVolumes is -split_volumes [<AI>]: every volume's PDF split into its papers' (Erik,
+// 2026-12-07: a "Split books/proceedings" task, one button per registered AI). The page
+// finder places what it can, and those are cut at once; with an AI, the volumes with
+// papers left open go to it one by one, in the background: each its proposal in the
+// Dialogue tab.
+func doSplitVolumes(args []string) {
+	agentID := ""
+	if len(args) > 0 {
+		agentID = args[0]
+		if _, ok := aiAgentByID(agentID); !ok {
+			messagef("split_volumes: no such AI is set up (%q)\n", agentID)
+			endRun(1)
+		}
+		if !inServiceJob {
+			messageln("split_volumes: an AI is asked only from the service (the web UI's Tasks tab)")
+			endRun(1)
+		}
+	}
+	if !openLibraryToReport() {
+		return
+	}
+	ro, err := openReadOnly()
+	if err != nil {
+		messagef("split_volumes: %v\n", err)
+		endRun(1)
+	}
+	volumes := splitVolumes(ro)
+	resultf("%d volumes with a PDF and papers without one\n", len(volumes))
+	type tOutcome struct {
+		plan TSplitPlan
+		cut  int
+	}
+	var outcomes []tOutcome
+	totalCut, totalOpen := 0, 0
+	for i, parent := range volumes {
+		if interrupted.Load() {
+			resultf("Stopped after %d volumes.\n", i)
+			break
+		}
+		plan, err := pdfSplitPlan(ro, parent)
+		if err != nil {
+			messagef("  %s: %v\n", parent, err)
+			continue
+		}
+		cut := 0
+		for _, c := range plan.Placed {
+			if err := cutChildPDF(parent, c.Key, c.First, c.Last); err != nil {
+				messagef("  not cut: %s: %v\n", c.Key, err)
+				continue
+			}
+			if Library.PDFFiles != nil {
+				Library.PDFFiles[c.Key] = true
+			}
+			cut++
+		}
+		totalCut += cut
+		totalOpen += len(plan.Open)
+		outcomes = append(outcomes, tOutcome{plan, cut})
+	}
+	ro.Close()
+	// Per volume, the ones with the most papers left open first: many open papers mean a
+	// wrong PDF, or front matter only.
+	sort.SliceStable(outcomes, func(i, j int) bool { return len(outcomes[i].plan.Open) > len(outcomes[j].plan.Open) })
+	var forAI []TSplitPlan
+	for _, o := range outcomes {
+		p := o.plan
+		line := fmt.Sprintf("%s: %d cut, %d open", p.Parent, o.cut, len(p.Open))
+		if p.Problem != "" {
+			line += ": " + p.Problem
+		} else if len(p.Open) > 0 && agentID != "" {
+			forAI = append(forAI, p)
+		}
+		resultln(line)
+	}
+	resultf("\n%d papers cut, %d left open.\n", totalCut, totalOpen)
+	if agentID != "" && len(forAI) > 0 {
+		ai, _ := aiAgentByID(agentID)
+		resultf("%d volumes with papers left open go to %s, one at a time: each its proposal in the Dialogue tab (the Activity tab follows them).\n", len(forAI), ai.Name)
+		go splitWithAI(agentID, forAI)
+	}
+}
+
+// splitWithAI asks the AI to place the open papers of each plan, one volume at a time.
+func splitWithAI(agentID string, plans []TSplitPlan) {
+	for _, plan := range plans {
+		keys := make([]string, len(plan.Open))
+		for i, c := range plan.Open {
+			keys[i] = c.Key
+		}
+		var req *TAIRequest
+		for {
+			var err error
+			req, err = startAIFor(agentID, plan.Parent, "pdf split", "Split of "+plan.Parent+": the papers the finder left open", pdfSplitPrompt(plan), PDFPagesField, keys)
+			if err == nil || !strings.Contains(err.Error(), "run already") {
+				break
+			}
+			time.Sleep(30 * time.Second) // other requests to the AI run: wait for a free place
+		}
+		if req == nil {
+			continue
+		}
+		for {
+			time.Sleep(15 * time.Second)
+			aiMu.Lock()
+			running := req.State == "running"
+			aiMu.Unlock()
+			if !running {
+				break
+			}
+		}
+	}
 }

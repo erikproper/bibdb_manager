@@ -601,6 +601,18 @@ func init() {
 			},
 		},
 		{
+			name:     "split_volumes",
+			kind:     commandWrite, // cuts PDFs into the files folder and the loaded library's list of them
+			selected: func() bool { return cmdSplitVolumes },
+			run: func(args []string) {
+				if len(args) > 1 {
+					messageln("Usage: -split_volumes [<AI>]")
+					endRun(1)
+				}
+				doSplitVolumes(args)
+			},
+		},
+		{
 			name:     "cut_pdf",
 			kind:     commandWrite,
 			selected: func() bool { return cmdCutPDF },

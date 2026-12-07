@@ -283,7 +283,7 @@ func (w *TWebUI) handleShell(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	w.render(rw, "shell", map[string]any{"Version": AppVersion, "ColoursLight": colourCSS(webColours.Light), "ColoursDark": colourCSS(webColours.Dark)})
+	w.render(rw, "shell", map[string]any{"Version": AppVersion, "AIAgents": aiAgents(), "ColoursLight": colourCSS(webColours.Light), "ColoursDark": colourCSS(webColours.Dark)})
 }
 
 // ---- status ----
