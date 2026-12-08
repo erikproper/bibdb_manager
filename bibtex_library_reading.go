@@ -165,6 +165,7 @@ func (l *TBibTeXLibrary) ReadKeyAliasesFile() {
 
 func (l *TBibTeXLibrary) ReadKeyNonDoublesFile() {
 	loadKeyNonDoublesFromDb(l)
+	loadEntryRelationsFromDb(l)
 }
 
 func (l *TBibTeXLibrary) ReadDblpParentFile() {

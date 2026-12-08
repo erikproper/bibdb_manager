@@ -1180,7 +1180,15 @@ func (l *TBibTeXLibrary) MaybeMergeEntries(sourceRAW, targetRAW string) {
 		if source != target && !l.NonDoubleEntries[source].Set().Contains(target) && !l.EvidenceForBeingDifferentEntries(source, target) {
 			about := TQuestion{Topic: "merge", Warning: "Found potential double entries",
 				Entries: []TQuestionEntry{l.questionEntryWithParent("First entry", source), l.questionEntryWithParent("Second entry", target)}}
-			if l.WarningYesNoQuestionAbout(about, "Merge these entries", "") {
+			answer := l.WarningQuestionOrderedAbout(about, "Merge these entries (y = merge, n = keep, v = versions of one work)", []string{"y", "n", "v"}, "")
+			if answer == "v" {
+				// Not doubles, but versions of one work (Erik, 2026-12-07): a preprint,
+				// an extended or journal version, …; recorded as a relation, which also
+				// makes them non-doubles. No kind chosen: as "keep".
+				if !l.askEntryRelation(about, source, target) && !l.QuitWasRequested() {
+					l.AddNonDoubleEntries(source, target)
+				}
+			} else if answer == "y" {
 				confirmed := true
 				// A "y" here is easy to fire off on autopilot when scanning a long
 				// run — differing years are the cheapest, most reliable signal that

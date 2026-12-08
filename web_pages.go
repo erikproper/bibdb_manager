@@ -83,6 +83,10 @@ button.plain { background: transparent; color: var(--primary); border: 1px solid
                padding: 4px 12px; font-size: 13px; cursor: pointer; }
 .chip { display: inline-block; padding: 2px 10px; border-radius: 12px; border: 1px solid var(--border);
         margin: 0 6px 6px 0; font-size: 13px; }
+.chip button.chipx { border: 0; background: none; padding: 0 0 0 5px; margin: 0; cursor: pointer; color: var(--muted); font-size: 13px; line-height: 1; }
+.chip button.chipx:hover { color: var(--text); }
+.chip.off { color: var(--muted); border-style: dashed; text-decoration: line-through; }
+.chip.off button.chipx { text-decoration: none; }
 .key { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .ref { line-height: 1.5; }
 .bib { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
@@ -995,10 +999,11 @@ function openQuestion() {
     return;
   }
   // A yes/no question: two buttons, named after what they do where the question says.
-  if (keys.every((k) => ["y", "n", "q"].includes(k)) && has("y") && has("n")) {
+  if (keys.every((k) => ["y", "n", "q", "v"].includes(k)) && has("y") && has("n")) {
     const merge = q.topic === "merge";
     showQuestion(d, html + '<div class="qtext">' + esc(q.text) + "</div>" +
       '<div class="qactions"><button class="action" data-qopt="y">' + (merge ? "Merge" : esc(cap(label("y")))) + '</button><button class="plain" data-qopt="n">' + (merge ? "Keep" : esc(cap(label("n")))) + "</button>" +
+      (has("v") ? '<button class="plain" data-qopt="v" title="Not doubles, but versions of one work (a preprint, an extended or journal version, …): choose which, next">Versions of one work…</button>' : "") +
       '<span style="flex:1"></span>' + stopButton(q) + "</div>");
     return;
   }
@@ -2552,6 +2557,10 @@ function open1(kind, id, title) {
 function openEntry(key) { open1("entry", key, key); }
 function closePopup() { stack = []; qOpen = false; $("overlay").classList.remove("open"); }
 $("mclose").onclick = closePopup;
+// Enter in an entry's "add to a group" field adds it.
+$("mbody").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && e.target.classList.contains("groupadd")) { e.preventDefault(); const b = e.target.nextElementSibling; if (b) b.click(); }
+});
 // In a pop-up's list of entries (an author's), a click on a row opens the entry,
 // but on its links and tick, and when it ends selecting text.
 $("mbody").addEventListener("click", (e) => {
@@ -2606,7 +2615,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overl
 
 // ---- clicks inside fragments ----
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
+  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -2641,6 +2650,36 @@ document.addEventListener("click", async (e) => {
   if (el.dataset.copy) {
     try { await navigator.clipboard.writeText(el.dataset.copy); toast("Copied: " + el.dataset.copy); }
     catch (err) { prompt("Copy the key:", el.dataset.copy); }
+    return;
+  }
+  // An entry's groups (its pop-up): a chip's × takes the entry out, and the chip stays,
+  // unselected, with + to put it back (Erik, 2026-12-08); the field and Add put it in a
+  // group, and the pop-up then shows the entry again. Saved as the Groups tab does.
+  if (el.dataset.groupin || el.dataset.groupout) {
+    const chip = el.closest(".chip"), out = chip ? !chip.classList.contains("off") : false;
+    const inp = chip ? null : el.parentElement.querySelector("input.groupadd");
+    const key = chip ? el.dataset.key : el.dataset.groupin;
+    const g = chip ? el.dataset.groupout : (inp ? inp.value.trim() : "");
+    if (!g) { if (inp) inp.focus(); return; }
+    el.disabled = true;
+    try {
+      const r = await fetch(BASE + "/api/group/" + encodeURIComponent(g), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(out ? { remove: [key] } : { add: [key] }) });
+      if (!r.ok) throw new Error(await r.text());
+      const d = await awaitSave(await r.json(), () => {});
+      if (!d.ok) throw new Error(d.message || "not saved");
+      toast(d.message || "Saved.");
+      groupsChanged();
+      if (chip) {
+        chip.classList.toggle("off", out);
+        el.textContent = out ? "+" : "×";
+        el.title = out ? "Put this entry back in the group " + g : "Take this entry out of the group " + g + " (the chip stays: put it back with +)";
+        el.disabled = false;
+      } else {
+        const top = stack[stack.length - 1];
+        if ($("overlay").classList.contains("open") && top) show(top);
+      }
+    } catch (err) { el.disabled = false; toast(String(err.message || err)); }
     return;
   }
   if (el.dataset.pdfremove) {
@@ -2759,10 +2798,13 @@ else showTab(location.hash.slice(1) || "search");
   <span style="flex:1"></span>
   <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
 {{if .Reference}}<div class="card ref">{{.Reference}}</div>{{else}}<p class="muted">The reference (HTML) shows once the library is loaded or the running job is done (the busy light is then green); open the entry again then.</p>{{end}}
-<div class="line"><span class="label">Groups</span>{{range .Groups}}<span class="chip">{{.}}</span>{{else}}<span class="muted">none</span>{{end}}</div>
+<div class="line"><span class="label">Groups</span>{{$gk := .Key}}{{range .Groups}}<span class="chip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$gk}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}
+  <input class="groupadd" list="entrygroups" placeholder="add to a group" autocomplete="off" style="width:200px"><button class="plain" data-groupin="{{.Key}}" title="Add this entry to the group typed (a new name makes a new group)">Add</button>
+  <datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
 {{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
 {{if .SplitOpen}}<div class="line"><span class="label">Papers</span><span class="muted">{{.SplitOpen}} without a PDF of their own</span>{{$sk := .Key}}{{range .AIAgents}}<button class="plain" data-pdfsplit="{{$sk}}" data-ai="{{.ID}}" title="Cut the papers' PDFs from this PDF: a page finder places what it can, and those are cut at once; {{.Name}} places the rest, its proposal comes to the Dialogue tab, and applying it cuts them">Split the PDF, with {{.Name}}</button>{{else}}<button class="plain" data-pdfsplit="{{$sk}}" title="Cut the papers' PDFs from this PDF: those the page finder places (no AI is set up for the rest)">Split the PDF</button>{{end}}</div>{{end}}
+{{if .Relations}}<div class="line"><span class="label">Versions</span><div>{{range .Relations}}<div style="margin:2px 0"><span class="muted">{{.Noun}}:</span> {{.Title}}{{if .Venue}}, <i>{{.Venue}}</i>{{end}}{{if .Year}}, {{.Year}}{{end}} <button class="plain" data-entry="{{.Key}}" title="Open {{.Key}}">Go there</button></div>{{end}}</div></div>{{end}}
 <div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{$k := .Key}}{{$has := .HasAbstract}}{{range .AIAgents}}<button class="plain" data-ai-abstract="{{$k}}" data-ai="{{.ID}}" title="Ask {{.Name}} to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask {{.Name}} to {{if $has}}improve it{{else}}suggest one{{end}}</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
 <div class="abscmp" hidden></div>
 <div class="card bib">

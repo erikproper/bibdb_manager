@@ -21,10 +21,12 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -196,4 +198,22 @@ func (w *TWebUI) handleGroupDelete(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(rw, out)
+}
+
+// webGroupNames are the library's groups but those in skip (an entry's own), for the
+// entry pop-up's "add to a group" field.
+func webGroupNames(ro *sql.DB, skip []string) []string {
+	var out []string
+	rows, err := ro.Query(`SELECT DISTINCT group_name FROM bib_groups ORDER BY group_name COLLATE NOCASE`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var g string
+		if rows.Scan(&g) == nil && !slices.Contains(skip, g) {
+			out = append(out, g)
+		}
+	}
+	return out
 }

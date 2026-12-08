@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.331"
+const AppVersion = "30.334"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4242,6 +4242,7 @@ var (
 	cmdAddEntry                 bool
 	cmdLinkDblp                 bool
 	cmdCutPDF                   bool
+	cmdRelate                   bool
 	cmdSplitVolumes             bool
 	cmdGroupMembers             bool
 	cmdRenameContributor        bool
@@ -4386,6 +4387,7 @@ func main() {
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
 	flag.BoolVar(&cmdGroupMembers, "group_members", false, "internal (web UI): entries into a group and out of it: -group_members <json {group, add, remove}>")
 	flag.BoolVar(&cmdSplitVolumes, "split_volumes", false, "split every volume's PDF into its papers' (those without a PDF): -split_volumes [<AI>], the AI (claude, codex) placing what the page finder cannot (from the service)")
+	flag.BoolVar(&cmdRelate, "relate", false, "record that two entries are versions of one work: -relate <key1> <key2> <kind> (key1 is a <kind> of key2: preprint, extended, journal_version, presentation, thesis, version; none drops it)")
 	flag.BoolVar(&cmdCutPDF, "cut_pdf", false, "cut an entry's PDF from its volume's (crossref) PDF: -cut_pdf <key> <first>-<last> (PDF pages); never over an existing PDF")
 	flag.BoolVar(&cmdLinkDblp, "link_dblp", false, "internal (agent proposals): link a DBLP key to an entry, merging it with the DBLP record: -link_dblp <key> <dblp key>")
 	flag.BoolVar(&cmdAddEntry, "add_entry", false, "internal (agent proposals): add a new entry: -add_entry <json {type, alias, fields, source}>; says its key")

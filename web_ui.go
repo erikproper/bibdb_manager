@@ -687,6 +687,8 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"AIAgents":    aiAgents(),
 		"Others":      otherAbstracts,
 		"SplitOpen":   splitOpenCount(ro, key),
+		"Relations":   webEntryRelations(ro, key),
+		"AllGroups":   webGroupNames(ro, groups),
 	})
 }
 

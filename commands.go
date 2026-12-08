@@ -613,6 +613,18 @@ func init() {
 			},
 		},
 		{
+			name:     "relate",
+			kind:     commandWrite,
+			selected: func() bool { return cmdRelate },
+			run: func(args []string) {
+				if len(args) != 3 {
+					messageln("Usage: -relate <key1> <key2> <kind>   (key1 is a <kind> of key2; kind none drops it)")
+					endRun(1)
+				}
+				doRelate(args)
+			},
+		},
+		{
 			name:     "cut_pdf",
 			kind:     commandWrite,
 			selected: func() bool { return cmdCutPDF },
