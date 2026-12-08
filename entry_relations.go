@@ -41,6 +41,7 @@ type TRelationKind struct {
 // defaultRelationKinds seed relation_kinds; the table may hold more.
 var defaultRelationKinds = []TRelationKind{
 	{"preprint", "version", "preprint", "published version"},
+	{"report", "version", "technical report", "published version"},
 	{"extended", "version", "extended version", "shorter version"},
 	{"journal_version", "version", "journal version", "conference version"},
 	{"presentation", "version", "presentation", "paper"},

@@ -69,7 +69,7 @@ const (
 	WarningExtendDblpCandidatesFound        = "Entry %s has no DBLP key — found %d candidate(s)"
 	QuestionExtendDblpCoverageChoose        = "Which DBLP entry matches? (0 = none, k = enter key manually)"
 
-	QuestionHarvestLibraryChoice       = "Which library entry matches? (0 = none)"
+	QuestionHarvestLibraryChoice       = "Which library entry matches? (0 = none, v1/v2/… = a version of it, added as its own entry)"
 	QuestionHarvestAction              = "No match found — add to library or skip? (a=add, k=add+dblp key, m=merge into key, s=skip, i=ignore, q=quit)"
 	QuestionHarvestDblpChoose          = "Which DBLP entry matches? (0 = none, k = enter key manually)"
 	WarningHarvestDblpCandidatesFound  = "No DBLP key on source entry '%s' — found %d candidate(s)"

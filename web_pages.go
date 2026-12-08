@@ -85,8 +85,13 @@ button.plain { background: transparent; color: var(--primary); border: 1px solid
         margin: 0 6px 6px 0; font-size: 13px; }
 .chip button.chipx { border: 0; background: none; padding: 0 0 0 5px; margin: 0; cursor: pointer; color: var(--muted); font-size: 13px; line-height: 1; }
 .chip button.chipx:hover { color: var(--text); }
-.chip.off { color: var(--muted); border-style: dashed; text-decoration: line-through; }
-.chip.off button.chipx { text-decoration: none; }
+/* An entry's groups: in one, as in the Groups tab (the chosen colour); taken out, transparent. */
+.chip.gchip { background: var(--chosen); border-color: var(--chosen); color: #fff; }
+.chip.gchip button.chipx { color: rgba(255,255,255,.75); }
+.chip.gchip button.chipx:hover { color: #fff; }
+.chip.gchip.off { background: transparent; border-color: var(--border); color: var(--text); }
+.chip.gchip.off button.chipx { color: var(--muted); }
+.chip.gchip.off button.chipx:hover { color: var(--text); }
 .key { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
 .ref { line-height: 1.5; }
 .bib { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
@@ -1011,20 +1016,25 @@ function openQuestion() {
   // (0), "enter key manually" (k: Lookup) and Stop as buttons of their own.
   const candidate = q.topic === "dblp_candidate" || q.topic === "library_candidate";
   const noneOpt = candidate && has("0") ? "0" : "", keyOpt = q.topic === "dblp_candidate" && has("k") ? "k" : "";
-  const radios = (q.options || []).filter((o) => o.key !== "q" && o.key !== noneOpt && o.key !== keyOpt);
+  // A harvested entry may be a version of a candidate (v<N>: a report, an arXiv copy, …):
+  // a button for the selected candidate, not radios of their own.
+  const versionOpt = q.topic === "library_candidate" && keys.some((k) => /^v\d+$/.test(k));
+  const radios = (q.options || []).filter((o) => o.key !== "q" && o.key !== noneOpt && o.key !== keyOpt && !/^v\d+$/.test(o.key));
   const single = radios.length === 1 && radios[0].entry && q.topic === "dblp_candidate";
   html += '<div class="qtext">' + (single ? "Possible DBLP entry match:" : esc(q.text || "Your answer?")) + qPDFIcon(q) + "</div>" +
     '<div class="qopts">' + radios.map((o) => '<label><input type="radio" name="qopt" value="' + esc(o.key) + '"' + (single ? " checked" : "") + '><div style="flex:1">' +
       (o.entry ? entryHTML(o.entry, false) : '<span class="qlabel">' + esc(cap(o.label || o.key)) + "</span>") +
       (o.value ? ' <input class="qval" data-for="' + esc(o.key) + '" placeholder="' + esc(cap(o.value)) + '" autocomplete="off" style="width:min(420px,90%);margin-top:4px;font:13px ui-monospace, Menlo, monospace;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text)">' : "") + "</div></label>").join("") + "</div>" +
     '<div class="qactions">' + (radios.length ? '<button class="action" id="qconfirm"' + (single ? "" : " disabled") + ">Confirm</button>" : "") +
+    (versionOpt ? '<button class="plain" id="qversion" disabled title="Not the same publication, but versions of one work (a technical report, an arXiv copy, a journal version, …): added as its own entry, and you choose which, next">Version of the selected…</button>' : "") +
     (keyOpt ? '<button class="plain" id="qlookup" title="Find the key in the local DBLP data">Lookup</button>' : "") +
     (noneOpt ? '<button class="plain" data-qopt="0">' + esc(cap(label("0"))) + "</button>" : "") +
     '<span style="flex:1"></span>' + stopButton(q) + "</div>";
   showQuestion(d, html);
   const confirmBtn = $("qconfirm");
   if (confirmBtn) {
-    for (const r of $("mbody").querySelectorAll('input[name="qopt"]')) r.onchange = () => { confirmBtn.disabled = false; };
+    for (const r of $("mbody").querySelectorAll('input[name="qopt"]')) r.onchange = () => { confirmBtn.disabled = false; if ($("qversion")) $("qversion").disabled = false; };
+    if ($("qversion")) $("qversion").onclick = () => { const r = $("mbody").querySelector('input[name="qopt"]:checked'); if (r) sendAnswer("v" + r.value, ""); };
     for (const v of $("mbody").querySelectorAll("input.qval")) v.onfocus = () => { $("mbody").querySelector('input[name="qopt"][value="' + v.dataset.for + '"]').checked = true; confirmBtn.disabled = false; };
     confirmBtn.onclick = () => {
       const r = $("mbody").querySelector('input[name="qopt"]:checked');
@@ -2798,7 +2808,7 @@ else showTab(location.hash.slice(1) || "search");
   <span style="flex:1"></span>
   <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
 {{if .Reference}}<div class="card ref">{{.Reference}}</div>{{else}}<p class="muted">The reference (HTML) shows once the library is loaded or the running job is done (the busy light is then green); open the entry again then.</p>{{end}}
-<div class="line"><span class="label">Groups</span>{{$gk := .Key}}{{range .Groups}}<span class="chip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$gk}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}
+<div class="line"><span class="label">Groups</span>{{$gk := .Key}}{{range .Groups}}<span class="chip gchip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$gk}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}
   <input class="groupadd" list="entrygroups" placeholder="add to a group" autocomplete="off" style="width:200px"><button class="plain" data-groupin="{{.Key}}" title="Add this entry to the group typed (a new name makes a new group)">Add</button>
   <datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}

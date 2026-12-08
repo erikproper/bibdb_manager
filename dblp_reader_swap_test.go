@@ -48,3 +48,30 @@ func TestDblpReaderSeesSwappedStore(t *testing.T) {
 		t.Fatalf("after the swap: %q", got)
 	}
 }
+
+// TestOrcidStoreSeesSwappedStore: after another process renamed a new store over
+// the open one, ORCID records are written to the new file, not refused (1032).
+func TestOrcidStoreSeesSwappedStore(t *testing.T) {
+	saved := localDBFolder
+	localDBFolder = t.TempDir() + "/"
+	t.Cleanup(func() { closeOrcidStore(); localDBFolder = saved })
+	closeOrcidStore()
+	if err := os.MkdirAll(dblpFolder(), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeDblpMetaStore(t, dblpDBPath(), "dblp-old.xml.gz")
+	if err := writeOrcidRecord(orcidStoreDB(), "0000-0000-0000-0001", &orcidCacheEntry{CreditName: "A"}); err != nil {
+		t.Fatal(err)
+	}
+	writeDblpMetaStore(t, dblpDBNewPath(), "dblp-new.xml.gz")
+	if err := os.Rename(dblpDBNewPath(), dblpDBPath()); err != nil { // as a child process does: the service is not told
+		t.Fatal(err)
+	}
+	orcidStore.checked = time.Now().Add(-time.Hour)
+	if err := writeOrcidRecord(orcidStoreDB(), "0000-0000-0000-0002", &orcidCacheEntry{CreditName: "B"}); err != nil {
+		t.Fatalf("after the swap: %v", err)
+	}
+	if e := readOrcidRecord("0000-0000-0000-0002"); e == nil || e.CreditName != "B" {
+		t.Errorf("not in the new store: %+v", e)
+	}
+}

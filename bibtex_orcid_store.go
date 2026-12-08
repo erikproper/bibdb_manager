@@ -46,7 +46,9 @@ const orcidRecordsSchema = `CREATE TABLE IF NOT EXISTS orcid_records (
 
 var orcidStore struct {
 	sync.Mutex
-	db *sql.DB
+	db      *sql.DB
+	file    os.FileInfo // the file opened: a job run as a child process may swap in a new store
+	checked time.Time   // when the path was last compared with file
 }
 
 // orcidStoreDB returns the read-write connection to the ORCID records, opening it
@@ -55,7 +57,19 @@ func orcidStoreDB() *sql.DB {
 	orcidStore.Lock()
 	defer orcidStore.Unlock()
 	if orcidStore.db != nil {
-		return orcidStore.db
+		// Another process (an Update DBLP job run as a child of the service) may have
+		// renamed a new store over the one open here; writing to the old file then
+		// fails with "attempt to write a readonly database (1032)" (2026-12-08, seven
+		// ORCID records not stored). As the DBLP reader does: compare now and then.
+		if time.Since(orcidStore.checked) < dblpReaderRecheck {
+			return orcidStore.db
+		}
+		orcidStore.checked = time.Now()
+		if now, err := os.Stat(dblpDBPath()); err == nil && orcidStore.file != nil && os.SameFile(now, orcidStore.file) {
+			return orcidStore.db
+		}
+		orcidStore.db.Close()
+		orcidStore.db, orcidStore.file = nil, nil
 	}
 	if !FileExists(dblpDBPath()) {
 		return nil
@@ -71,6 +85,8 @@ func orcidStoreDB() *sql.DB {
 		return nil
 	}
 	orcidStore.db = db
+	orcidStore.file, _ = os.Stat(dblpDBPath())
+	orcidStore.checked = time.Now()
 	moveOrcidJSONCacheIn(db)
 	return db
 }
@@ -82,7 +98,7 @@ func closeOrcidStore() {
 	defer orcidStore.Unlock()
 	if orcidStore.db != nil {
 		orcidStore.db.Close()
-		orcidStore.db = nil
+		orcidStore.db, orcidStore.file = nil, nil
 	}
 }
 

@@ -300,8 +300,9 @@ func (l *TBibTeXLibrary) harvestTitleMatches(e TBibTeXEntry) []string {
 }
 
 // askHarvestLibraryChoice asks the user to pick one of the library entries keys (numbered).
-// Returns the 1-based index, or 0 for none.
-func (l *TBibTeXLibrary) askHarvestLibraryChoice(e TBibTeXEntry, keys []string) int {
+// Returns the 1-based index of the match, or 0 for none; and the 1-based index of the
+// entry the source is a version of ("v<N>": not the same, but versions of one work), or 0.
+func (l *TBibTeXLibrary) askHarvestLibraryChoice(e TBibTeXEntry, keys []string) (int, int) {
 	options := TStringSetNew()
 	options.Add("0")
 	var offered []*TQuestionEntry
@@ -310,12 +311,21 @@ func (l *TBibTeXLibrary) askHarvestLibraryChoice(e TBibTeXEntry, keys []string) 
 		c := l.questionEntryWithParent("", k)
 		offered = append(offered, &c)
 	}
+	candidates := candidateOptions(offered)
+	for i := range keys {
+		options.Add(fmt.Sprintf("v%d", i+1))
+		candidates = append(candidates, TQuestionOption{Key: fmt.Sprintf("v%d", i+1), Label: fmt.Sprintf("a version of %d (added as its own entry)", i+1)})
+	}
 	about := TQuestion{Topic: "library_candidate", Entries: []TQuestionEntry{questionEntryOfFields("Source entry", e.Key, e.Fields)},
-		Options: candidateOptions(offered)}
+		Options: candidates}
 	answer := l.WarningQuestionAbout(about, QuestionHarvestLibraryChoice, options, "")
-	result := 0
+	result, version := 0, 0
+	if strings.HasPrefix(answer, "v") {
+		fmt.Sscanf(answer[1:], "%d", &version)
+		return 0, version
+	}
 	fmt.Sscanf(answer, "%d", &result)
-	return result
+	return result, 0
 }
 
 // harvestFindDblpCandidates runs the DBLP title-hash search (step 3 of the pipeline)
@@ -746,9 +756,20 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 	// runs the same title-index lookup independently — won't ask about the exact
 	// same pair again a moment later.
 	var declinedTitleMatches []string
+	// versionOf is the Step 2 candidate the harvested entry is a version of (a technical
+	// report of a published paper, an arXiv copy, …; Erik, 2026-12-08): it is added as an
+	// entry of its own, and the relation is recorded once it has its final key.
+	versionOf := ""
 	finish := func(key string) (string, bool) {
 		for _, c := range declinedTitleMatches {
 			l.AddNonDoubleEntries(key, c)
+		}
+		if versionOf != "" && key != "" && !l.QuitWasRequested() {
+			if key, other := l.MapEntryKey(key), l.MapEntryKey(versionOf); key != other && l.EntryExists(key) && l.EntryExists(other) {
+				about := TQuestion{Topic: "merge", Warning: "Versions of one work",
+					Entries: []TQuestionEntry{l.questionEntryWithParent("First entry (harvested)", key), l.questionEntryWithParent("Second entry (library)", other)}}
+				l.askEntryRelation(about, key, other)
+			}
 		}
 		// A "q" answered anywhere during this entry's resolution (e.g. inside
 		// mergeAndCheck's field-by-field merge) must propagate up so runHarvestLoop
@@ -818,9 +839,12 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 
 	// Step 2: title match in library (may find multiple).
 	if titleMatches := l.harvestTitleMatches(e); len(titleMatches) > 0 {
-		pick := l.askHarvestLibraryChoice(e, titleMatches) // the matches are in the question
+		pick, version := l.askHarvestLibraryChoice(e, titleMatches) // the matches are in the question
 		if l.QuitWasRequested() {
 			return "", true
+		}
+		if version > 0 {
+			versionOf = titleMatches[version-1]
 		}
 		if pick > 0 {
 			finalKey := mergeAndCheck(addHarvestEntry(l, e), titleMatches[pick-1])
