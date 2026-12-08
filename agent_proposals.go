@@ -460,25 +460,26 @@ func agentProposal(_ *TService, _ *sql.DB, a TAgentArgs) (any, error) {
 
 // followMergedRows moves the open proposals' rows of an entry merged away to the entry it
 // went into (proposalsMu held); it tells whether any row changed. Not for a new entry, a
-// merge or table rows, which check their keys themselves.
-func followMergedRows() bool {
+// merge or table rows, which check their keys themselves. moved: the proposals with a row
+// that changed.
+func followMergedRows() (moved map[string]bool) {
+	moved = map[string]bool{}
 	ro, err := openReadOnly()
 	if err != nil {
-		return false
+		return moved
 	}
 	defer ro.Close()
-	changed := false
 	for _, p := range proposals {
 		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil {
 			continue
 		}
 		for i := range p.Rows {
 			if followMergedRow(ro, &p.Rows[i]) {
-				changed = true
+				moved[p.ID] = true
 			}
 		}
 	}
-	return changed
+	return moved
 }
 
 // followMergedRow is followMergedRows for one row.
@@ -520,7 +521,7 @@ func followMergedRow(ro *sql.DB, row *TProposalRow) bool {
 func (w *TWebUI) handleProposals(rw http.ResponseWriter, _ *http.Request) {
 	proposalsMu.Lock()
 	loadProposals()
-	if followMergedRows() {
+	if len(followMergedRows()) > 0 {
 		saveProposals()
 	}
 	open, recent := []TProposal{}, []TProposal{}
@@ -694,8 +695,11 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 		proposalsMu.Unlock()
 		return nil, &tProposalError{http.StatusNotFound, "no open proposal " + id}
 	}
-	if followMergedRows() { // the person saw the rows before the entry moved
+	moved := followMergedRows()
+	if len(moved) > 0 {
 		saveProposals()
+	}
+	if moved[p.ID] { // the person saw the rows before the entry moved
 		proposalsMu.Unlock()
 		return nil, &tProposalError{http.StatusConflict, "An entry of this proposal was merged into another meanwhile: its rows now name that entry. Look at them again (reload the Dialogue tab)."}
 	}

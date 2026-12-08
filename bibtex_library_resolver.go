@@ -18,6 +18,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"slices"
 	"sort"
@@ -539,7 +540,9 @@ func sameSurname(a, b string) bool {
 	if sa == sb {
 		return true
 	}
-	parts := func(s string) []string { return strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == ' ' }) }
+	parts := func(s string) []string {
+		return strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == ' ' })
+	}
 	return slices.Contains(parts(sa), sb) || slices.Contains(parts(sb), sa)
 }
 
@@ -619,6 +622,27 @@ func plainSurname(s string) string {
 	return strings.ToLower(strings.NewReplacer("{", "", "}", "").Replace(s))
 }
 
+// namesLookLikeTwoPeople says why two names may be two people (their surnames differ;
+// their contributors have different DBLP person keys), or "".
+func (l *TBibTeXLibrary) namesLookLikeTwoPeople(a, b string) string {
+	if !sameSurname(a, b) {
+		return "the surnames differ"
+	}
+	dblp := func(name string) string {
+		id := l.NameToContributorID[name]
+		if id == "" {
+			return ""
+		}
+		var key sql.NullString
+		bibQueryRow(`SELECT dblp_key FROM contributors WHERE id = ?`, id).Scan(&key) //nolint:errcheck
+		return key.String
+	}
+	if da, db := dblp(a), dblp(b); da != "" && db != "" && da != db {
+		return "they have different DBLP person keys (" + da + ", " + db + ")"
+	}
+	return ""
+}
+
 // isNameGeneration reports whether word is a generation suffix (Jr., Sr., II, …).
 func isNameGeneration(word string) bool {
 	switch strings.ToLower(strings.TrimSuffix(strings.TrimSpace(word), ".")) {
@@ -633,10 +657,11 @@ func isNameGeneration(word string) bool {
 // incoming challenger form. namePos and nameTotal give position context for display.
 //
 // Returns:
-//   resultName — canonical name to use at this position (currentName when quit or skipped)
-//   quit       — user pressed q; caller should abort its enclosing loop
-//   mapped     — a name form was recorded (triage may retire the superseded_field_values row;
-//                breakdown uses the new resultName)
+//
+//	resultName — canonical name to use at this position (currentName when quit or skipped)
+//	quit       — user pressed q; caller should abort its enclosing loop
+//	mapped     — a name form was recorded (triage may retire the superseded_field_values row;
+//	             breakdown uses the new resultName)
 //
 // Y/N create a global name form; y/n are entry-specific (no mapping).
 // The "d" (different people) case records (currentName, challengerName) in non_double_contributor_names,
@@ -681,12 +706,32 @@ func (l *TBibTeXLibrary) resolveNamePair(key, field string, namePos, nameTotal, 
 
 	about := TQuestion{Topic: "name_pair", Options: []TQuestionOption{{Key: "e", Value: "the canonical name"}}, Key: key, Field: field,
 		Warning: fmt.Sprintf("Name %d of %d (difference %d of %d) for entry %s field %s", namePos, nameTotal, diffIdx, diffTotal, key, field),
-		Values: []TQuestionValue{{Role: "current", Value: currentDisplay}, {Role: "challenger", Value: challengerDisplay}}}
+		Values:  []TQuestionValue{{Role: "current", Value: currentDisplay}, {Role: "challenger", Value: challengerDisplay}}}
 	answer := l.WarningQuestionOrderedAbout(about,
 		"Keep current name? (Y/N = everywhere, y/n = this entry only, e = edit canonical name, d = different people)",
 		[]string{"N", "Y", "n", "y", "e", "d", "q"},
 		"Name %d of %d (difference %d of %d) for entry %s field %s:\n- Current:    %s\n- Challenger: %s",
 		namePos, nameTotal, diffIdx, diffTotal, key, field, currentDisplay, challengerDisplay)
+	// Everywhere for two names that look like two people asks again (Erik, 2026-12-08:
+	// "Take everywhere" for Shapiro, Carl / Shannon, Claude Elwood made Shapiro a form of
+	// Shannon in every entry); not confirmed: for this entry only.
+	if (answer == "Y" || answer == "N") && !l.QuitWasRequested() {
+		if why := l.namesLookLikeTwoPeople(currentName, challengerName); why != "" {
+			kept, other := currentName, challengerName
+			if answer == "N" {
+				kept, other = challengerName, currentName
+			}
+			check := TQuestion{Confirm: true, Key: key, Field: field,
+				Warning: fmt.Sprintf("These may be two people: %s. Everywhere means: %s is taken as a form of %s, in every entry.", why, other, kept),
+				Values:  []TQuestionValue{{Role: "current", Value: currentDisplay}, {Role: "challenger", Value: challengerDisplay}}}
+			if !l.WarningYesNoQuestionAbout(check, fmt.Sprintf("Take %s as a form of %s everywhere (y = everywhere, n = this entry only)", other, kept), "") {
+				if l.QuitWasRequested() {
+					return currentName, true, false
+				}
+				answer = strings.ToLower(answer)
+			}
+		}
+	}
 	switch answer {
 	case "Y":
 		// Global: map challenger → current.
