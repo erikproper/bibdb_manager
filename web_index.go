@@ -596,8 +596,8 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 }
 
 // filter returns the positions (in the default order) of the entries holding
-// every word of the query (inAbstracts: in their abstracts too); an old key matches
-// its entry.
+// every word of the query (inAbstracts: in their abstracts too); a one-word query that is
+// a key alias or an old key matches its entry.
 func (x *TWebIndex) filter(query string, inAbstracts bool) []int32 {
 	words := strings.Fields(foldText(query))
 	if len(words) == 0 {
@@ -606,8 +606,7 @@ func (x *TWebIndex) filter(query string, inAbstracts bool) []int32 {
 	var oldie int32 = -1
 	if !strings.Contains(query, " ") {
 		if ro, err := openReadOnly(); err == nil {
-			var key string
-			if ro.QueryRow(`SELECT key FROM old_keys WHERE alias = ?`, query).Scan(&key) == nil {
+			if key := agentResolveKey(ro, query); key != "" { // an alias or old key, followed through merges
 				if i, ok := x.pos[key]; ok {
 					oldie = i
 				}
