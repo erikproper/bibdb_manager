@@ -21,6 +21,10 @@
  *   before it runs it checks that no entry changed since the proposal.
  * - Undo sets the old values back, when the entries still hold what the proposal stored.
  * - The agent reads the outcome (agent call "proposal", bib_proposal).
+ * - An entry merged into another while its proposal waits: the rows follow it to the entry
+ *   it went into, with that entry's value as the old one and a note why (unticked), so the
+ *   person decides there; an entry deleted meanwhile: a note that it is gone (Erik,
+ *   2026-12-08). Done when the Dialogue tab lists the proposals and before one is applied.
  *
  * Proposals are kept in <local DB folder>/<library>.proposals.json (not in the library:
  * they are not the library's data, and are written outside its write sessions).
@@ -454,10 +458,71 @@ func agentProposal(_ *TService, _ *sql.DB, a TAgentArgs) (any, error) {
 
 // --- the web UI ---
 
+// followMergedRows moves the open proposals' rows of an entry merged away to the entry it
+// went into (proposalsMu held); it tells whether any row changed. Not for a new entry, a
+// merge or table rows, which check their keys themselves.
+func followMergedRows() bool {
+	ro, err := openReadOnly()
+	if err != nil {
+		return false
+	}
+	defer ro.Close()
+	changed := false
+	for _, p := range proposals {
+		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil {
+			continue
+		}
+		for i := range p.Rows {
+			if followMergedRow(ro, &p.Rows[i]) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+// followMergedRow is followMergedRows for one row.
+func followMergedRow(ro *sql.DB, row *TProposalRow) bool {
+	if row.Key == "" {
+		return false
+	}
+	var one int
+	if err := ro.QueryRow(`SELECT 1 FROM bib_entry_keys WHERE entry_key = ?`, row.Key).Scan(&one); err != sql.ErrNoRows {
+		return false // still there, or not readable now (then not taken for gone)
+	}
+	to := agentResolveKey(ro, row.Key)
+	st, ok := readEditState(ro, to)
+	if to != "" && !ok {
+		return false // not readable now
+	}
+	if to == "" {
+		gone := "The entry " + row.Key + " is no longer in the library (deleted after the proposal)."
+		if slices.Contains(row.Problems, gone) {
+			return false
+		}
+		row.Problems = append(row.Problems, gone)
+		return true
+	}
+	now := st.Fields[row.Field]
+	if row.Field == "entrytype" {
+		now = st.Type
+	}
+	note := "Proposed for " + row.Key + ", which was merged into " + to + " meanwhile: now for " + to + ", its value there shown as the old one."
+	if now == row.New {
+		note += " It has this value already."
+	}
+	row.Key, row.Old = to, now
+	row.Problems = append(row.Problems, note)
+	return true
+}
+
 // handleProposals lists the open proposals and the recent closed ones (GET /api/proposals).
 func (w *TWebUI) handleProposals(rw http.ResponseWriter, _ *http.Request) {
 	proposalsMu.Lock()
 	loadProposals()
+	if followMergedRows() {
+		saveProposals()
+	}
 	open, recent := []TProposal{}, []TProposal{}
 	for i := len(proposals) - 1; i >= 0; i-- {
 		switch p := proposals[i]; {
@@ -628,6 +693,11 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	if p == nil || p.State != proposalOpen {
 		proposalsMu.Unlock()
 		return nil, &tProposalError{http.StatusNotFound, "no open proposal " + id}
+	}
+	if followMergedRows() { // the person saw the rows before the entry moved
+		saveProposals()
+		proposalsMu.Unlock()
+		return nil, &tProposalError{http.StatusConflict, "An entry of this proposal was merged into another meanwhile: its rows now name that entry. Look at them again (reload the Dialogue tab)."}
 	}
 	if len(accept) != len(p.Rows) {
 		proposalsMu.Unlock()
