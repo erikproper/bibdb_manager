@@ -194,6 +194,20 @@ func (x *TWebIndex) build(fp string) error {
 		}
 	}
 
+	aliases := make([]string, len(keys)) // every key alias and old key, so a part of one matches too
+	for _, q := range []string{`SELECT key, alias FROM key_aliases`, `SELECT key, alias FROM old_keys`} {
+		if aRows, err := ro.Query(q); err == nil {
+			for aRows.Next() {
+				var k, a string
+				if aRows.Scan(&k, &a) == nil {
+					if i, ok := n[k]; ok && a != cols["preferredalias"][i] {
+						aliases[i] += a + "\n"
+					}
+				}
+			}
+			aRows.Close()
+		}
+	}
 	x.hay = make([]string, len(keys))
 	for i, key := range keys {
 		var b strings.Builder
@@ -203,6 +217,7 @@ func (x *TWebIndex) build(fp string) error {
 			b.WriteString(part)
 			b.WriteByte('\n')
 		}
+		b.WriteString(aliases[i])
 		x.hay[i] = foldText(b.String())
 	}
 
