@@ -36,7 +36,8 @@ type TQuestion struct {
 	// "dblp_candidate" (which DBLP entry matches a library entry: Options carry the
 	// candidates), "library_candidate" (which library entry matches a harvested
 	// one), "field_challenge" (Field, Values current/challenger), "name_pair"
-	// (Field, Values current/challenger), or "" (a plain question).
+	// (Field, Values current/challenger), "relation" (which versions of one work the
+	// two Entries are: Options carry First/Second), or "" (a plain question).
 	Topic   string            `json:"topic,omitempty"`
 	Warning string            `json:"warning,omitempty"` // the issue, as a sentence
 	Text    string            `json:"text"`              // the question itself
@@ -58,6 +59,11 @@ type TQuestionOption struct {
 	Label string          `json:"label,omitempty"` // what it means ("none", "enter key manually")
 	Entry *TQuestionEntry `json:"entry,omitempty"` // a candidate: the entry it stands for
 	Value string          `json:"value,omitempty"` // a value goes with it (what value: "DBLP key"): one answer, choice and text
+	// First and Second: a "relation" option says what each of the two entries is (the
+	// preprint, the published version); Suggested marks the one their types suggest.
+	First     string `json:"first,omitempty"`
+	Second    string `json:"second,omitempty"`
+	Suggested bool   `json:"suggested,omitempty"`
 }
 
 // TQuestionEntry is an entry shown with a question.

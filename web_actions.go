@@ -627,7 +627,9 @@ func summariseAnswer(q *TQuestion, a TAnswer) []string {
 	case q.Topic == "dblp_candidate" && answer == "k":
 		action = "Looking up the DBLP key"
 	case q.Topic == "merge":
-		action = map[string]string{"y": "Merged", "n": "Kept apart"}[answer]
+		action = map[string]string{"y": "Merged", "n": "Kept apart", "v": "Versions of one work"}[answer]
+	case q.Topic == "relation" && chosen != nil && chosen.First != "":
+		action = "Versions of one work: the first entry is the " + chosen.First + ", the second the " + chosen.Second
 	case q.Topic == "name_pair":
 		action = map[string]string{"Y": "Kept the current name, everywhere", "y": "Kept the current name, in this entry",
 			"N": "Took the challenger's name, everywhere", "n": "Took the challenger's name, in this entry",

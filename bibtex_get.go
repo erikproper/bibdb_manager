@@ -357,6 +357,8 @@ func bootstrapKeysFromBib(fileName string) []TBibGetPair {
 // Lines without a ';' are bare canonical keys; localKey is left empty and
 // the caller must resolve them against the open library.
 // modified is true when a bare-key line was found (requiring a write-back).
+// A canonical key under two local keys is kept under both (two citations of one entry,
+// e.g. after a merge; Erik, 2026-12-08): only a line repeated exactly goes.
 // Migration from the legacy .map extension is handled externally by bib.sync.
 func readKeysFile(fileName string) (pairs []TBibGetPair, modified bool, ok bool) {
 	keysPath := fileName + KeysFileExtension
@@ -368,7 +370,7 @@ func readKeysFile(fileName string) (pairs []TBibGetPair, modified bool, ok bool)
 		return nil, false, true // absent is valid — treat as empty
 	}
 
-	rawCanonicalSeen := map[string]bool{}
+	pairSeen := map[string]bool{} // local + "\x00" + canonical
 
 	ok = processFile(keysPath, func(line string) {
 		if !strings.Contains(line, csvDelimiter) {
@@ -380,12 +382,11 @@ func readKeysFile(fileName string) (pairs []TBibGetPair, modified bool, ok bool)
 				if local == "" || canonical == "" {
 					return
 				}
-				if rawCanonicalSeen[canonical] {
-					messagef("WARNING: %s: %q appears more than once (first kept) — deduplicating\n", keysPath, canonical)
-					modified = true // trigger rewrite to remove the duplicate
+				if pairSeen[local+"\x00"+canonical] {
+					modified = true // trigger rewrite to remove the repeated line
 					return
 				}
-				rawCanonicalSeen[canonical] = true
+				pairSeen[local+"\x00"+canonical] = true
 				pairs = append(pairs, TBibGetPair{local, canonical})
 				modified = true
 				return
@@ -402,12 +403,11 @@ func readKeysFile(fileName string) (pairs []TBibGetPair, modified bool, ok bool)
 		if local == "" || canonical == "" {
 			return
 		}
-		if rawCanonicalSeen[canonical] {
-			messagef("WARNING: %s: %q appears more than once (first kept) — deduplicating\n", keysPath, canonical)
-			modified = true // trigger rewrite to remove the duplicate
+		if pairSeen[local+"\x00"+canonical] {
+			modified = true // trigger rewrite to remove the repeated line
 			return
 		}
-		rawCanonicalSeen[canonical] = true
+		pairSeen[local+"\x00"+canonical] = true
 		pairs = append(pairs, TBibGetPair{local, canonical})
 	})
 
@@ -1334,15 +1334,20 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 		hyphenations = readHyphenations()
 	}
 
-	// Build canonical->outputKey index from explicit .keys pairs.
-	// When key_mapping=false, canonical keys are used as output keys throughout.
+	// Build canonical->outputKey index from explicit .keys pairs: an entry under two local
+	// keys has its first here (crossrefs, groups and PDFs use it); it is written under both
+	// (pairOutputKey). When key_mapping=false, canonical keys are used as output keys throughout.
+	pairOutputKey := func(p TBibGetPair) string {
+		if !cfg.KeyMapping {
+			return p.canonicalKey
+		}
+		return p.localKey
+	}
 	canonicalToLocal := map[string]string{}
 	for _, p := range pairs {
-		outputKey := p.localKey
-		if !cfg.KeyMapping {
-			outputKey = p.canonicalKey
+		if _, ok := canonicalToLocal[p.canonicalKey]; !ok {
+			canonicalToLocal[p.canonicalKey] = pairOutputKey(p)
 		}
-		canonicalToLocal[p.canonicalKey] = outputKey
 	}
 
 	// Convert .select extras to TBibGetPair and register in canonicalToLocal.
@@ -1486,10 +1491,21 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 		writeOneEntry(canonical, outputKey, crossrefLocal)
 	}
 
+	// Each output key once: an entry under two local keys is written under each.
+	writtenKeys := map[string]bool{}
+	firstWrite := func(p TBibGetPair) bool {
+		k := pairOutputKey(p)
+		if writtenKeys[k] {
+			return false
+		}
+		writtenKeys[k] = true
+		return true
+	}
+
 	// Non-bookish entries first (children before parents): explicit .keys pairs then .select extras.
 	for _, p := range pairs {
-		if !BibTeXBookish.Contains(Library.EntryType(p.canonicalKey)) {
-			writeEntry(p.canonicalKey, canonicalToLocal[p.canonicalKey])
+		if !BibTeXBookish.Contains(Library.EntryType(p.canonicalKey)) && firstWrite(p) {
+			writeEntry(p.canonicalKey, pairOutputKey(p))
 		}
 	}
 	for _, p := range extraPairs {
@@ -1500,8 +1516,8 @@ func writePullSync(cfg TBibGetConfig, baseDir string) []TBibGetPair {
 
 	// Bookish entries: explicit .keys pairs then .select extras.
 	for _, p := range pairs {
-		if BibTeXBookish.Contains(Library.EntryType(p.canonicalKey)) {
-			writeOneEntry(p.canonicalKey, canonicalToLocal[p.canonicalKey], "")
+		if BibTeXBookish.Contains(Library.EntryType(p.canonicalKey)) && firstWrite(p) {
+			writeOneEntry(p.canonicalKey, pairOutputKey(p), "")
 		}
 	}
 	for _, p := range extraPairs {

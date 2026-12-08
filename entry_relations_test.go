@@ -32,3 +32,29 @@ func TestWebEntryRelations(t *testing.T) {
 		t.Errorf("from C: %+v", got)
 	}
 }
+
+// TestSuggestEntryRelation: the entry types suggest the relation, in either order.
+func TestSuggestEntryRelation(t *testing.T) {
+	saved := entryCache
+	defer func() { entryCache = saved }()
+	entryCache = map[string]*TBibTeXEntry{
+		"tr":   {Fields: map[string]string{EntryTypeField: "techreport"}},
+		"art":  {Fields: map[string]string{EntryTypeField: "article", "journal": "JSS"}},
+		"conf": {Fields: map[string]string{EntryTypeField: "inproceedings"}},
+		"arx":  {Fields: map[string]string{EntryTypeField: "article", "journal": "CoRR"}},
+		"phd":  {Fields: map[string]string{EntryTypeField: "phdthesis"}},
+		"art2": {Fields: map[string]string{EntryTypeField: "article", "journal": "IST"}},
+	}
+	l := &TBibTeXLibrary{}
+	for _, c := range []struct{ a, b, k1, kind string }{
+		{"art", "tr", "tr", "report"},
+		{"conf", "art", "art", "journal_version"},
+		{"arx", "art", "arx", "preprint"},
+		{"art", "phd", "phd", "thesis"},
+		{"art", "art2", "", ""},
+	} {
+		if s := l.suggestEntryRelation(c.a, c.b); s.k1 != c.k1 || s.kind != c.kind {
+			t.Errorf("%s/%s: got %q %q, want %q %q", c.a, c.b, s.k1, s.kind, c.k1, c.kind)
+		}
+	}
+}

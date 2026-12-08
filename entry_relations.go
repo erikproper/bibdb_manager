@@ -160,23 +160,26 @@ func (l *TBibTeXLibrary) askEntryRelation(about TQuestion, first, second string)
 		k1, k2 string
 		kind   string
 	}
+	suggested := l.suggestEntryRelation(first, second)
 	var keys []string
 	var options []TQuestionOption
 	choices := map[string]choice{}
-	add := func(k1, k2, kind, label string) {
+	add := func(k1, k2 string, k TRelationKind, label, firstNoun, secondNoun string) {
 		key := fmt.Sprint(len(keys) + 1)
 		keys = append(keys, key)
-		options = append(options, TQuestionOption{Key: key, Label: label})
-		choices[key] = choice{k1, k2, kind}
+		options = append(options, TQuestionOption{Key: key, Label: label, First: firstNoun, Second: secondNoun,
+			Suggested: suggested.kind == k.Kind && suggested.k1 == k1})
+		choices[key] = choice{k1, k2, k.Kind}
 	}
 	for _, k := range kinds {
 		if k.First == k.Second {
-			add(first, second, k.Kind, "each an "+k.First+" of the other")
+			add(first, second, k, "each an "+k.First+" of the other", k.First, k.Second)
 			continue
 		}
-		add(first, second, k.Kind, "first entry: the "+k.First+"; second: the "+k.Second)
-		add(second, first, k.Kind, "first entry: the "+k.Second+"; second: the "+k.First)
+		add(first, second, k, "first entry: the "+k.First+"; second: the "+k.Second, k.First, k.Second)
+		add(second, first, k, "first entry: the "+k.Second+"; second: the "+k.First, k.Second, k.First)
 	}
+	about.Topic = "relation"
 	about.Options = options
 	about.Text = ""
 	answer := l.WarningQuestionOrderedAbout(about, "Which versions of one work are they?", keys, "")
@@ -190,6 +193,53 @@ func (l *TBibTeXLibrary) askEntryRelation(about TQuestion, first, second string)
 	}
 	l.Progress("Recorded: %s and %s are versions of one work (%s)", first, second, c.kind)
 	return true
+}
+
+// TRelationSuggestion is the relation two entries' types suggest: k1 is a kind of k2.
+type TRelationSuggestion struct {
+	k1, k2, kind string
+}
+
+// suggestEntryRelation is what the entries' types and fields suggest they are (Erik,
+// 2026-12-08): a thesis, a technical report, an arXiv copy (preprint), slides
+// (presentation), an article beside a conference paper (journal version); the zero value
+// when nothing does.
+func (l *TBibTeXLibrary) suggestEntryRelation(a, b string) TRelationSuggestion {
+	field := func(key, f string) string { return strings.ToLower(l.EntryFieldValueity(key, f)) }
+	is := map[string]func(string) bool{
+		"thesis": func(k string) bool { t := field(k, EntryTypeField); return t == "phdthesis" || t == "mastersthesis" },
+		"report": func(k string) bool { return field(k, EntryTypeField) == "techreport" },
+		"preprint": func(k string) bool {
+			venue := field(k, "journal") + " " + field(k, "eprinttype") + " " + field(k, "howpublished") + " " + field(k, "archiveprefix")
+			return strings.Contains(venue, "arxiv") || strings.Contains(venue, "corr") || field(k, EntryTypeField) == "unpublished"
+		},
+		"presentation": func(k string) bool {
+			text := field(k, "howpublished") + " " + field(k, "note") + " " + field(k, "type")
+			return field(k, EntryTypeField) == "misc" && (strings.Contains(text, "slides") || strings.Contains(text, "presentation") || strings.Contains(text, "keynote"))
+		},
+		"journal_version": func(k string) bool {
+			return field(k, EntryTypeField) == "article" && !strings.Contains(field(k, "journal"), "corr")
+		},
+	}
+	// journal_version needs a conference paper beside the article.
+	other := map[string]func(string) bool{
+		"journal_version": func(k string) bool { return field(k, EntryTypeField) == "inproceedings" },
+	}
+	for _, kind := range []string{"thesis", "report", "preprint", "presentation", "journal_version"} {
+		ok := func(x, y string) bool {
+			if !is[kind](x) || is[kind](y) {
+				return false
+			}
+			return other[kind] == nil || other[kind](y)
+		}
+		if ok(a, b) {
+			return TRelationSuggestion{a, b, kind}
+		}
+		if ok(b, a) {
+			return TRelationSuggestion{b, a, kind}
+		}
+	}
+	return TRelationSuggestion{}
 }
 
 // TWebRelation is another version of an entry, as its page shows it.

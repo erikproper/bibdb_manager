@@ -52,13 +52,14 @@ func TestKeysColumns(t *testing.T) {
 	base := filepath.Join(dir, "refs")
 	write := func(s string) { os.WriteFile(base+".keys", []byte(s), 0o644) }               //nolint:errcheck
 	os.WriteFile(filepath.Join(dir, "bib.config"), []byte(`{"file_names":"refs"}`), 0o644) //nolint:errcheck
-	write("a;EP-1;x2020\nb;EP-2\nc;EP-1;x2020\n")
+	write("a;EP-1;x2020\nb;EP-2\nc;EP-1;x2020\na;EP-1\n")
 	if got := lookupLocalKey(dir, "a"); got != "EP-1" {
 		t.Errorf("lookup: %q", got)
 	}
 	pairs, modified, ok := readKeysFile(base)
-	if !ok || !modified || len(pairs) != 2 || pairs[0] != (TBibGetPair{"a", "EP-1"}) || pairs[1] != (TBibGetPair{"b", "EP-2"}) {
-		t.Errorf("read: %v modified %v", pairs, modified) // modified: EP-1 is in it twice
+	// Two local keys of one entry are both kept (both are cited); a repeated line goes.
+	if !ok || !modified || len(pairs) != 3 || pairs[0] != (TBibGetPair{"a", "EP-1"}) || pairs[1] != (TBibGetPair{"b", "EP-2"}) || pairs[2] != (TBibGetPair{"c", "EP-1"}) {
+		t.Errorf("read: %v modified %v", pairs, modified) // modified: a;EP-1 is in it twice
 	}
 	write("a;EP-1;x2020\nb;EP-2\n")
 	if _, modified, _ := readKeysFile(base); modified {

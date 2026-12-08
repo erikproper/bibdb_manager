@@ -987,6 +987,34 @@ function openQuestion() {
     wireEdit("e");
     return;
   }
+  // Versions of one work: under each entry what it is, as radios; the two rows are linked
+  // (the one a choice implies for the other entry is chosen with it; Erik, 2026-12-08);
+  // the pair the entry types suggest is preselected.
+  if (q.topic === "relation") {
+    const opts = (q.options || []).filter((o) => o.first), side = ["first", "second"];
+    const nouns = (i) => [...new Set(opts.map((o) => o[side[i]]))];
+    const row = (i) => '<div class="qtext" style="margin:6px 0 2px">This entry is the:</div><div class="qopts" style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:12px">' +
+      nouns(i).map((n) => '<label style="display:inline-flex;gap:5px;align-items:center;padding:2px 0"><input type="radio" name="qrel' + i + '" value="' + esc(n) + '">' + esc(n) + "</label>").join("") + "</div>";
+    showQuestion(d, warnBox(q.warning) + entries.slice(0, 2).map((e, i) => entryCard(e) + row(i)).join("") +
+      '<div class="qactions"><button class="action" id="qconfirm" disabled>Confirm</button><span class="muted" id="qrelhint" style="font-size:13px"></span><span style="flex:1"></span>' + stopButton(q) + "</div>");
+    const pick = (i) => { const r = $("mbody").querySelector('input[name="qrel' + i + '"]:checked'); return r ? r.value : ""; };
+    const set = (i, n) => { for (const r of $("mbody").querySelectorAll('input[name="qrel' + i + '"]')) r.checked = r.value === n; };
+    const update = () => {
+      const o = opts.find((x) => x.first === pick(0) && x.second === pick(1));
+      $("qconfirm").disabled = !o;
+      $("qrelhint").textContent = o && o.suggested ? "suggested by the entry types" : "";
+      return o;
+    };
+    for (const i of [0, 1]) for (const r of $("mbody").querySelectorAll('input[name="qrel' + i + '"]')) r.onchange = () => {
+      const fits = opts.filter((x) => x[side[i]] === r.value);
+      if (!fits.some((x) => x[side[1 - i]] === pick(1 - i))) set(1 - i, fits.length === 1 ? fits[0][side[1 - i]] : "");
+      update();
+    };
+    const sug = opts.find((o) => o.suggested);
+    if (sug) { set(0, sug.first); set(1, sug.second); update(); }
+    $("qconfirm").onclick = () => { const o = update(); if (o) sendAnswer(o.key); };
+    return;
+  }
   // What it is about: the warning, the entries, the values.
   let html = warnBox(q.warning) + entries.map((e) => entryCard(e)).join("");
   if (q.values && q.values.length) html += '<table class="qvals" style="margin-bottom:8px">' + q.values.map((v) => '<tr><td class="f"><b>' + esc(cap(v.role)) + "</b></td><td>" + linkVal(v.value, v.link) +
