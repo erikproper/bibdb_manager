@@ -50,11 +50,46 @@ func IsValidISSN(ISSN string) bool {
 	return validISSN.MatchString(ISSN)
 }
 
-// Checks if a given ISBN fits the desired format
-func IsValidISBN(ISBN string) bool {
-	var validISBN = regexp.MustCompile(`^([0-9][-]?[0-9][-]?[0-9][-]?|)[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9,X]$`)
+var validISBNFormat = regexp.MustCompile(`^([0-9][-]?[0-9][-]?[0-9][-]?|)[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9][-]?[0-9X]$`)
 
-	return validISBN.MatchString(ISBN)
+// IsValidISBNFormat: the ISBN has the form of an ISBN-10 or ISBN-13 (hyphens allowed).
+func IsValidISBNFormat(ISBN string) bool {
+	return validISBNFormat.MatchString(ISBN)
+}
+
+// IsValidISBN: the ISBN has the form and its check digit is right (Erik, 2026-12-08:
+// Biber rejected 9014961587, which only had the form).
+func IsValidISBN(ISBN string) bool {
+	return IsValidISBNFormat(ISBN) && ISBNCheckDigitOK(ISBN)
+}
+
+// ISBNCheckDigitOK: an ISBN-10's weighted sum (10..1, X = 10) is a multiple of 11; an
+// ISBN-13's (1, 3, 1, …) of 10.
+func ISBNCheckDigitOK(ISBN string) bool {
+	digits := strings.ReplaceAll(ISBN, "-", "")
+	sum := 0
+	switch len(digits) {
+	case 10:
+		for i, c := range digits {
+			d := int(c - '0')
+			if c == 'X' && i == 9 {
+				d = 10
+			} else if c < '0' || c > '9' {
+				return false
+			}
+			sum += (10 - i) * d
+		}
+		return sum%11 == 0
+	case 13:
+		for i, c := range digits {
+			if c < '0' || c > '9' {
+				return false
+			}
+			sum += int(c-'0') * (1 + 2*(i%2))
+		}
+		return sum%10 == 0
+	}
+	return false
 }
 
 // Checks if a given year is indeed a year

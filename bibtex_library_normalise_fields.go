@@ -213,11 +213,15 @@ func NormaliseISBNValue(l *TBibTeXLibrary, rawISBN string) string {
 	trimmedISBN = strings.ReplaceAll(trimmedISBN, ",", " ")
 	// Remove remaining leading/trailing spaces
 	trimmedISBN = strings.TrimSpace(trimmedISBN)
-	// Select the first ISBN number
-	trimmedISBN = strings.Split(trimmedISBN, " ")[0]
-
-	if IsValidISBN(trimmedISBN) {
-		return trimmedISBN
+	// Select the first ISBN with a right check digit; else the first in the form of one.
+	candidates := strings.Fields(trimmedISBN)
+	for _, c := range candidates {
+		if IsValidISBN(c) {
+			return c
+		}
+	}
+	if len(candidates) > 0 && IsValidISBNFormat(candidates[0]) {
+		return candidates[0]
 	}
 
 	return strings.TrimSpace(rawISBN)
