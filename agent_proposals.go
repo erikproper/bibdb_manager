@@ -408,6 +408,9 @@ func proposalApplyAtOnce(s *TService, p TProposal) string {
 		return "Proposed (-yes, but no row can be applied as it is): the person reviews it in the web UI's Dialogue tab."
 	}
 	v, err := proposalSave(p.ID, accept, values)
+	if err != nil && err.status == http.StatusOK { // nothing to change: closed as applied
+		return "Applied at once (-yes): " + err.msg
+	}
 	if err != nil {
 		return "Proposed (-yes, but not applied: " + err.msg + "): the person reviews it in the web UI's Dialogue tab."
 	}
@@ -672,6 +675,10 @@ func readStored(rows []TProposalRow) []string {
 
 func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool, values []string) {
 	v, err := proposalSave(id, accept, values)
+	if err != nil && err.status == http.StatusOK { // nothing to change: closed as applied
+		writeJSON(rw, map[string]any{"ok": true, "message": err.msg})
+		return
+	}
 	if err != nil {
 		http.Error(rw, err.msg, err.status)
 		return
@@ -679,7 +686,8 @@ func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool,
 	w.answerSave(rw, v)
 }
 
-// tProposalError is why a proposal cannot be applied, with its HTTP status.
+// tProposalError is why a proposal cannot be applied, with its HTTP status; status OK:
+// nothing to apply, the proposal is closed as applied (the library had the values).
 type tProposalError struct {
 	status int
 	msg    string
@@ -709,16 +717,51 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	}
 	var chosen []TProposalRow
 	var chosenAt []int
+	plain := p.Table == nil && p.Merge == nil && p.New == nil
 	for i := range p.Rows {
 		row := p.Rows[i]
 		if !accept[i] || (row.Key == "" && p.New == nil && p.Table == nil) {
 			continue
 		}
 		row.Value = strings.TrimSpace(values[i])
-		if row.Value == row.Old {
+		if row.Value == row.Old && !plain {
 			continue
 		}
 		chosen, chosenAt = append(chosen, row), append(chosenAt, i)
+	}
+	if plain && len(chosen) > 0 { // a row whose entry holds its value already is done, not stale
+		stored := readStored(chosen)
+		var todo []TProposalRow
+		var todoAt, doneAt []int
+		for n, row := range chosen {
+			if stored[n] == row.Value {
+				doneAt = append(doneAt, chosenAt[n])
+				p.Rows[chosenAt[n]].Value, p.Rows[chosenAt[n]].Stored = row.Value, stored[n]
+				continue
+			}
+			if row.Value != row.Old {
+				todo, todoAt = append(todo, row), append(todoAt, chosenAt[n])
+			}
+		}
+		if len(todo) == 0 && len(doneAt) > 0 {
+			p.Decided = time.Now()
+			for i := range p.Rows {
+				p.Rows[i].Decision = "rejected"
+			}
+			for _, i := range doneAt {
+				p.Rows[i].Decision, p.Rows[i].Outcome = "accepted", "the library has this value already"
+			}
+			p.State = proposalApplied
+			p.Message = "Nothing to change: the library has the accepted value(s) already."
+			saveProposals()
+			proposalsMu.Unlock()
+			return nil, &tProposalError{http.StatusOK, p.Message}
+		}
+		chosen, chosenAt = todo, todoAt
+		for _, i := range doneAt { // applied with the rest; outcome() marks them
+			chosen, chosenAt = append(chosen, p.Rows[i]), append(chosenAt, i)
+			chosen[len(chosen)-1].Old = p.Rows[i].Value // its check: it still holds that value
+		}
 	}
 	if len(chosen) == 0 {
 		proposalsMu.Unlock()
