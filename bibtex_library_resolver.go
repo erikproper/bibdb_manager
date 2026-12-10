@@ -789,6 +789,55 @@ func (l *TBibTeXLibrary) dblpSamePerson(key, role string, position, names int, c
 	return d.ContributorID == inPlace && d.Rule != identityAmbiguous && !d.NewPerson
 }
 
+// sameNamesOtherOrder reports whether two name lists hold the same people in another
+// order: each challenger name pairs off with one current name that is the same text,
+// the same contributor, or has the same surname and fitting given names. Lists in the
+// same order (or of different lengths) are not.
+func (l *TBibTeXLibrary) sameNamesOtherOrder(current, challenger []string) bool {
+	if len(current) != len(challenger) || len(current) < 2 {
+		return false
+	}
+	inOrder := true
+	for i := range current {
+		inOrder = inOrder && current[i] == challenger[i]
+	}
+	if inOrder {
+		return false
+	}
+	onePerson := func(a, b string) bool {
+		if a == b {
+			return true
+		}
+		if contributorRolesActive {
+			aID, aOK := resolveNameToContributorID(l, a)
+			bID, bOK := resolveNameToContributorID(l, b)
+			if aOK && bOK && aID == bID {
+				return true
+			}
+		}
+		return sameSurname(a, b) && givenNamesFit(a, b)
+	}
+	used := make([]bool, len(current))
+	moved := false
+	for i, ch := range challenger {
+		found := -1
+		if !used[i] && onePerson(current[i], ch) { // in place first
+			found = i
+		}
+		for j := 0; found < 0 && j < len(current); j++ {
+			if !used[j] && onePerson(current[j], ch) {
+				found = j
+			}
+		}
+		if found < 0 {
+			return false
+		}
+		used[found] = true
+		moved = moved || found != i
+	}
+	return moved
+}
+
 // sameNameOtherOrder reports whether a and b are the same name, one as "Last, First"
 // and the other as "First Last".
 func sameNameOtherOrder(a, b string) bool {
@@ -828,6 +877,14 @@ func (l *TBibTeXLibrary) resolveAuthorBreakdown(key, field, challengeSource, cha
 	prefixLen := nCurrent
 	if othersExpansion {
 		prefixLen = nCurrent - 1
+	}
+
+	// The same people in another order (a harvested file listing the editors otherwise):
+	// no name differs, so the current list stays, order and all. Compared by position,
+	// each name would face another person, and a known form ("Frank, U.") would take
+	// that position: Bednar became Frank (ECIS 2018) at every sync of the harvest.
+	if !othersExpansion && l.sameNamesOtherOrder(currentNames, challengeNames) {
+		return current, false
 	}
 
 	var diffPositions []int

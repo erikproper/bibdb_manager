@@ -187,7 +187,7 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .qedit { display: flex; gap: 8px; margin-top: 10px; }
 .qedit input { flex: 1; font: 14px ui-monospace, Menlo, monospace; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .qframe { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; background: var(--card); }
-.qactions button { padding: 8px 16px; font-size: 14px; min-width: 7em; } /* Confirm, Stop and the others the same size */
+.qactions button { padding: 8px 16px; font-size: 14px; min-width: 7em; white-space: nowrap; flex: none; } /* Confirm, Stop and the others the same size, never squeezed */
 .qvals { margin: 6px 0 2px; border-collapse: collapse; } .qvals td { padding: 2px 10px 2px 0; vertical-align: top; } .qvals td.f { white-space: nowrap; }
 .qtext { font-weight: 600; margin: 12px 0 8px; }
 .qopts label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; cursor: pointer; background: var(--card); }
@@ -197,7 +197,7 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .qbib { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; margin-top: 4px; }
 .qbib table { border-collapse: collapse; } .qbib td { padding: 0 6px 0 0; vertical-align: top; } .qbib td.f { color: var(--muted); white-space: nowrap; }
 .qsub { color: var(--muted); margin-top: 6px; font-size: 13px; }
-.qactions { display: flex; gap: 10px; margin-top: 14px; align-items: center; }
+.qactions { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-top: 14px; align-items: center; } /* too many buttons for one line: the rest go on the next */
 .qactions input { flex: 1; font: 14px ui-monospace, Menlo, monospace; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
 .actionscard { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; }
 .tabs button .waiting { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--busy); margin-left: 7px;
@@ -1500,27 +1500,37 @@ class SearchView {
     this.el.q.focus();
   }
   // checkCandidates shows "Match DBLP candidates" only when selected entries have DBLP
-  // candidates (soon after a tick: the ticks may come in a row).
+  // candidates, and "Fix duplicates" only when they have possible duplicates (soon after
+  // a tick: the ticks may come in a row). Each is checked on its own: one not known yet
+  // (a job runs, the library reloads after one) keeps its button as it is and is asked
+  // again soon, without hiding the other.
   checkCandidates(later) {
     clearTimeout(this.candTimer);
     this.candTimer = setTimeout(async () => {
+      let again = false;
       const b = this.panel.querySelector(".selmatch");
       try {
         const d = await this.post("candidates"), n = d.candidates || 0;
-        if (n < 0) { b.hidden = true; this.checkCandidates(true); return; } // the library is loading or busy: again soon
-        b.hidden = n === 0;
-        b.textContent = "Match DBLP candidates (" + n + ")";
-        b.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " DBLP candidates (same title) without a DBLP key: offer them (questions in the Dialogue tab)";
-      } catch (e) { b.hidden = true; }
+        if (n < 0) again = true;
+        else {
+          b.hidden = n === 0;
+          b.textContent = "Match DBLP candidates (" + n + ")";
+          b.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " DBLP candidates (same title) without a DBLP key: offer them (questions in the Dialogue tab)";
+        }
+      } catch (e) { again = true; }
       // Possible duplicates of the selected entries (Erik, 2026-12-03): after the DBLP
       // button, as a DBLP match often brings duplicates in.
       const dup = this.panel.querySelector(".seldup");
       try {
         const d = await this.post("duplicates"), n = d.duplicates || 0;
-        dup.hidden = n <= 0;
-        dup.textContent = "Fix duplicates (" + n + ")";
-        dup.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " possible duplicates (same title, not yet told apart): resolve them (questions in the Dialogue tab)";
-      } catch (e) { dup.hidden = true; }
+        if (n < 0) again = true;
+        else {
+          dup.hidden = n === 0;
+          dup.textContent = "Fix duplicates (" + n + ")";
+          dup.title = n + " selected entr" + (n === 1 ? "y has" : "ies have") + " possible duplicates (same title, not yet told apart): resolve them (questions in the Dialogue tab)";
+        }
+      } catch (e) { again = true; }
+      if (again && this.panel.isConnected) this.checkCandidates(true);
     }, later ? 5000 : 0);
   }
   async fixDuplicates() {
