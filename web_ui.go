@@ -387,6 +387,7 @@ func homeworkRows() []THomeworkRow {
 		{StatLosingValuesPending, "triage"},
 		{StatEntriesWithUnresolvedDblpCandidates, "fix_candidates"},
 		{StatTitleGroupsWithUnresolvedDuplicates, "fix_duplicates"},
+		{StatCrossrefTypeConflicts, "fix_crossref_types"},
 	} {
 		n, ok := counts[h.action]
 		rows = append(rows, THomeworkRow{Label: h.label, Action: h.action, Task: webActions[h.action].Title, Count: n, Known: ok})

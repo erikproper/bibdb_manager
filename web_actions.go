@@ -246,6 +246,7 @@ var webActions = map[string]TWebAction{
 	"check":                {"Check", []string{}, nil},
 	"fix_candidates":       {"DBLP candidates", []string{"-fix_candidates"}, nil},
 	"fix_duplicates":       {"Fix duplicates", []string{"-fix_duplicates"}, nil},
+	"fix_crossref_types":   {"Crossref types", []string{"-fix_crossref_types"}, nil},
 	"align_countries":      {"Country names in titles", []string{"-align_booktitle_countries"}, nil},
 	"enrich":               {"Enrich contributors", []string{"-enrich_contributor_data"}, nil},
 	"enrich_matched":       {"Enrich, matched ORCIDs only", []string{"-matched_orcid_data_only", "-enrich_contributor_data"}, nil},
@@ -503,6 +504,7 @@ func refreshActionCounts(busy bool) {
 		if ro.QueryRow(`SELECT COUNT(*) FROM superseded_field_values WHERE field IN ('author', 'editor') AND triage_status IS NULL`).Scan(&n) == nil {
 			counts["triage"] = n
 		}
+		counts["fix_crossref_types"] = countCrossrefTypeConflicts(ro)
 		var seen int
 		ro.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='contributor_orcid_seen'`).Scan(&seen) //nolint:errcheck
 		if seen > 0 && ro.QueryRow(`SELECT COUNT(*) FROM contributors WHERE orcid != '' AND NOT EXISTS

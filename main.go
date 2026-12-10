@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.349"
+const AppVersion = "30.350"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -515,6 +515,7 @@ func openLibraryToUpdate() bool {
 		Library.CheckGarbledContributorFlags()
 		Library.CheckDblpWaivedConsistency()
 		Library.CheckEntryFieldMappingWinners()
+		Library.CheckMissingPreferredAliases()
 	}
 	if !reuse {
 		normalizeAuthorEditorEntryFields()
@@ -1847,6 +1848,7 @@ func reportHomework() {
 	todo(StatLosingValuesPending, triagePending, "triage")
 	todo(StatEntriesWithUnresolvedDblpCandidates, dblpCandidates, "fix_candidates")
 	todo(StatTitleGroupsWithUnresolvedDuplicates, unresolvedGroups, "fix_duplicates")
+	todo(StatCrossrefTypeConflicts, countCrossrefTypeConflicts(db), "fix_crossref_types")
 	if isTTY {
 		emit(homework)
 		emit(TMessage{Kind: "note"})
@@ -4200,6 +4202,7 @@ var (
 	cmdShowEntry                bool
 	cmdFixEntries               bool
 	cmdFixDuplicates            bool // -fix_duplicates: fix entries in unresolved title groups
+	cmdFixCrossrefTypes         bool // -fix_crossref_types: give crossref parents the type their children need
 	cmdFixCandidates            bool // -fix_candidates: link unmatched entries to DBLP
 	cmdTriageAuthorMappings     bool // -triage_author_mappings: triage author/editor superseded_field_values
 	cmdTriageContributorAliases bool // -triage_contributor_aliases: generalise or keep entry-specific contributor aliases
@@ -4351,6 +4354,7 @@ func main() {
 	flag.BoolVar(&cmdShowEntry, "show_entry", false, "print full entry content")
 	flag.BoolVar(&cmdFixEntries, "fix_entries", false, "fix/check specific entries")
 	flag.BoolVar(&cmdFixDuplicates, "fix_duplicates", false, "interactively resolve title-duplicate pairs in the library")
+	flag.BoolVar(&cmdFixCrossrefTypes, "fix_crossref_types", false, "interactively give crossref parents the type their children need (inproceedings: proceedings)")
 	flag.BoolVar(&cmdTriageAuthorMappings, "triage_author_mappings", false, "triage author/editor entries in superseded_field_values")
 	flag.BoolVar(&cmdTriageContributorAliases, "triage_contributor_aliases", false, "generalise or keep entry-specific contributor aliases")
 	flag.BoolVar(&cmdDisambiguateContributors, "disambiguate_contributors", false, "resolve ambiguous contributor-name assignments in entry_contributor_names")

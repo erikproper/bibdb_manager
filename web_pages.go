@@ -313,6 +313,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <div class="card"><h2>Checks</h2><div class="actbtns">
         <button class="plain" data-action="check" title="Check the library">Check</button>
         <button class="plain" data-action="fix_duplicates" title="Resolve title duplicates">Fix duplicates</button>
+        <button class="plain" data-action="fix_crossref_types" title="Give crossref parents the type their children need (a paper in proceedings, a chapter in a book)">Crossref types</button>
         <button class="plain" data-action="align_countries" title="Country names in booktitles, as the Country names in titles table has them">Country names in titles</button></div>
     </div>
     <div class="card"><h2>Contributors</h2><div class="actbtns">

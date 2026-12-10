@@ -189,6 +189,14 @@ func init() {
 			},
 		},
 		{
+			name:     "fix_crossref_types",
+			kind:     commandWrite,
+			selected: func() bool { return cmdFixCrossrefTypes },
+			run: func([]string) {
+				doFixCrossrefTypes()
+			},
+		},
+		{
 			name:     "fix_duplicates",
 			kind:     commandWrite,
 			selected: func() bool { return cmdFixDuplicates },

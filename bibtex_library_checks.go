@@ -421,6 +421,40 @@ func (l *TBibTeXLibrary) CheckDblpDuplicates() {
 	}
 }
 
+// CheckMissingPreferredAliases gives every entry without a preferred alias one, when the
+// library loads: an entry added by a path that skips the per-entry checks (a batch of
+// volumes added with their papers, 2026-12-08) kept none, and a synced file named it by
+// its global key. An entry without a type or title is only reported: there is nothing
+// to derive an alias from.
+func (l *TBibTeXLibrary) CheckMissingPreferredAliases() {
+	rows, err := db.Query(`
+		SELECT k.entry_key FROM bib_entry_keys k
+		WHERE NOT EXISTS (SELECT 1 FROM bib_entries e WHERE e.entry_key = k.entry_key AND e.field = ? AND e.value <> '')`,
+		PreferredAliasField)
+	if err != nil {
+		dbInteraction.Warning("CheckMissingPreferredAliases: %s", err)
+		return
+	}
+	var keys []string
+	for rows.Next() {
+		var k string
+		if rows.Scan(&k) == nil {
+			keys = append(keys, k)
+		}
+	}
+	rows.Close()
+	for _, k := range keys {
+		entry := l.buildEntry(k)
+		if !entry.Exists() || entry.EntryType() == "" || entry.FieldValue(TitleField) == "" {
+			l.ReportEntryWarning(k, "Entry without a type or title, so without a preferred alias: repair or delete it.")
+			continue
+		}
+		beginBibTransaction()
+		l.CheckAndEnforcePreferredAlias(entry)
+		commitBibTransaction()
+	}
+}
+
 // CheckDblpWaivedConsistency removes stale keys from DblpWaived: any key that
 // is now an alias, no longer exists, or has since acquired a DBLP key (waiver
 // no longer needed).

@@ -44,6 +44,7 @@ var movedOptions = map[string]string{
 	"enrich_contributor_data":    "Tasks, Contributors: Enrich contributors",
 	"fix_candidates":             "Tasks, DBLP: Candidates",
 	"fix_duplicates":             "Tasks, Checks: Fix duplicates",
+	"fix_crossref_types":         "Tasks, Checks: Crossref types",
 	"fix_entries":                "an entry's pop-up, Check",
 	"get_eprint_pdfs":            "Tasks, PDF: Get from arXiv",
 	"check_pdf_title":            "a PDF dropped on an entry (checked at once)",

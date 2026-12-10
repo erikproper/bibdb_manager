@@ -223,6 +223,7 @@ const (
 	StatDblpLinks                          = "DBLP links"
 	StatDblpKeysManuallyEntered            = "DBLP keys manually entered"
 	StatTitleGroupsWithUnresolvedDuplicates = "Title groups with unresolved duplicates"
+	StatCrossrefTypeConflicts               = "Crossref parents of the wrong type"
 	StatEntriesWithUnresolvedDblpCandidates = "Entries with unresolved DBLP candidates"
 	StatContributorsWithOrcidNotYetEnriched = "Contributors with ORCID not yet enriched"
 )
