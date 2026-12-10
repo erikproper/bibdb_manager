@@ -445,7 +445,19 @@ func (l *TBibTeXLibrary) CheckMissingPreferredAliases() {
 	rows.Close()
 	for _, k := range keys {
 		entry := l.buildEntry(k)
-		if !entry.Exists() || entry.EntryType() == "" || entry.FieldValue(TitleField) == "" {
+		if !entry.Exists() {
+			// Leftovers of an entry merged away (its key now an old key of another): a
+			// field written to it afterwards (a crossref, EP-2024-05-25-11-56-09) made a
+			// ghost that no page can open or delete. Removed; anything else is reported.
+			if into := l.MapEntryKey(k); into != "" && into != k {
+				beginBibTransaction()
+				deleteBibEntry(k)
+				commitBibTransaction()
+				l.Progress("  Removed the leftovers of %s, merged into %s", k, into)
+				continue
+			}
+		}
+		if !entry.Exists() || entry.FieldValue(TitleField) == "" {
 			l.ReportEntryWarning(k, "Entry without a type or title, so without a preferred alias: repair or delete it.")
 			continue
 		}
