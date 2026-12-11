@@ -1262,17 +1262,17 @@ async function awaitSave(d, say) {
 const sourceOf = (j) => j.from === "web UI" ? "web UI" : j.from === "service" ? "service" : j.from === "Tasks tab" ? "web UI, Tasks tab" : j.from;
 const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
 let actSel = "", actShown = "", actNext = -1, actCurrent = ""; // actSel: a task clicked ("" follows the current one)
-function stateOf(x) { return !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
+function stateOf(x) { return x.waiting ? "Waiting: runs when the running task ends" : !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
 async function loadActivity() {
   let list;
   try { list = await get("/api/jobs", "json"); } catch (e) { lost(e); return; }
-  const run = list.find((x) => !x.ended);
+  const run = list.find((x) => !x.ended && !x.waiting);
   const j = (actSel && list.find((x) => x.job === actSel)) || run || list[0];
   if (actSel && (!j || j.job !== actSel)) actSel = ""; // no longer kept
-  const st = (j && j.status) || {}, live = j && !j.ended;
+  const st = (j && j.status) || {}, live = j && !j.ended && !j.waiting;
   $("acttitle").textContent = j ? j.title : "No task yet";
   $("actstate").textContent = j ? stateOf(j) + " — started from " + triggerOf(j) : "Start one in the Tasks tab.";
-  $("actdot").className = "dot " + (!live ? "ok" : j.question ? "warn" : "busy");
+  $("actdot").className = "dot " + (j && j.waiting ? "warn" : !live ? "ok" : j.question ? "warn" : "busy");
   $("actstop").hidden = !live;
   $("actstop").dataset.job = live ? j.job : "";
   $("actanswer").hidden = !(live && j.question);
@@ -1291,8 +1291,14 @@ async function loadActivity() {
   // Every activity, with its source first (next to the time): the web UI, a command line, an agent (which), the service.
   $("actjobs").innerHTML = list.map((x) => '<tr data-job="' + esc(x.job) + '" class="' + (j && x.job === j.job ? "sel" : "") + '" title="Show its report">' +
     '<td><span class="year">' + esc(new Date(x.started).toLocaleTimeString()) + '</span> <span class="src">' + esc(sourceOf(x)) + "</span><br>" + esc(x.title) +
-    '</td><td class="key">' + (x.ended ? (x.exit ? "code " + x.exit : "done") : x.question ? "asks" : "runs") + "</td></tr>").join("");
+    '</td><td class="key">' + (x.waiting ? "waits" : x.ended ? (x.exit ? "code " + x.exit : "done") : x.question ? "asks" : "runs") + "</td></tr>").join("");
   if (!j) return;
+  if (j.waiting) { // no report yet
+    actShown = j.job; actNext = -1; actCurrent = "";
+    $("log").innerHTML = '<span class="muted">Waits until the running task ends; then it runs, with its report here.</span>';
+    $("dlgoutcard").hidden = true; $("dlgnotescard").hidden = true;
+    return;
+  }
   if (j.job !== actShown) { // another task: a clear report
     actShown = j.job; actNext = -1; actCurrent = "";
     $("log").innerHTML = ""; $("dlgoutcard").hidden = true; $("dlgnotescard").hidden = true;

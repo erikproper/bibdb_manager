@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.351"
+const AppVersion = "30.353"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -3133,9 +3133,10 @@ func runWatchORCID(w TWatchEntry, label string) {
 		if Library.QuitWasRequested() {
 			return
 		}
+		emit(TMessage{Kind: "progress", Text: "ORCID " + orcid + ": reading the works", Live: true})
 		works := getORCIDWorks(orcid)
 		seenDOI := map[string]bool{}
-		for _, work := range works {
+		for wi, work := range works {
 			for _, doi := range work.DOIs {
 				if Library.QuitWasRequested() {
 					return
@@ -3147,6 +3148,9 @@ func runWatchORCID(w TWatchEntry, label string) {
 				if entryExistsWithDOI(doi) || doiHasSupersededRecord(doi) || doiHasAlias(doi) {
 					continue
 				}
+				// Each DOI the library lacks is fetched online (seconds each): shown, so a
+				// person with many such works does not look stuck (Erik, 2026-12-11).
+				emit(TMessage{Kind: "progress", Text: fmt.Sprintf("ORCID works: %d of %d, fetching %s", wi+1, len(works), doi), Live: true})
 				bibtex := fetchDoiBibTeX(doi)
 				if bibtex == "" {
 					continue
@@ -3216,6 +3220,11 @@ func runWatch() bool {
 			break
 		}
 		watched++
+		who := w.Comment // the person, for the status (Erik, 2026-12-11: only "Running scripts" showed)
+		if who == "" {
+			who = w.Value
+		}
+		emit(TMessage{Kind: "item", Text: who, N: watched, Of: len(entries), Live: true})
 		keys := watchEntryDblpKeys(w)
 
 		label := w.Tag

@@ -443,7 +443,7 @@ func (w *TWebUI) handleJobs(rw http.ResponseWriter, r *http.Request) {
 	jobsMu.Lock()
 	list := append([]*TJob{}, jobs...)
 	jobsMu.Unlock()
-	out := []map[string]any{}
+	out := queuedSaveSnapshots() // waiting for the running task: the latest
 	for i := len(list) - 1; i >= 0; i-- {
 		out = append(out, list[i].snapshot(false))
 	}

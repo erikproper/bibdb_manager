@@ -214,7 +214,7 @@ func agentJobList(runningOnly bool) []map[string]any {
 	jobsMu.Lock()
 	list := append([]*TJob{}, jobs...)
 	jobsMu.Unlock()
-	out := []map[string]any{}
+	out := queuedSaveSnapshots() // edits waiting for the running task (state "waiting")
 	for i := len(list) - 1; i >= 0; i-- {
 		snap := list[i].snapshot(false)
 		if _, ended := snap["ended"]; runningOnly && ended {

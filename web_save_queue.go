@@ -20,9 +20,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +40,7 @@ type TWebSave struct {
 	check   func() string                           // just before it runs: why not (the entry changed), or ""
 	outcome func(codes []int) (ok bool, msg string) // the message for the tab
 	asks    bool                                    // it may ask (a merge with a DBLP record): run as the Actions tab's job, its questions answered in the web UI
+	queued  time.Time                               // when it began to wait for a running task (zero: it did not wait)
 
 	mu      sync.Mutex
 	done    bool
@@ -87,6 +90,7 @@ func (s *TService) saveOrQueue(v *TWebSave) (queued bool, err error) {
 		}
 	}
 	webSavesMu.Lock()
+	v.queued = time.Now()
 	webSaveQueue = append(webSaveQueue, v)
 	if !webSaveDrains {
 		webSaveDrains = true
@@ -200,4 +204,54 @@ func (w *TWebUI) answerSave(rw http.ResponseWriter, v *TWebSave) {
 		defer v.mu.Unlock()
 		writeJSON(rw, map[string]any{"ok": v.ok, "message": v.message, "output": v.output})
 	}
+}
+
+// queuedSaveSnapshots are the saves waiting for a running task, the latest first, as
+// jobs are listed (Erik, 2026-12-11: an edit waited behind an update of all DBLP entries,
+// and only the tab it was saved in said so). Status state "waiting"; no report yet.
+func queuedSaveSnapshots() []map[string]any {
+	webSavesMu.Lock()
+	queue := append([]*TWebSave{}, webSaveQueue...)
+	webSavesMu.Unlock()
+	out := []map[string]any{}
+	for i := len(queue) - 1; i >= 0; i-- {
+		v := queue[i]
+		from := v.from
+		if from == "" {
+			from = "web UI"
+		}
+		out = append(out, map[string]any{
+			"job": v.id, "title": webSaveTitle(v), "from": from, "started": v.queued.Format(time.RFC3339),
+			"waiting": true, "status": TStatus{State: "waiting", Progress: "Waits until the running task ends"},
+		})
+	}
+	return out
+}
+
+// webSaveTitle names a save for the job list: "Edit entry <key> (<fields>)" for an entry
+// edit, else its first command.
+func webSaveTitle(v *TWebSave) string {
+	if len(v.cmds) == 0 {
+		return "Save"
+	}
+	c := v.cmds[0]
+	if len(c) >= 3 && c[0] == "-edit_entry" {
+		var e TEntryEdit
+		if json.Unmarshal([]byte(c[2]), &e) == nil {
+			var fields []string
+			for f := range e.Set {
+				fields = append(fields, f)
+			}
+			sort.Strings(fields)
+			if len(fields) > 0 {
+				return "Edit entry " + c[1] + " (" + strings.Join(fields, ", ") + ")"
+			}
+		}
+		return "Edit entry " + c[1]
+	}
+	t := strings.Join(c, " ")
+	if len(t) > 100 {
+		t = t[:100] + "…"
+	}
+	return t
 }

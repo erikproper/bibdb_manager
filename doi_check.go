@@ -556,9 +556,18 @@ var doiQuickClient = &http.Client{Timeout: 15 * time.Second}
 // online, always cross-check DOIs). Refused: a DOI the DOI check found not registered
 // (doi_checks, unless kept), or, when online and not checked yet, one doi.org says is
 // not registered. Any other case, also no clear answer, is taken.
+//
+// A DOI proven dead that this entry gave before is refused without a word (Erik,
+// 2026-12-11): it was reported when it was taken out, and its DBLP record offers it at
+// every run (10.1109/ASWEC.2008.12, reported five times). Reported: the first refusal for
+// an entry, and any refusal of a DOI not yet given up on.
 func doiAcceptable(key, doi string) bool {
+	var one int
+	knownDead := bibQueryRow(`SELECT 1 FROM doi_checks c JOIN doi_check_entries l ON l.doi = c.doi
+		WHERE c.doi = ? AND l.entry_key = ? AND c.status = ? AND c.kept = 0 AND c.fails >= ?`,
+		doi, key, http.StatusNotFound, doiFailsToGiveUp).Scan(&one) == nil
 	ok, why := doiVerdict(key, doi)
-	if !ok {
+	if !ok && !knownDead {
 		messagef("Not storing DOI %s for %s: %s.\n", doi, key, why)
 	}
 	return ok
