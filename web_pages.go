@@ -203,6 +203,7 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .tabs button .waiting { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--busy); margin-left: 7px;
                         box-shadow: 0 0 0 2px rgba(255,255,255,.6); animation: ledpulse 1s ease-in-out infinite alternate; }
 .tabs button .waiting.idle { background: var(--ok); animation: none; } /* green: no question waiting */
+.tabs button .waiting.review { background: var(--warn); animation: none; } /* amber, steady: proposals or suspected errors to decide on; red blinking is a question only (Erik, 2026-12-11) */
 .logcard { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0; }
 /* The Activity tab: what runs and its progress fixed at the top, the report scrolls below. */
 .acthead { flex: none; margin: 0 0 12px; }
@@ -691,6 +692,7 @@ async function pollState() {
   const tabBtn = document.querySelector('.tabs button[data-tab="dialogue"]');
   // The Dialogue tab's light (red, blinking): the current job waits for an answer,
   // wherever it was started; or the library could not load without one.
+  const question = st.asking || (st.answer && !st.busy);
   const waitTitle = st.asking ? "A question waits for your answer here"
     : (st.answer && !st.busy) ? "The library is not loaded: it needed an answer. Run Check here, or bib.manager in a terminal."
     : (st.proposals || st.suspects) ? [st.proposals ? st.proposals + " proposal" + (st.proposals === 1 ? "" : "s") : "",
@@ -707,7 +709,7 @@ async function pollState() {
   }
   seenSuspects = st.suspects || 0;
   const dlgTitle = waitTitle || "No question waiting";
-  tabBtn.innerHTML = "Dialogue" + '<span class="' + (waitTitle ? "waiting" : "waiting idle") + '" title="' + esc(dlgTitle) + '"></span>';
+  tabBtn.innerHTML = "Dialogue" + '<span class="' + (question ? "waiting" : waitTitle ? "waiting review" : "waiting idle") + '" title="' + esc(dlgTitle) + '"></span>';
   tabBtn.title = dlgTitle;
   // A new question while the Tasks or Activity tab is shown: to the Dialogue tab.
   if (st.asking && !wasAsking && (current === "tasks" || current === "activity")) showTab("dialogue");
