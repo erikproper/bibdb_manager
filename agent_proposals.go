@@ -348,6 +348,10 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 					if _, known := BibTeXAllowedEntryFields[row.New]; !known {
 						row.Problems = append(row.Problems, "not a known entry type: "+row.New)
 					}
+				case row.Field == PDFFileField: // a PDF to store: applying fetches it (pdf_store.go)
+					row.Old = pdfStateLabel(row.Key)
+					problems, _ := pdfStoreRowProblems(row.Key, row.New)
+					row.Problems = append(row.Problems, problems...)
 				case row.Field == PDFPagesField: // a paper's place in its volume's PDF: applying cuts its PDF (pdf_split.go)
 					row.Problems = append(row.Problems, pdfSplitRowProblems(ro, row.Key, row.New)...)
 				case row.Field == ToAppearField:
@@ -604,6 +608,9 @@ func proposalStale(rows []TProposalRow, expect func(TProposalRow) string) string
 		if row.Field == "entrytype" {
 			now = st.Type
 		}
+		if row.Field == PDFFileField { // whether the entry has a PDF, as when proposed
+			now = pdfStateLabel(row.Key)
+		}
 		if !ok || now != expect(row) {
 			changed = append(changed, row.Key+" "+row.Field)
 		}
@@ -621,6 +628,12 @@ func proposalEdits(rows []TProposalRow, source string, value func(TProposalRow) 
 		if row.Field == PDFPagesField { // the paper's PDF is cut from its volume's
 			if value(row) != "" {
 				links = append(links, []string{"-cut_pdf", row.Key, value(row)})
+			}
+			continue
+		}
+		if row.Field == PDFFileField { // the PDF is fetched and stored
+			if value(row) != "" {
+				links = append(links, []string{"-store_pdf", row.Key, value(row)})
 			}
 			continue
 		}
@@ -654,7 +667,7 @@ func readStored(rows []TProposalRow) []string {
 	}
 	defer ro.Close()
 	for i, row := range rows {
-		if row.Field == PDFPagesField { // not stored: applied when the paper has its PDF
+		if row.Field == PDFPagesField || row.Field == PDFFileField { // not a field: applied when the entry has its PDF
 			if FileExists(entryPDFPath(row.Key)) {
 				out[i] = row.Value
 				if out[i] == "" {
@@ -883,9 +896,9 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 	var rows []TProposalRow
 	for _, row := range p.Rows {
 		if row.Decision == "accepted" {
-			if row.Field == PDFPagesField {
+			if row.Field == PDFPagesField || row.Field == PDFFileField {
 				proposalsMu.Unlock()
-				http.Error(rw, "A cut PDF is not undone here: remove it from the paper's pop-up (Remove, on its PDF line).", http.StatusConflict)
+				http.Error(rw, "A stored or cut PDF is not undone here: remove it from the entry's pop-up (Remove, on its PDF line).", http.StatusConflict)
 				return
 			}
 			rows = append(rows, row)

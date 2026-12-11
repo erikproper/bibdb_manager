@@ -49,6 +49,7 @@ var movedOptions = map[string]string{
 	"get_eprint_pdfs":            "Tasks, PDF: Get from arXiv",
 	"check_pdf_title":            "a PDF dropped on an entry (checked at once)",
 	"get_pdf":                    "an entry's faded PDF icon, or its pop-up: Download PDF",
+	"store_pdf":                  "a pdf row of an agent's proposal, accepted in the Dialogue tab",
 	"get_pdfs":                   "Tasks, PDF: Get from URL",
 	"matched_orcid_data_only":    "Tasks, Contributors: Enrich, matched ORCIDs only",
 	"pdf_check_from_start":       "Tasks, PDF: Check from the start",

@@ -87,6 +87,12 @@ func init() {
 			},
 		},
 		{
+			name:     "store_pdf",
+			kind:     commandWrite,
+			selected: func() bool { return cmdStorePdf },
+			run:      doStorePDF,
+		},
+		{
 			name:     "get_pdf",
 			kind:     commandWrite,
 			selected: func() bool { return cmdGetPdf },

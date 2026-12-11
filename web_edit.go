@@ -255,9 +255,14 @@ func (w *TWebUI) handleEditSave(rw http.ResponseWriter, r *http.Request) {
 				return "Not saved: " + err.Error()
 			}
 			defer ro.Close()
-			if now, ok := readEditState(ro, key); !ok || !sameEditState(now, req.Orig) {
-				return fmt.Sprintf("Not saved: %s changed while the save waited (another job or tab). The changes were: %s",
+			now, ok := readEditState(ro, key)
+			if !ok {
+				return fmt.Sprintf("Not saved: %s is gone (merged or deleted) while the save waited. The changes were: %s",
 					key, strings.Join(cmds[0], " "))
+			}
+			if changed := editFieldsChanged(now, req.Orig, cmds[0]); len(changed) > 0 {
+				return fmt.Sprintf("Not saved: %s changed while the save waited (another job or tab), in %s. The changes were: %s",
+					key, strings.Join(changed, ", "), strings.Join(cmds[0], " "))
 			}
 			return ""
 		},
@@ -274,6 +279,32 @@ func (w *TWebUI) handleEditSave(rw http.ResponseWriter, r *http.Request) {
 }
 
 // sameEditState compares what the form was read with to what is stored now.
+// editFieldsChanged lists the fields an edit sets whose stored value is no longer the one
+// the form was read with (Erik, 2026-12-11: an entry type change waiting behind an update
+// of all DBLP entries was refused because the update changed other fields of the entry).
+// A field already holding the new value is no conflict.
+func editFieldsChanged(now, orig TEditState, cmd []string) []string {
+	var edit TEntryEdit
+	if len(cmd) < 3 || json.Unmarshal([]byte(cmd[2]), &edit) != nil {
+		if sameEditState(now, orig) {
+			return nil
+		}
+		return []string{"the entry"}
+	}
+	var changed []string
+	for f, v := range edit.Set {
+		was, is := orig.Fields[f], now.Fields[f]
+		if f == "entrytype" {
+			was, is = orig.Type, now.Type
+		}
+		if is != was && is != v {
+			changed = append(changed, f)
+		}
+	}
+	sort.Strings(changed)
+	return changed
+}
+
 func sameEditState(a, b TEditState) bool {
 	if a.Type != b.Type || len(a.Fields) != len(b.Fields) || strings.Join(a.Groups, "\n") != strings.Join(b.Groups, "\n") {
 		return false
