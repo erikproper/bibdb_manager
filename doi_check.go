@@ -264,6 +264,12 @@ func ensureDOIChecksTableExists() {
 		  fails   INT  NOT NULL DEFAULT 0, -- doi.org's "not found" answers so far (doiFailGap apart)
 		  failed  INT  NOT NULL DEFAULT 0  -- when the last counted one came
 		);`)
+	// The DOIs of ORCID works the watch fetched and did not add (main.go, watchORCIDSkip).
+	tryCreateTableIfNeeded(`
+		CREATE TABLE IF NOT EXISTS watch_orcid_dois (
+		  doi     TEXT PRIMARY KEY,
+		  checked INT NOT NULL
+		);`)
 	// Which entries gave each DOI (v30.302): a link goes with its entry.
 	tryCreateTableIfNeeded(`
 		CREATE TABLE IF NOT EXISTS doi_check_entries (

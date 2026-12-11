@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.353"
+const AppVersion = "30.354"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -3121,6 +3121,28 @@ func addDoiEntry(entry *TBibTeXEntry, label string) string {
 	return key
 }
 
+// watchORCIDRecheck is how long an ORCID work's DOI that the watch fetched and did not add
+// (no BibTeX for it, a type the library does not take, the library has it under another
+// DOI) is left alone: before (Erik, 2026-12-11), each run fetched all of them again, one
+// after the other, and a person with many such works took minutes. After this time it is
+// fetched again, as its record may have changed. A DOI the library holds is skipped anyway.
+const watchORCIDRecheck = 180 * 24 * time.Hour
+
+// watchORCIDSkip tells whether doi was fetched and not added within watchORCIDRecheck.
+func watchORCIDSkip(doi string) bool {
+	var checked int64
+	if bibQueryRow(`SELECT checked FROM watch_orcid_dois WHERE doi = ?`, doi).Scan(&checked) != nil {
+		return false
+	}
+	return time.Since(time.Unix(checked, 0)) < watchORCIDRecheck
+}
+
+// watchORCIDNotAdded records that doi was fetched and not added.
+func watchORCIDNotAdded(doi string) {
+	dbExecSave("watchORCIDNotAdded", `INSERT INTO watch_orcid_dois (doi, checked) VALUES (?, ?)
+		ON CONFLICT(doi) DO UPDATE SET checked = excluded.checked`, doi, time.Now().Unix())
+}
+
 // runWatchORCID performs the online pass of the watch loop. For each watch entry
 // it collects all known ORCIDs, fetches the ORCID works list, and for any DOI
 // not already in the library it fetches BibTeX from doi.org and adds the entry.
@@ -3145,7 +3167,7 @@ func runWatchORCID(w TWatchEntry, label string) {
 					continue
 				}
 				seenDOI[doi] = true
-				if entryExistsWithDOI(doi) || doiHasSupersededRecord(doi) || doiHasAlias(doi) {
+				if entryExistsWithDOI(doi) || doiHasSupersededRecord(doi) || doiHasAlias(doi) || watchORCIDSkip(doi) {
 					continue
 				}
 				// Each DOI the library lacks is fetched online (seconds each): shown, so a
@@ -3153,15 +3175,18 @@ func runWatchORCID(w TWatchEntry, label string) {
 				emit(TMessage{Kind: "progress", Text: fmt.Sprintf("ORCID works: %d of %d, fetching %s", wi+1, len(works), doi), Live: true})
 				bibtex := fetchDoiBibTeX(doi)
 				if bibtex == "" {
+					watchORCIDNotAdded(doi)
 					continue
 				}
 				entry := parseBibTeXStringToEntry(bibtex)
 				if entry == nil {
+					watchORCIDNotAdded(doi)
 					continue
 				}
 				// The canonical DOI in the fetched BibTeX may differ from the ORCID-reported
 				// DOI (doi aliasing / CrossRef redirects). Check both to avoid re-adding.
 				if resolvedDOI := entry.Fields["doi"]; resolvedDOI != "" && resolvedDOI != doi && (entryExistsWithDOI(resolvedDOI) || doiHasSupersededRecord(resolvedDOI) || doiHasAlias(resolvedDOI)) {
+					watchORCIDNotAdded(doi)
 					continue
 				}
 				Library.ResetQuestionFlag()
@@ -3173,7 +3198,9 @@ func runWatchORCID(w TWatchEntry, label string) {
 						stderrPrintf("  %-9s: %s\n", f, v)
 					}
 				}
-				addDoiEntry(entry, label)
+				if addDoiEntry(entry, label) == "" {
+					watchORCIDNotAdded(doi)
+				}
 				if Reporting.QuitWasRequested() {
 					return
 				}

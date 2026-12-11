@@ -192,6 +192,7 @@ var tablesNotInMemory = map[string]bool{
 	"entry_abstracts":           true, // abstracts.go: read from the database when shown
 	"entry_abstract_candidates": true,
 	"doi_checks":                true, // doi_check.go: read from the database when shown
+	"watch_orcid_dois":          true, // main.go, the watch's ORCID pass: read from the database
 	"url_checks":                true, // url_check.go
 	"shorten_derived":           true, // shorten_derived.go: read when a bib file is written
 	"non_double_contributors":   true, // read from the database when asked (isNonDoubleContributorPair)
