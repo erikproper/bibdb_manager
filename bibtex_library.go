@@ -863,11 +863,16 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 				currentRec := l.getLineage(target, regularField)
 				var merged string
 				switch {
-				case targetVal == "" && sourceVal != "" && lineagePriorityOf(challengeSource) < lineagePriorityOf(currentRec.Source):
+				case targetVal == "" && sourceVal != "" &&
+					max(lineagePriorityOf(challengeSource), lineagePriorityOf(l.getLineage(source, regularField).Source)) < lineagePriorityOf(currentRec.Source):
 					// A higher-priority source (e.g. DBLP) already recorded this field as
 					// authoritatively empty — that verdict prevails over a lower-priority
 					// challenger's non-empty value, the same priority rule
 					// MaybeResolveFieldValue applies for a non-empty target.
+					// The source's own value counts with its own provenance: one DBLP gave
+					// it (a parent split off from another DBLP record) is not lower than
+					// the target's DBLP "empty" (a6, 2026-12-11: a merge lost an ISSN only
+					// the absorbed proceedings had).
 					merged = targetVal
 				case targetVal == "" && sourceVal != "":
 					// Explicit merge: adopt source value for fields the target lacks.
@@ -932,14 +937,15 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 				l.mergePDFFile(source, target)
 			} else {
 				// A temporary key gets no old_key, so nothing would resolve it: note
-				// the survivor, and repoint the entries whose crossref names it (the
-				// parent split off for an earlier paper of the same proceedings, merged
-				// into the one split off for the next: 2026-11-21's watch left four
-				// papers with a crossref to a key that no longer existed).
+				// the survivor (2026-11-21's watch left four papers with a crossref to
+				// a key that no longer existed).
 				l.tempKeyMergedInto[source] = target
-				for _, child := range entriesWithCrossref(source) {
-					l.SetEntryFieldValue(child, "crossref", target)
-				}
+			}
+			// Repoint the entries whose crossref names the source, also when its key
+			// stays as an old key: a crossref names an existing entry (a6, 2026-12-11:
+			// a child kept the absorbed key and showed no parent).
+			for _, child := range entriesWithCrossref(source) {
+				l.SetEntryFieldValue(child, "crossref", target)
 			}
 			l.ReassignEntryFieldMappings(source, target)
 			l.transferMetadata(source, target)

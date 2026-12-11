@@ -349,6 +349,16 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 			note = req.Agent + " proposed " + proposal + " (Dialogue tab). " + lastParagraph(said)
 		}
 		suspectSetNote(id, note)
+		// Checked and nothing to do: closed with the AI's note (Erik, 2026-12-11: s3 stayed
+		// open after two AIs found it fixed already). An error it cannot fix stays open.
+		if !failed && proposal == "" {
+			switch v := strings.ToLower(aiVerdict(said)); {
+			case strings.HasPrefix(v, "already fixed"):
+				suspectClose(id, suspectFixed)
+			case strings.HasPrefix(v, "not an error"):
+				suspectClose(id, suspectNoProblem)
+			}
+		}
 	}
 	code := 0
 	if failed {

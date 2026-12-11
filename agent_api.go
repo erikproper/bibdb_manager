@@ -33,7 +33,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -64,6 +63,7 @@ type TAgentArgs struct {
 	Name      string `json:"name,omitempty"`
 	From      int    `json:"from,omitempty"` // pdf_text: first page (1-based)
 	To        int    `json:"to,omitempty"`   // pdf_text: last page
+	OCR       bool   `json:"ocr,omitempty"`  // pdf_text: OCR the pages without readable text
 
 	ID       string            `json:"id,omitempty"` // proposal: which one
 	Reason   string            `json:"reason,omitempty"`
@@ -668,15 +668,7 @@ func agentPDFText(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		to = from + 1
 	}
 	to = min(to, from+agentPDFPagesMax-1)
-	out, err := exec.Command("pdftotext", "-f", fmt.Sprint(from), "-l", fmt.Sprint(to), "-layout", path, "-").Output()
-	if err != nil {
-		return nil, fmt.Errorf("pdftotext: %s", err)
-	}
-	pages := strings.Split(string(out), "\f")
-	if len(pages) > 0 && strings.TrimSpace(pages[len(pages)-1]) == "" {
-		pages = pages[:len(pages)-1]
-	}
-	return map[string]any{"key": key, "from": from, "pages": pages}, nil
+	return pdfTextPages(key, path, from, to, a.OCR)
 }
 
 // agentPaperAcross adds the problems seen across a paper's citations (step 19.5): a

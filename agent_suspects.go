@@ -343,7 +343,11 @@ Task: find out whether it is an error, and what is right.
 4. If it is not an error, propose nothing, and say why.
 5. End with one short paragraph, your conclusion: what you found and what you proposed (it is shown on the report).
 
-End with one line: the proposal's id, or why you proposed nothing.`, s.ID, strings.Join(s.Keys, ", "), s.Kind, s.Evidence, s.Suggestion)
+End with one line, the verdict, exactly one of:
+Verdict: already fixed (the library no longer has the error)
+Verdict: not an error
+Verdict: error, proposed <the proposal's id>
+Verdict: error, cannot fix (why)`, s.ID, strings.Join(s.Keys, ", "), s.Kind, s.Evidence, s.Suggestion)
 }
 
 // settleSuspects closes the open reports whose entries are one entry by now (merged): fixed
@@ -403,4 +407,28 @@ func openSuspectCount() int {
 		}
 	}
 	return n
+}
+
+// aiVerdict is the text after the last "Verdict:" of an AI's answer ("" when none).
+func aiVerdict(said string) string {
+	i := strings.LastIndex(said, "Verdict:")
+	if i < 0 {
+		return ""
+	}
+	v, _, _ := strings.Cut(strings.TrimSpace(said[i+len("Verdict:"):]), "\n")
+	return strings.Trim(strings.TrimSpace(v), "*_` ")
+}
+
+// suspectClose closes open report id in state (fixed, noproblem).
+func suspectClose(id, state string) {
+	suspectsMu.Lock()
+	defer suspectsMu.Unlock()
+	loadSuspects()
+	for _, s := range suspects {
+		if s.ID == id && s.State == suspectOpen {
+			s.State, s.Decided = state, time.Now()
+			saveSuspects()
+			return
+		}
+	}
 }
