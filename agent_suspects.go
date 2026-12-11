@@ -251,6 +251,40 @@ func (w *TWebUI) handleSuspects(rw http.ResponseWriter, r *http.Request) {
 		saveSuspects()
 		suspectsMu.Unlock()
 		writeJSON(rw, map[string]any{"ok": true, "message": id + ": " + s.State + "."})
+	case "merge": // a duplicate pair: propose its merge (Dialogue tab), the fuller entry kept
+		if len(s.Keys) != 2 {
+			suspectsMu.Unlock()
+			http.Error(rw, "A merge needs two entries; this report has "+fmt.Sprint(len(s.Keys))+".", http.StatusConflict)
+			return
+		}
+		c := *s
+		suspectsMu.Unlock()
+		ro, err := openReadOnly()
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		keep, other := suspectMergeOrder(ro, c.Keys[0], c.Keys[1])
+		out, err := agentProposeMerge(w.service, ro, TAgentArgs{Keys: []string{keep, other},
+			Reason: "Suspect " + c.ID + " (" + c.Client + "): " + c.Kind + ". " + c.Suggestion, Evidence: c.Evidence, client: "web UI, suspect " + c.ID})
+		ro.Close()
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusConflict)
+			return
+		}
+		msg := "Merge proposed"
+		if m, ok := out.(map[string]any); ok {
+			if p, ok := m["proposal"].(TProposal); ok {
+				msg += " (" + p.ID + ")"
+			} else if mm, ok := m["message"].(string); ok && m["proposal"] == nil {
+				msg = mm
+			}
+		}
+		suspectsMu.Lock()
+		s.Note = msg + ": " + keep + " kept, " + other + " merged into it."
+		saveSuspects()
+		suspectsMu.Unlock()
+		writeJSON(rw, map[string]any{"ok": true, "message": s.Note + " See the proposals above; once merged, this report closes by itself."})
 	case "ai":
 		c := *s
 		suspectsMu.Unlock()
@@ -264,6 +298,32 @@ func (w *TWebUI) handleSuspects(rw http.ResponseWriter, r *http.Request) {
 		suspectsMu.Unlock()
 		http.NotFound(rw, r)
 	}
+}
+
+// suspectMergeOrder is the pair of a duplicate report as [the entry to keep, the other]: the
+// DBLP-linked one, else the one with more fields, else the older key.
+func suspectMergeOrder(ro *sql.DB, a, b string) (string, string) {
+	score := func(k string) (int, int) {
+		var dblp, n int
+		ro.QueryRow(`SELECT COUNT(*) FROM bib_entries WHERE entry_key = ? AND field = 'dblp' AND value <> ''`, k).Scan(&dblp) //nolint:errcheck
+		ro.QueryRow(`SELECT COUNT(*) FROM bib_entries WHERE entry_key = ?`, k).Scan(&n)                                       //nolint:errcheck
+		return dblp, n
+	}
+	da, na := score(a)
+	db, nb := score(b)
+	switch {
+	case da != db:
+		if db > da {
+			return b, a
+		}
+	case na != nb:
+		if nb > na {
+			return b, a
+		}
+	case b < a:
+		return b, a
+	}
+	return a, b
 }
 
 // aiSuspectPrompt is the task: look into a suspect and propose the fix.
@@ -328,4 +388,19 @@ func suspectSetNote(id, note string) {
 			return
 		}
 	}
+}
+
+// openSuspectCount is the number of open reports, for the Dialogue tab's light and a
+// heads-up when one comes in (Erik, 2026-12-11: they waited unseen below the proposals).
+func openSuspectCount() int {
+	suspectsMu.Lock()
+	defer suspectsMu.Unlock()
+	loadSuspects()
+	n := 0
+	for _, s := range suspects {
+		if s.State == suspectOpen {
+			n++
+		}
+	}
+	return n
 }

@@ -271,6 +271,7 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 		"answer":       libraryNeedsAnswer.Load() || actionsTab.Asking(),
 		"asking":       actionsTab.Asking(),
 		"proposals":    openProposalCount(),
+		"suspects":     openSuspectCount(),
 		"counts":       currentActionCounts(),
 		"due":          tasksDue(),
 		"pdfInBrowser": pdfsInBrowser(),

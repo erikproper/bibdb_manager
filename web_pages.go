@@ -365,9 +365,9 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
         <button class="action danger" id="dlgstop" hidden title="Stop the job, as Ctrl-C does">Stop</button></div>
     </div>
     <div class="card" id="propcard" hidden><h2>Proposals from agents <span class="muted" style="font-size:12px">(nothing changes until you apply)</span></h2><div id="props"></div></div>
+    <div class="card" id="suscard" hidden><h2>Suspected errors, reported by agents <span class="muted" style="font-size:12px">(with their evidence: decide on each)</span></h2><div id="sus"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
     <div class="card" id="appcard" hidden><h2>Problems with the app, reported by agents <span class="muted" style="font-size:12px">(for a development session, with your go-ahead)</span></h2><div id="appprobs"></div></div>
-    <div class="card" id="suscard" hidden><h2>Reported by agents <span class="muted" style="font-size:12px">(suspected errors, with their evidence)</span></h2><div id="sus"></div></div>
     <div class="card" id="proprecentcard" hidden><h2>Recent proposals</h2><table class="list" id="proprecent"></table></div>
   </div></section>
   <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div>
@@ -682,6 +682,7 @@ const questionAlert = (() => {
   };
 })();
 let seenProposals = 0; // open proposals at the last poll
+let seenSuspects = -1; // open suspects at the last poll (-1: none seen yet)
 let pdfInBrowser = false; // "Open the PDF" shows it in a browser tab (the service's pdf_viewer setting)
 async function pollState() {
   let st;
@@ -692,10 +693,19 @@ async function pollState() {
   // wherever it was started; or the library could not load without one.
   const waitTitle = st.asking ? "A question waits for your answer here"
     : (st.answer && !st.busy) ? "The library is not loaded: it needed an answer. Run Check here, or bib.manager in a terminal."
-    : st.proposals ? st.proposals + " proposal" + (st.proposals === 1 ? "" : "s") + " from agents wait for your review here" : "";
+    : (st.proposals || st.suspects) ? [st.proposals ? st.proposals + " proposal" + (st.proposals === 1 ? "" : "s") : "",
+        st.suspects ? st.suspects + " suspected error" + (st.suspects === 1 ? "" : "s") : ""].filter(Boolean).join(" and ") + " from agents wait for your decision here" : "";
   // A new proposal from an agent: a heads-up (Erik, 2026-12-04: one came in unnoticed).
   if (st.proposals > seenProposals) { toast("A proposal from an agent waits for your review in the Dialogue tab."); if (current === "dialogue") { propSig = ""; loadProposals(); } }
   seenProposals = st.proposals || 0;
+  // A new suspected error from an agent: a heads-up too (Erik, 2026-12-11: they waited
+  // unseen in the Dialogue tab, below the proposals). At the first poll, the open ones.
+  if (st.suspects > Math.max(seenSuspects, 0)) {
+    toast(seenSuspects < 0 ? st.suspects + " suspected error" + (st.suspects === 1 ? "" : "s") + " from agents wait for your decision in the Dialogue tab."
+      : "An agent reported a suspected error: it waits for your decision in the Dialogue tab.");
+    if (current === "dialogue") { susSig = ""; loadSuspects(); }
+  }
+  seenSuspects = st.suspects || 0;
   const dlgTitle = waitTitle || "No question waiting";
   tabBtn.innerHTML = "Dialogue" + '<span class="' + (waitTitle ? "waiting" : "waiting idle") + '" title="' + esc(dlgTitle) + '"></span>';
   tabBtn.title = dlgTitle;
@@ -806,13 +816,14 @@ async function loadSuspects() {
     '<div class="sev">' + esc(x.evidence) + "</div>" + (x.suggestion ? '<div class="muted">Suggestion: ' + esc(x.suggestion) + "</div>" : "") +
     (x.note ? '<div class="sev"><b>' + esc(x.note) + "</b></div>" : "") +
     '<div class="pbar">' + (d.agents || []).map((a) => '<button class="action" data-sus="ai" data-ai="' + esc(a.id) + '" title="' + esc(a.name) + ' looks into it and proposes a fix (the Dialogue tab)">Ask ' + esc(a.name) + " to fix it</button>").join("") +
+    (x.kind === "duplicate" && x.keys.length === 2 ? '<button class="action" data-sus="merge" title="Propose merging the two (the DBLP-linked or fuller one kept): you confirm it in the proposals above">Propose merge</button>' : "") +
     '<button class="plain" data-sus="fixed">Fixed</button><button class="plain" data-sus="noproblem" title="Remembered: no agent files it again">Not a problem</button><span class="muted smsg"></span></div></div>').join("");
   for (const b of $("sus").querySelectorAll("[data-sus]")) b.onclick = async () => {
     const box = b.closest(".sus"), say = (m) => { box.querySelector(".smsg").textContent = m; };
     try {
       const r = await fetch(BASE + "/api/suspect/" + encodeURIComponent(box.dataset.id) + "/" + b.dataset.sus + (b.dataset.ai ? "?agent=" + encodeURIComponent(b.dataset.ai) : ""), { method: "POST" });
       const m = r.ok ? (await r.json()).message : await r.text();
-      if (b.dataset.sus === "ai") { say(m); b.disabled = true; } else { toast(m); susSig = ""; loadSuspects(); }
+      if (b.dataset.sus === "ai" || b.dataset.sus === "merge") { say(m); b.disabled = true; if (b.dataset.sus === "merge") { propSig = ""; loadProposals(); } } else { toast(m); susSig = ""; loadSuspects(); }
     } catch (e) { lost(e); say(String(e.message || e)); }
   };
 }
