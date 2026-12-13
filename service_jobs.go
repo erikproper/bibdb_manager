@@ -87,6 +87,12 @@ func markLibraryLoaded(level int) {
 // question state of this job, and the per-run fields Initialise sets.
 func resetLibraryRunState() {
 	l := &Library
+	// The service probes the internet at its start; one that started offline (a
+	// network still coming up) stayed offline for every job: probe again (Erik,
+	// 2026-12-13: Check short links did nothing after a restart).
+	if !Online {
+		Online = probeConnectivity()
+	}
 	l.TInteraction = Reporting
 	l.TBibTeXStream = TBibTeXStream{}
 	l.TBibTeXStream.Initialise(Reporting, l)
