@@ -601,6 +601,12 @@ func (w *TWebUI) handleMerge(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "choose the one to keep and at least one other", http.StatusBadRequest)
 		return
 	}
+	if req.Kind != "authors" {
+		if msg := mergeKeysMoved(append([]string{req.Target}, from...)); msg != "" {
+			http.Error(rw, msg, http.StatusConflict)
+			return
+		}
+	}
 	cmd, title := "-merge_entries", "Merge entries"
 	if req.Kind == "authors" {
 		cmd, title = "-merge_contributors", "Merge contributors"
@@ -665,6 +671,36 @@ func (w *TWebUI) handleMerge(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rw.WriteHeader(http.StatusAccepted)
+}
+
+// mergeKeysMoved tells, when one of the keys to merge is no longer an entry of its
+// own (merged into another since the list was made), which entry it is now: the
+// merge would take that entry along, unseen (Erik, 2026-12-13: an old key of
+// another book, merged into it by a harvest an hour earlier). "" when all are entries.
+func mergeKeysMoved(keys []string) string {
+	ro, err := openReadOnly()
+	if err != nil {
+		return ""
+	}
+	defer ro.Close()
+	var moved []string
+	for _, k := range keys {
+		var n int
+		if ro.QueryRow(`SELECT COUNT(*) FROM bib_entries WHERE entry_key = ? AND field = 'entrytype'`, k).Scan(&n) == nil && n > 0 {
+			continue
+		}
+		var now, title string
+		if ro.QueryRow(`SELECT key FROM old_keys WHERE alias = ?`, k).Scan(&now) != nil || now == "" {
+			moved = append(moved, k+" is no longer in the library")
+			continue
+		}
+		ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = 'title'`, now).Scan(&title) //nolint:errcheck
+		moved = append(moved, fmt.Sprintf("%s was merged into %s (%s)", k, now, title))
+	}
+	if len(moved) == 0 {
+		return ""
+	}
+	return "Not merged: " + strings.Join(moved, "; ") + ". Reload the list and choose again."
 }
 
 // resolveKeyForUI finds the entry a key typed on a command line stands for: an

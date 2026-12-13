@@ -165,7 +165,7 @@ func writeURLsFailedFile(path string, lines []string) {
 }
 
 // GetPDFs downloads missing PDFs for all library entries with a direct-download
-// URL (url field ending in ".pdf"), subject to urls_ignore.
+// URL (url or urloriginal field ending in ".pdf"), subject to urls_ignore.
 // Each failed download is recorded in urls_failed.csv (url; reason; date).
 // The file is rewritten on every run so it reflects the current state.
 func (l *TBibTeXLibrary) GetPDFs() {
@@ -183,33 +183,40 @@ func (l *TBibTeXLibrary) GetPDFs() {
 			return true
 		}
 
-		url := l.EntryFieldValueity(key, "url")
-		if url != "" && strings.HasSuffix(strings.ToLower(url), ".pdf") {
-			if !l.URLsIgnore.Contains(url) {
-				needsURLDate := l.EntryFieldValueity(key, "doi") == "" &&
-					l.EntryFieldValueity(key, DBLPField) == "" &&
-					l.EntryFieldValueity(key, "isbn") == "" &&
-					l.EntryFieldValueity(key, "issn") == ""
-				missingURLDate := needsURLDate && l.EntryFieldValueity(key, "urldate") == ""
+		// The url, then the urloriginal (the full URL behind a shortened url):
+		// the first that names a PDF and downloads (Erik, 2026-12-13).
+		failedNoDate := false // a download failed, and the entry needs a urldate it lacks
+		for _, field := range []string{"url", "urloriginal"} {
+			url := l.EntryFieldValueity(key, field)
+			if url == "" || !strings.HasSuffix(strings.ToLower(url), ".pdf") || l.URLsIgnore.Contains(url) {
+				continue
+			}
+			needsURLDate := l.EntryFieldValueity(key, "doi") == "" &&
+				l.EntryFieldValueity(key, DBLPField) == "" &&
+				l.EntryFieldValueity(key, "isbn") == "" &&
+				l.EntryFieldValueity(key, "issn") == ""
+			missingURLDate := needsURLDate && l.EntryFieldValueity(key, "urldate") == ""
 
-				l.Progress(ProgressDownloadingPDF, key, url)
-				if err := downloadPDF(url, filePath); err != nil {
-					l.Warning(WarningPDFDownloadFailed, key, url, err)
-					failedLines = append(failedLines,
-						csvLine(url, err.Error(), time.Now().Format("2006-01-02")))
-					if missingURLDate {
-						if d, err2 := Reporting.AskForInput(
-							"No urldate for " + key + " (download failed). Enter a date (YYYY-MM-DD) or leave blank to skip"); err2 == nil && IsValidDate(d) {
-							l.SetEntryFieldValue(key, "urldate", d)
-						}
-					}
-				} else {
-					l.Progress(ProgressPDFDownloaded, key, filePath)
-					if missingURLDate {
-						l.SetEntryFieldValue(key, "urldate", time.Now().Format("2006-01-02"))
-					}
-					flushWorkingDbToHome()
-				}
+			l.Progress(ProgressDownloadingPDF, key, url)
+			if err := downloadPDF(url, filePath); err != nil {
+				l.Warning(WarningPDFDownloadFailed, key, url, err)
+				failedLines = append(failedLines,
+					csvLine(url, err.Error(), time.Now().Format("2006-01-02")))
+				failedNoDate = failedNoDate || missingURLDate
+				continue
+			}
+			l.Progress(ProgressPDFDownloaded, key, filePath)
+			if missingURLDate {
+				l.SetEntryFieldValue(key, "urldate", time.Now().Format("2006-01-02"))
+			}
+			flushWorkingDbToHome()
+			failedNoDate = false
+			break
+		}
+		if failedNoDate {
+			if d, err := Reporting.AskForInput(
+				"No urldate for " + key + " (download failed). Enter a date (YYYY-MM-DD) or leave blank to skip"); err == nil && IsValidDate(d) {
+				l.SetEntryFieldValue(key, "urldate", d)
 			}
 		}
 

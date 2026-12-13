@@ -108,11 +108,21 @@ const unregisteredDOIPrefix = "10.5555/"
 // reDOIPageTail is a publisher page's tail, or a full stop, at the end of a DOI.
 var reDOIPageTail = regexp.MustCompile(`(/(full|abstract|abs|pdf|epdf|pdfdirect)|\.)$`)
 
+// reDoubledURLScheme is a scheme typed in front of a URL that has one ("http://https://…").
+var reDoubledURLScheme = regexp.MustCompile(`^(?i)https?://(https?://)`)
+
+// NormaliseURLOriginalValue normalises a urloriginal (the full URL behind a
+// shortened url): trimmed, without a doubled scheme. The url field's rewrites (to
+// doi.org and the like) are not applied: it is the URL as it was.
+func NormaliseURLOriginalValue(_ *TBibTeXLibrary, rawURL string) string {
+	return reDoubledURLScheme.ReplaceAllString(strings.TrimSpace(rawURL), "$1")
+}
+
 func NormaliseURLValue(l *TBibTeXLibrary, rawURL string) string {
 	var trimmedURL string
 
-	// Remove leading/trailing spaces
-	trimmedURL = strings.TrimSpace(rawURL)
+	// Remove leading/trailing spaces, and a doubled scheme ("http://https://…")
+	trimmedURL = reDoubledURLScheme.ReplaceAllString(strings.TrimSpace(rawURL), "$1")
 	// Some publishers of BibTeX files use a "{$\_$}" in the URL. We prefer not to.
 	// Same with "%5C" which is an encoded \_
 	trimmedURL = strings.ReplaceAll(trimmedURL, "%5C_", "_") // an encoded \_ (not "__")
@@ -568,6 +578,7 @@ func init() {
 	fieldNormalisers["series"] = NormaliseLiteralString
 	fieldNormalisers[TitleField] = NormaliseBooktitleValue
 	fieldNormalisers["url"] = NormaliseURLValue
+	fieldNormalisers["urloriginal"] = NormaliseURLOriginalValue
 	fieldNormalisers["urldate"] = NormaliseDateValue
 	fieldNormalisers["year"] = NormaliseYearValue
 }

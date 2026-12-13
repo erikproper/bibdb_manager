@@ -20,3 +20,14 @@ func TestNormaliseDOIValue(t *testing.T) {
 		t.Errorf("NormaliseURLValue: %q", got)
 	}
 }
+
+func TestDoubledURLScheme(t *testing.T) {
+	in := "http://https://www.houseofrepresentatives.nl/sites/default/files/x.pdf"
+	want := "https://www.houseofrepresentatives.nl/sites/default/files/x.pdf"
+	if got := NormaliseURLOriginalValue(nil, in); got != want {
+		t.Errorf("NormaliseURLOriginalValue: %q", got)
+	}
+	if got := NormaliseURLValue(nil, in); got != want {
+		t.Errorf("NormaliseURLValue: %q", got)
+	}
+}
