@@ -93,6 +93,8 @@ func shortLinkTarget(short string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// TinyURL refuses a browser-like agent (HTTP 403), not a plain one.
+	req.Header.Set("User-Agent", "bibdb_manager/"+AppVersion)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
@@ -107,7 +109,7 @@ func shortLinkTarget(short string) (string, error) {
 // sameURL tells whether two URLs are the same, but for http/https and a trailing slash.
 func sameURL(a, b string) bool {
 	norm := func(u string) string {
-		u = strings.TrimSpace(u)
+		u = strings.ReplaceAll(strings.TrimSpace(u), `\%`, "%") // a LaTeX-escaped %
 		u = strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
 		return strings.TrimSuffix(u, "/")
 	}
@@ -198,14 +200,16 @@ func (l *TBibTeXLibrary) CheckShortURLs() {
 		}
 		target, err := shortLinkTarget(short)
 		checked++
-		if err == nil && sameURL(target, long) {
+		if err != nil {
+			// No answer is no evidence: the link is kept (2026-12-13: TinyURL's 403s
+			// to a browser-like agent had sixteen good links dropped).
+			messagef("%s: the short link %s could not be checked (%s): kept\n", key, short, err)
 			continue
 		}
-		why := "it leads to " + target
-		if err != nil {
-			why = err.Error()
+		if sameURL(target, long) {
+			continue
 		}
-		messagef("%s: the short link %s does not lead to the url %s (%s): dropped\n", key, short, long, why)
+		messagef("%s: the short link %s does not lead to the url %s (it leads to %s): dropped\n", key, short, long, target)
 		l.SetEntryFieldValue(key, ShortURLField, "")
 		dropped++
 	}
@@ -225,7 +229,7 @@ func (l *TBibTeXLibrary) CheckShortURLs() {
 			break
 		}
 		checked++
-		if target, err := shortLinkTarget(c.short); err != nil || !sameURL(target, c.long) {
+		if target, err := shortLinkTarget(c.short); err == nil && !sameURL(target, c.long) {
 			bibExec(`DELETE FROM url_short_links WHERE url = ?`, c.long) //nolint:errcheck
 			dropped++
 		}

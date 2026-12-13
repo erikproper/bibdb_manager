@@ -10,3 +10,9 @@ func TestShortLinks(t *testing.T) {
 		t.Error("sameURL")
 	}
 }
+
+func TestSameURLEscapedPercent(t *testing.T) {
+	if !sameURL(`http://a.at/K4-Perspectives\%20on`, "http://a.at/K4-Perspectives%20on") {
+		t.Error("a LaTeX-escaped % is the same URL")
+	}
+}
