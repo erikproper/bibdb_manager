@@ -162,11 +162,12 @@ func shortLinkFor(key, long string) string {
 // shorturl); a short link leading elsewhere is dropped (a new one is made when a bib
 // file needs it). The cached links are checked too.
 func (l *TBibTeXLibrary) CheckShortURLs() {
+	l.MigrateURLOriginal() // also here: a service load skips the load checks
 	if !Online {
 		messageln("Offline: short links not checked.")
 		return
 	}
-	ensureURLShortTableExists()
+	ensureURLShortTableExists() // also here: a service load skips the load checks
 	var keys []string
 	forEachBibEntryKey(func(key string) bool {
 		if l.EntryFieldValueity(key, ShortURLField) != "" || isShortLink(l.EntryFieldValueity(key, "url")) {
