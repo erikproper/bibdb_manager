@@ -31,3 +31,16 @@ func TestDoubledURLScheme(t *testing.T) {
 		t.Errorf("NormaliseURLValue: %q", got)
 	}
 }
+
+func TestURLWithoutSpaces(t *testing.T) {
+	for in, want := range map[string]string{
+		"https://doi.org/10.1016/j .comnet.2021.108040":                                           "https://doi.org/10.1016/j.comnet.2021.108040",
+		"https://www.statista.com/statistics/263264/top-companies-in-the-world-by-market- value/": "https://www.statista.com/statistics/263264/top-companies-in-the-world-by-market-value/",
+		"https://opendata.cbs.nl/statline/#/CBS/nl/dataset/85051NED /table?ts=1":                  "https://opendata.cbs.nl/statline/#/CBS/nl/dataset/85051NED/table?ts=1",
+		"http://ncl.cgu.edu/designconference/DESRIST 2006 Proceedings/2A_1.pdf":                   "http://ncl.cgu.edu/designconference/DESRIST%202006%20Proceedings/2A_1.pdf",
+	} {
+		if got := NormaliseURLValue(nil, in); got != want {
+			t.Errorf("NormaliseURLValue(%q) = %q", in, got)
+		}
+	}
+}

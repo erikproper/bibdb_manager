@@ -111,6 +111,24 @@ var reDOIPageTail = regexp.MustCompile(`(/(full|abstract|abs|pdf|epdf|pdfdirect)
 // reDoubledURLScheme is a scheme typed in front of a URL that has one ("http://https://…").
 var reDoubledURLScheme = regexp.MustCompile(`^(?i)https?://(https?://)`)
 
+// reURLBreakSpace is a space a line break left in a URL: beside a "-", "/" or ".".
+var reURLBreakSpace = regexp.MustCompile(`([-/.]) +| +([/.])`)
+
+// urlWithoutSpaces takes the spaces out of a URL (none is valid in one; Erik,
+// 2026-12-13, 13 of them, mostly from line breaks in copied text): a DOI link loses
+// them all, a space beside "-", "/" or "." goes, and any other is written %20 (a
+// space in a file name).
+func urlWithoutSpaces(u string) string {
+	if !strings.Contains(u, " ") {
+		return u
+	}
+	if strings.HasPrefix(u, "https://doi.org/") || strings.HasPrefix(u, "http://doi.org/") {
+		return strings.ReplaceAll(u, " ", "")
+	}
+	u = reURLBreakSpace.ReplaceAllString(u, "$1$2")
+	return strings.ReplaceAll(u, " ", "%20")
+}
+
 // NormaliseURLOriginalValue normalises a urloriginal (the full URL behind a
 // shortened url): trimmed, without a doubled scheme. The url field's rewrites (to
 // doi.org and the like) are not applied: it is the URL as it was.
@@ -123,6 +141,7 @@ func NormaliseURLValue(l *TBibTeXLibrary, rawURL string) string {
 
 	// Remove leading/trailing spaces, and a doubled scheme ("http://https://…")
 	trimmedURL = reDoubledURLScheme.ReplaceAllString(strings.TrimSpace(rawURL), "$1")
+	trimmedURL = urlWithoutSpaces(trimmedURL)
 	// Some publishers of BibTeX files use a "{$\_$}" in the URL. We prefer not to.
 	// Same with "%5C" which is an encoded \_
 	trimmedURL = strings.ReplaceAll(trimmedURL, "%5C_", "_") // an encoded \_ (not "__")
