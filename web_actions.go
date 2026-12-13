@@ -262,6 +262,7 @@ var webActions = map[string]TWebAction{
 	"check_dois_new":       {"Check DOIs from the start", []string{"-doi_check_from_start", "-check_dois"}, nil},
 	"check_dois_unchecked": {"Check unchecked DOIs", []string{"-doi_check_unchecked", "-check_dois"}, nil},
 	"check_urls":           {"Check URLs", []string{"-check_urls"}, nil},
+	"check_short_urls":     {"Check short links", []string{"-check_short_urls"}, nil},
 	"check_urls_new":       {"Check URLs from the start", []string{"-url_check_from_start", "-check_urls"}, nil},
 	"get_pdfs":             {"Get PDFs from URLs", []string{"-get_pdfs"}, nil},
 	"get_arxiv":            {"Get PDFs from arXiv", []string{"-get_eprint_pdfs", "arXiv"}, nil},

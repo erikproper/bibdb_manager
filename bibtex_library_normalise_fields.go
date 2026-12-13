@@ -579,6 +579,7 @@ func init() {
 	fieldNormalisers[TitleField] = NormaliseBooktitleValue
 	fieldNormalisers["url"] = NormaliseURLValue
 	fieldNormalisers["urloriginal"] = NormaliseURLOriginalValue
+	fieldNormalisers[ShortURLField] = NormaliseURLOriginalValue
 	fieldNormalisers["urldate"] = NormaliseDateValue
 	fieldNormalisers["year"] = NormaliseYearValue
 }

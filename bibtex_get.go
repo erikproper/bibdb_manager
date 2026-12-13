@@ -74,6 +74,7 @@ type TBibGetConfig struct {
 	InlineCrossrefs        bool     `json:"inline_crossrefs"`             // follow: an entry gets the fields of its crossref parent, and no crossref (crossref_inline.go)
 	FieldOverrides         bool     `json:"field_overrides"`              // follow: <file name>.fields next to bib.config, "<key>;<field>;<value>" per line: applied last (field_overrides.go)
 	ClipContributors       int      `json:"clip_contributors"`            // follow: n > 0: more than max(2, n) authors (editors) become the first max(2, n)-1 and "others"
+	ShortURLs              int      `json:"short_urls"`                   // follow: a url longer than this is written as its short link (url_short.go); 0: never; default defaultShortURLs
 	Hyphenations           bool     `json:"hyphenations"`                 // insert \- hints from global_folder/hyphenations.csv
 	HarvestTransfer        string   `json:"harvest_transfer"`             // harvest: base name of target bib to append resolved keys into
 	PruneResolved          bool     `json:"prune_resolved"`               // harvest: rewrite source bib keeping only pending/skip-content entries
@@ -167,6 +168,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		{"urldate_as_note", json.RawMessage(`false`)},
 		{"to_appear_as_note", json.RawMessage(`true`)},
 		{"clip_contributors", json.RawMessage(`0`)},
+		{"short_urls", json.RawMessage(`60`)}, // defaultShortURLs
 		{"ignore_fields_file", json.RawMessage(`""`)},
 		{"field_overrides", json.RawMessage(`false`)},
 		{"inline_crossrefs", json.RawMessage(`false`)},
@@ -197,6 +199,7 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		IncludeISBN:    true,
 		IncludeURL:     true,
 		ToAppearAsNote: true,
+		ShortURLs:      defaultShortURLs,
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		messageln("Cannot parse bib.config:", err)
@@ -1067,6 +1070,16 @@ func (l *TBibTeXLibrary) entryGetString(
 				continue
 			}
 		}
+		// A follow-mode file has the url, as its short link when it is long (short_urls),
+		// and not the library's own shorturl (url_short.go).
+		if !isSubset && (field == ShortURLField || field == "urloriginal") {
+			continue
+		}
+		if !isSubset && field == "url" && cfg.ShortURLs > 0 && len(value) > cfg.ShortURLs && !isShortLink(value) {
+			if short := shortLinkFor(canonicalKey, value); short != "" {
+				value = short
+			}
+		}
 
 		// urldate_as_note: suppress urldate and original note (written merged after loop).
 		if urldateNote != "" && (field == "note" || field == "urldate" && foldedUrldate) {
@@ -1732,7 +1745,7 @@ func doGetWithConfig(cfg TBibGetConfig, baseDir string) {
 
 // defaultSyncConfig returns a TBibGetConfig with sensible defaults.
 func defaultSyncConfig() TBibGetConfig {
-	return TBibGetConfig{KeyMapping: true, IncludeDOI: true, IncludeISBN: true, IncludeURL: true, ToAppearAsNote: true}
+	return TBibGetConfig{KeyMapping: true, IncludeDOI: true, IncludeISBN: true, IncludeURL: true, ToAppearAsNote: true, ShortURLs: defaultShortURLs}
 }
 
 // renameLegacyConfigKeys drops a bib.config's retired settings, and tells whether it
@@ -1776,6 +1789,7 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 		cfg.UrldateAsNote = false
 		cfg.ToAppearAsNote = false // the toappear field is written as it is
 		cfg.ClipContributors = 0
+		cfg.ShortURLs = 0 // the full url (and the shorturl) as the library has them
 		cfg.IgnoreFieldsFile = ""
 		cfg.FieldOverrides = false
 		cfg.InlineCrossrefs = false

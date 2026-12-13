@@ -227,7 +227,7 @@ func init() {
 		"month", "year", "note", "doi", "key", "author", TitleField,
 		DBLPField, "researchgate", "abstract", "keywords",
 		"eprinttype", "eprint", "langid",
-		"url", "urldate", "urloriginal",
+		"url", "urldate", "urloriginal", ShortURLField,
 		"withdrawn", ToAppearField)
 
 	// Needed for what?? Legacy? Import??

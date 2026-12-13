@@ -341,7 +341,8 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     </div>
     <div class="card"><h2>URL</h2><div class="actbtns">
         <button class="plain" data-action="check_urls" title="Visit the URLs, going on where the last check stopped (Stop when it is enough): a dead one (404, 410, no such host) that is not needed to find the publication can be dropped; the number: dead URLs not kept">Check</button>
-        <button class="plain" data-action="check_urls_new" title="Check the URLs from the first one again">Check from the start</button></div>
+        <button class="plain" data-action="check_urls_new" title="Check the URLs from the first one again">Check from the start</button>
+        <button class="plain" data-action="check_short_urls" title="Check that each short link (shorturl) leads to its url: one leading elsewhere is dropped (a new one is made when a bib file needs it); a url that is a short link gets the full URL it leads to">Check short links</button></div>
     </div>
     <div class="card"><h2>DBLP</h2><div class="actbtns">
         <button class="plain" data-action="update_dblp" title="Import the DBLP export into the local DBLP cache (downloaded from dblp_url, or from Downloads)">Update cache</button>

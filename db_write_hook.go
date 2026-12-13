@@ -194,6 +194,7 @@ var tablesNotInMemory = map[string]bool{
 	"doi_checks":                true, // doi_check.go: read from the database when shown
 	"watch_orcid_dois":          true, // main.go, the watch's ORCID pass: read from the database
 	"url_checks":                true, // url_check.go
+	"url_short_links":           true, // url_short.go: read when a bib file is written
 	"shorten_derived":           true, // shorten_derived.go: read when a bib file is written
 	"non_double_contributors":   true, // read from the database when asked (isNonDoubleContributorPair)
 	"table_modification_times":  true,

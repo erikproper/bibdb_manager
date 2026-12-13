@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.362"
+const AppVersion = "30.363"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -516,6 +516,7 @@ func openLibraryToUpdate() bool {
 		Library.CheckDblpWaivedConsistency()
 		Library.CheckEntryFieldMappingWinners()
 		Library.CheckMissingPreferredAliases()
+		Library.MigrateURLOriginal()
 	}
 	if !reuse {
 		normalizeAuthorEditorEntryFields()
@@ -4450,6 +4451,7 @@ func main() {
 	flag.BoolVar(&cmdLinkDblp, "link_dblp", false, "internal (agent proposals): link a DBLP key to an entry, merging it with the DBLP record: -link_dblp <key> <dblp key>")
 	flag.BoolVar(&cmdAddEntry, "add_entry", false, "internal (agent proposals): add a new entry: -add_entry <json {type, alias, fields, source}>; says its key")
 	flag.BoolVar(&cmdEditEntry, "edit_entry", false, "internal (web UI): apply an entry's changes in one go: -edit_entry <key> <json {set, join, leave}>")
+	flag.BoolVar(&cmdCheckShortURLs, "check_short_urls", false, "check that each short link (shorturl) leads to its url; a url that is a short link gets the full URL")
 	flag.BoolVar(&cmdCheckURLs, "check_urls", false, "visit the URLs; a dead one not needed to find the publication can be dropped (going on where the last check stopped)")
 	flag.BoolVar(&cmdURLCheckFromStart, "url_check_from_start", false, "with -check_urls: begin at the first URL, not where the last check stopped")
 	flag.BoolVar(&cmdCheckDOIs, "check_dois", false, "check at doi.org that the DOIs are registered (going on where the last check stopped)")

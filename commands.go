@@ -519,6 +519,12 @@ func init() {
 			run:      func(args []string) { doCheckURLs() },
 		},
 		{
+			name:     "check_short_urls",
+			kind:     commandWrite,
+			selected: func() bool { return cmdCheckShortURLs },
+			run:      func(args []string) { doCheckShortURLs() },
+		},
+		{
 			name:     "check_dois",
 			kind:     commandWrite,
 			selected: func() bool { return cmdCheckDOIs },
