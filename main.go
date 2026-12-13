@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.360"
+const AppVersion = "30.361"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2301,12 +2301,28 @@ func doEditEntry(args []string) {
 		abstractSourceByHand = edit.Source
 		defer func() { abstractSourceByHand = "" }()
 	}
+	// The sources (e.g. DBLP) of the fields this edit sets, before it sets them.
+	sourceBefore := map[string]string{}
+	for _, f := range fields {
+		sourceBefore[f] = Library.LineageMap[key][f].Source
+	}
 	if v, ok := edit.Set["entrytype"]; ok && v != "" { // the type first: it decides what fits
 		setFieldByHand(key, "entrytype", v)
 	}
 	for _, f := range fields {
 		if f != "entrytype" {
 			setFieldByHand(key, f, edit.Set[f])
+		}
+	}
+	if edit.Source == "" {
+		// A field a source supplied, changed or removed by hand, is a deliberate
+		// divergence from that source: its next update keeps the edit, unless the
+		// source itself changes the value (Erik, 2026-12-13: an editor DBLP gives a
+		// multi-author book, removed, would have come back).
+		for _, f := range fields {
+			if src := sourceBefore[f]; src != "" && f != "entrytype" {
+				Library.setLineage(key, f, Library.EntryFieldValueity(key, f), src, true)
+			}
 		}
 	}
 	if edit.Source != "" { // where the values came from (lineage), e.g. an agent's proposal
