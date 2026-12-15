@@ -641,10 +641,13 @@ let seenIndex = -1, wasAsking = false;
 // and readies the sound. With the setting question_notify "lukani" (Erik, 2026-12-15),
 // Lukani's notifier announces it instead: the page only blinks, and chimes and notifies
 // after all when the service reports that Lukani could not show it (st.notify "browser").
+// Either way only after 5 seconds without an answer (Erik, 2026-12-15: answering one
+// question after another in the Dialogue tab needs no notice; questionNotifyDelay):
+// till then the service says st.notify "wait".
 const questionAlert = (() => {
   const title = document.title, icon = document.querySelector('link[rel="icon"]'), iconHref = icon ? icon.href : "";
   const askIcon = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='#db4437'/><text x='16' y='24' font-size='22' font-family='sans-serif' font-weight='bold' fill='#fff' text-anchor='middle'>?</text></svg>");
-  let timer = null, on = false, audio = null, note = null, told = false;
+  let timer = null, on = false, audio = null, note = null, told = "";
   document.addEventListener("pointerdown", () => {
     if (!audio && (window.AudioContext || window.webkitAudioContext)) audio = new (window.AudioContext || window.webkitAudioContext)();
     if (audio && audio.state === "suspended") audio.resume();
@@ -672,9 +675,9 @@ const questionAlert = (() => {
       blink(); timer = setInterval(blink, 1000);
     },
     // outside: the chime, and the browser's notification when the page is hidden; once per question.
-    outside(job) {
-      if (told) return;
-      told = true;
+    outside(job, question) {
+      if (told === question) return;
+      told = question;
       chime();
       if (window.Notification && Notification.permission === "granted" && document.hidden) {
         note = new Notification("A question waits for your answer", { body: (job ? job + " — " : "") + title, tag: "bibdb-question" });
@@ -683,7 +686,7 @@ const questionAlert = (() => {
     },
     stop() {
       if (timer) clearInterval(timer);
-      timer = null; on = false; told = false;
+      timer = null; on = false;
       document.title = title;
       if (icon) icon.href = iconHref;
       if (note) { note.close(); note = null; }
@@ -722,7 +725,7 @@ async function pollState() {
   // A new question while the Tasks or Activity tab is shown: to the Dialogue tab.
   if (st.asking && !wasAsking && (current === "tasks" || current === "activity")) showTab("dialogue");
   if (st.asking && !wasAsking) questionAlert.start();
-  if (st.asking && st.notify !== "lukani") questionAlert.outside(st.job);
+  if (st.asking && st.notify === "browser") questionAlert.outside(st.job, st.question);
   if (!st.asking && wasAsking) questionAlert.stop();
   wasAsking = !!st.asking;
   pdfInBrowser = !!st.pdfInBrowser;

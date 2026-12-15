@@ -261,6 +261,7 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	busy, job := s.busy, strings.Join(s.jobArgs, " ")
 	s.mu.Unlock()
+	question, notice := questionNotice()
 	writeJSON(rw, map[string]any{
 		"busy":         busy,
 		"job":          strings.TrimPrefix(strings.TrimPrefix(job, "-base "+libraryBase()), " "),
@@ -275,7 +276,8 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 		"counts":       currentActionCounts(),
 		"due":          tasksDue(),
 		"pdfInBrowser": pdfsInBrowser(),
-		"notify":       questionNotice(),
+		"question":     question,
+		"notify":       notice,
 	})
 }
 

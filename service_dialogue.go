@@ -268,8 +268,12 @@ func (j *TJob) take(f serviceFrame) {
 		if j.question == nil { // a line asked for without a question message
 			j.question = &TQuestion{ID: fmt.Sprintf("q%d", questionCount.Add(1)), Kind: "text", Text: "Your answer?"}
 		}
-		if !j.asked && jobAskNotify != nil { // once per question, when it is first asked
-			jobAskNotify(j.title, j.question.ID, j.question.Text)
+		if !j.asked { // once per question, when it is first asked
+			id := j.question.ID
+			noteQuestionAsked(id)
+			if jobAskNotify != nil {
+				jobAskNotify(j.title, id, j.question.Text, func() bool { q := j.openQuestion(); return q != nil && q.ID == id })
+			}
 		}
 		j.asked, j.state = true, jobAsking
 	case "status":

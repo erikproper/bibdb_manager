@@ -41,9 +41,17 @@ const (
 	lukaniTextMax      = 200              // a longer question is cut
 )
 
+var (
+	// questionNotifyDelay: a question answered within it is not announced (Erik,
+	// 2026-12-15: answering one after another in the Dialogue tab needs no notice).
+	// The page waits as long before its chime and browser notification.
+	questionNotifyDelay = 5 * time.Second // a var: tests shorten it
+)
+
 // jobAskNotify announces a job's question when it is first asked; nil (nothing) unless
 // the service runs.
-var jobAskNotify func(jobTitle, questionID, question string)
+// open says whether the question still waits for its answer.
+var jobAskNotify func(jobTitle, questionID, question string, open func() bool)
 
 // TLukaniPoster is a connection to Lukani: made at its first notification, and again
 // after a failure.
@@ -59,11 +67,12 @@ type TLukaniPoster struct {
 // lukaniPoster is the service's connection to Lukani.
 var lukaniPoster = &TLukaniPoster{agent: lukaniAgent, environment: "desktop", notifier: notify.LocalNotifier()}
 
-// The notice of the last question: its id, and "pending" (posted, not yet declared
-// shown), "shown", or "failed".
+// The notice of the last question: its id, when it was asked, and "pending" (to be
+// posted, or posted and not yet declared shown), "shown", or "failed".
 var lukaniNotice struct {
 	mu    sync.Mutex
 	id    string
+	at    time.Time
 	state string
 }
 
@@ -72,23 +81,32 @@ func questionNotifyLukani() bool {
 	return questionNotifyBy == "lukani"
 }
 
-// questionNotice is how the web page announces the waiting question: "lukani" (Lukani
-// does it, or is about to), or "browser" (the page's chime and notification).
-func questionNotice() string {
-	if !questionNotifyLukani() || jobAskNotify == nil {
-		return "browser"
-	}
+// noteQuestionAsked notes a job's new question: the page announces it, and Lukani,
+// only questionNotifyDelay later.
+func noteQuestionAsked(id string) {
 	lukaniNotice.mu.Lock()
 	defer lukaniNotice.mu.Unlock()
-	if lukaniNotice.state == "failed" {
-		return "browser"
-	}
-	return "lukani"
+	lukaniNotice.id, lukaniNotice.at, lukaniNotice.state = id, time.Now(), "pending"
 }
 
-// notifyQuestion posts that a job's question waits for an answer, in the background, so
-// a job never waits for Lukani.
-func notifyQuestion(jobTitle, questionID, question string) {
+// questionNotice is the id of the last question, and how the web page announces it:
+// "wait" (asked less than questionNotifyDelay ago), "lukani" (Lukani does it, or is
+// about to), or "browser" (the page's chime and notification).
+func questionNotice() (string, string) {
+	lukaniNotice.mu.Lock()
+	defer lukaniNotice.mu.Unlock()
+	switch {
+	case time.Since(lukaniNotice.at) < questionNotifyDelay:
+		return lukaniNotice.id, "wait"
+	case questionNotifyLukani() && jobAskNotify != nil && lukaniNotice.state != "failed":
+		return lukaniNotice.id, "lukani"
+	}
+	return lukaniNotice.id, "browser"
+}
+
+// notifyQuestion posts that a job's question waits for an answer, when it still does
+// after questionNotifyDelay; in the background, so a job never waits for Lukani.
+func notifyQuestion(jobTitle, questionID, question string, open func() bool) {
 	if !questionNotifyLukani() {
 		return
 	}
@@ -102,8 +120,11 @@ func notifyQuestion(jobTitle, questionID, question string) {
 		}
 		text += ": " + question
 	}
-	setLukaniNotice(questionID, "pending")
 	go func() {
+		time.Sleep(questionNotifyDelay)
+		if !open() {
+			return
+		}
 		state := "shown"
 		if err := postOnLukani(text, lukaniQuestionKind); err != nil {
 			state = "failed"
@@ -112,12 +133,13 @@ func notifyQuestion(jobTitle, questionID, question string) {
 	}()
 }
 
-// setLukaniNotice notes the state of a question's notice; a later question's replaces it.
+// setLukaniNotice notes the outcome of a question's notice, unless a later question
+// came since.
 func setLukaniNotice(id, state string) {
 	lukaniNotice.mu.Lock()
 	defer lukaniNotice.mu.Unlock()
-	if state == "pending" || lukaniNotice.id == id {
-		lukaniNotice.id, lukaniNotice.state = id, state
+	if lukaniNotice.id == id {
+		lukaniNotice.state = state
 	}
 }
 

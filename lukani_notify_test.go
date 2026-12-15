@@ -35,9 +35,9 @@ func TestQuestionOnLukani(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	savedPoster, savedHook, savedBy := lukaniPoster, jobAskNotify, questionNotifyBy
+	savedPoster, savedHook, savedBy, savedDelay := lukaniPoster, jobAskNotify, questionNotifyBy, questionNotifyDelay
 	lukaniPoster = &TLukaniPoster{agent: agent, environment: environment, notifier: notifierName}
-	jobAskNotify, questionNotifyBy = notifyQuestion, "lukani"
+	jobAskNotify, questionNotifyBy, questionNotifyDelay = notifyQuestion, "lukani", 300*time.Millisecond
 	defer func() {
 		notify.StopServing(notifier)
 		notifier.Remove(notifier.ProductionReceiver(notifierName, notify.Model))
@@ -48,16 +48,25 @@ func TestQuestionOnLukani(t *testing.T) {
 		if lukaniPoster.bus != nil {
 			lukaniPoster.bus.Close()
 		}
-		lukaniPoster, jobAskNotify, questionNotifyBy = savedPoster, savedHook, savedBy
+		lukaniPoster, jobAskNotify, questionNotifyBy, questionNotifyDelay = savedPoster, savedHook, savedBy, savedDelay
 	}()
+
+	// Answered within the delay: not announced.
+	quick := newJob("Harvest", "test")
+	quick.setReply(func(TAnswer) {})
+	quick.take(serviceFrame{T: "question", Q: &TQuestion{Kind: "text", Text: "Quick?"}})
+	quick.take(serviceFrame{T: "ask"})
+	if _, notice := questionNotice(); notice != "wait" {
+		t.Errorf("notice %q at once, want wait", notice)
+	}
+	if _, _, err := quick.takeAnswer(TAnswer{Question: quick.openQuestion().ID, Text: "yes"}); err != nil {
+		t.Fatal(err)
+	}
 
 	j := newJob("Check", "test")
 	j.take(serviceFrame{T: "question", Q: &TQuestion{Kind: "text", Text: "Which DBLP entry?"}})
 	j.take(serviceFrame{T: "ask"})
 	j.take(serviceFrame{T: "ask"}) // asked again: no second notification
-	if questionNotice() != "lukani" {
-		t.Error("the page would announce it too")
-	}
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		lukaniNotice.mu.Lock()
@@ -68,8 +77,8 @@ func TestQuestionOnLukani(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	if lukaniNotice.state != "shown" || questionNotice() != "lukani" {
-		t.Errorf("notice %q, want shown", lukaniNotice.state)
+	if _, notice := questionNotice(); lukaniNotice.state != "shown" || notice != "lukani" {
+		t.Errorf("notice %q (%s), want shown (lukani)", lukaniNotice.state, notice)
 	}
 	time.Sleep(500 * time.Millisecond)
 	mu.Lock()
@@ -82,16 +91,22 @@ func TestQuestionOnLukani(t *testing.T) {
 	}
 }
 
-// Without the service (jobAskNotify nil), or with "browser", the page announces it.
+// Without the service (jobAskNotify nil), or with "browser", the page announces it, after
+// the delay.
 func TestQuestionNoticeBrowser(t *testing.T) {
 	savedHook, savedBy := jobAskNotify, questionNotifyBy
 	defer func() { jobAskNotify, questionNotifyBy = savedHook, savedBy }()
+	noteQuestionAsked("qtest")
+	if _, notice := questionNotice(); notice != "wait" {
+		t.Errorf("at once: %q, want wait", notice)
+	}
+	lukaniNotice.at = time.Now().Add(-questionNotifyDelay)
 	jobAskNotify, questionNotifyBy = nil, "lukani"
-	if questionNotice() != "browser" {
-		t.Error("no service: want browser")
+	if id, notice := questionNotice(); notice != "browser" || id != "qtest" {
+		t.Errorf("no service: %q %q, want browser", id, notice)
 	}
 	jobAskNotify, questionNotifyBy = notifyQuestion, ""
-	if questionNotice() != "browser" {
+	if _, notice := questionNotice(); notice != "browser" {
 		t.Error("default: want browser")
 	}
 }
