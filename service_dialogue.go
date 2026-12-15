@@ -104,6 +104,7 @@ type TJob struct {
 	question *TQuestion // the open question (asked: waiting for its answer)
 	asked    bool
 	askedAt  time.Time     // when the open question was asked
+	quiet    bool          // its end is not announced: what came of it is (a proposal)
 	waited   time.Duration // time spent waiting for answers (not counted as the job's run)
 	results  []TMessage
 	dropped  int // result parts beyond jobResultsRetained
@@ -436,7 +437,7 @@ func (j *TJob) finish(code int) {
 	default:
 		j.state = jobDone
 	}
-	if jobEndNotify != nil && j.state != jobStopped {
+	if jobEndNotify != nil && j.state != jobStopped && !j.quiet {
 		reason := ""
 		if len(j.said) > 0 {
 			reason = j.said[len(j.said)-1]

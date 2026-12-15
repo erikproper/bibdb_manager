@@ -439,6 +439,9 @@ func storeProposal(p *TProposal) TProposal {
 	p.Created = time.Now()
 	proposals = append(proposals, p)
 	saveProposals()
+	if proposalNotify != nil {
+		proposalNotify(p.ID)
+	}
 	return copyProposal(p)
 }
 

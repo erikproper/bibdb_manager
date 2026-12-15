@@ -404,6 +404,7 @@ func runAIRequest(req *TAIRequest) {
 	if failed {
 		code = 1
 	}
+	req.job.quiet = proposal != "" // the proposal itself is announced
 	req.job.finish(code)
 }
 

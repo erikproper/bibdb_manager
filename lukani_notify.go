@@ -15,6 +15,9 @@
  * minute (its waits for answers not counted) is announced when it ends: "done", or
  * "error" with its last message; not one stopped by hand.
  *
+ * A proposal from an agent or an LLM is announced too, when it still waits for its review
+ * after the same 10 seconds; those that come in together, in one notification.
+ *
  * On Lukani the bib manager is the agent bib-manager. An agent has one connection, so
  * only the service posts (runService sets jobAskNotify): not a command line, an -mcp
  * process, or a test.
@@ -30,6 +33,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,6 +68,8 @@ var (
 	lukaniPage   func(tab string) string
 	jobAskNotify func(jobTitle, questionID, question string, open func() bool)
 	jobEndNotify func(jobTitle string, failed bool, ran time.Duration, reason string)
+	// proposalNotify announces a new proposal (its id); nil unless the service runs.
+	proposalNotify func(id string)
 )
 
 // TLukaniPoster is a connection to Lukani: made at its first notification, and again
@@ -72,10 +78,10 @@ type TLukaniPoster struct {
 	mu          sync.Mutex
 	bus         *lukani.TBus
 	answers     *lukani.TAnswers // the notifier's answers, to whichever notification awaits its own
-	agent       string // bib-manager; a test uses one of its own (an agent has one connection)
-	environment string // "desktop"; a test uses one of its own
-	notifier    string // this Mac's notifier; a test uses one of its own
-	down        bool   // the last notification failed (logged once per outage)
+	agent       string           // bib-manager; a test uses one of its own (an agent has one connection)
+	environment string           // "desktop"; a test uses one of its own
+	notifier    string           // this Mac's notifier; a test uses one of its own
+	down        bool             // the last notification failed (logged once per outage)
 }
 
 // lukaniPoster is the service's connection to Lukani.
@@ -171,6 +177,59 @@ func notifyJobEnd(jobTitle string, failed bool, ran time.Duration, reason string
 		text += ": " + cutText(reason)
 	}
 	go postOnLukani(text, kind, "activity", false) //nolint:errcheck // logged by postOnLukani
+}
+
+// newProposals are the proposals to announce together, once none came for
+// questionNotifyDelay.
+var newProposals struct {
+	mu    sync.Mutex
+	ids   []string
+	timer *time.Timer
+}
+
+// notifyProposal posts that a proposal waits for its review, when it still does after
+// questionNotifyDelay (with the Dialogue tab at hand it may be decided by then).
+func notifyProposal(id string) {
+	if !notifyLukani() {
+		return
+	}
+	n := &newProposals
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.ids = append(n.ids, id)
+	if n.timer != nil {
+		n.timer.Stop()
+	}
+	n.timer = time.AfterFunc(questionNotifyDelay, func() {
+		n.mu.Lock()
+		ids := n.ids
+		n.ids = nil
+		n.mu.Unlock()
+		if text := proposalsNotice(ids); text != "" {
+			postOnLukani(text, "info", "dialogue", false) //nolint:errcheck // logged by postOnLukani
+		}
+	})
+}
+
+// proposalsNotice is the notification for the proposals that still wait ("": none do).
+func proposalsNotice(ids []string) string {
+	proposalsMu.Lock()
+	defer proposalsMu.Unlock()
+	loadProposals()
+	var waiting []*TProposal
+	for _, p := range proposals {
+		if p.State == proposalOpen && slices.Contains(ids, p.ID) {
+			waiting = append(waiting, p)
+		}
+	}
+	switch len(waiting) {
+	case 0:
+		return ""
+	case 1:
+		p := waiting[0]
+		return "A proposal waits for your review (" + agentDisplayName(p.Client) + ", " + p.ID + "): " + cutText(p.Reason)
+	}
+	return fmt.Sprintf("%d proposals wait for your review", len(waiting))
 }
 
 // roughDuration is a job's run time in minutes ("3 min"), or hours and minutes.

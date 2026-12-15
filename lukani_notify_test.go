@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -94,6 +95,34 @@ func TestQuestionOnLukani(t *testing.T) {
 	mu.Lock()
 	if len(shown) != 2 || shown[1].Kind != "done" || shown[1].Text != "Done: Get from URL (3 min)" || shown[1].Link != "http://localhost:8401/token/#activity" {
 		t.Errorf("shown %+v, want the long job's end", shown)
+	}
+	mu.Unlock()
+
+	// Proposals that come in together: one notification for those that still wait.
+	savedProposals, savedFolder, savedBase, savedCount := proposals, localDBFolder, bibTeXBaseName, proposalCount
+	defer func() {
+		proposalsMu.Lock()
+		defer proposalsMu.Unlock()
+		proposals, localDBFolder, bibTeXBaseName, proposalCount = savedProposals, savedFolder, savedBase, savedCount
+		proposalNotify = nil
+	}()
+	localDBFolder, bibTeXBaseName = t.TempDir()+"/", "ProposalTest"
+	proposalNotify = notifyProposal
+	newOne := func(state string) {
+		storeProposal(&TProposal{Client: "test", Reason: "A good abstract", State: state})
+	}
+	newOne(proposalOpen)
+	time.Sleep(time.Second)
+	newOne(proposalOpen)
+	newOne(proposalOpen)
+	newOne(proposalFailed) // decided already
+	time.Sleep(time.Second)
+	newOne(proposalFailed) // nothing waits: no notification
+	time.Sleep(time.Second)
+	mu.Lock()
+	if len(shown) != 4 || !strings.HasPrefix(shown[2].Text, "A proposal waits for your review (") || !strings.HasSuffix(shown[2].Text, ": A good abstract") ||
+		shown[2].Link != "http://localhost:8401/token/#dialogue" || shown[3].Text != "2 proposals wait for your review" {
+		t.Errorf("proposals: %+v", shown[min(2, len(shown)):])
 	}
 	mu.Unlock()
 
