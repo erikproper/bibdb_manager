@@ -287,7 +287,7 @@ func (w *TWebUI) handleShell(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	w.render(rw, "shell", map[string]any{"Version": AppVersion, "LukaniLogo": lukaniLogo, "AIAgents": aiAgents(), "ColoursLight": colourCSS(webColours.Light), "ColoursDark": colourCSS(webColours.Dark)})
+	w.render(rw, "shell", map[string]any{"Version": AppVersion, "LukaniLogo": lukaniLogo, "ColoursLight": colourCSS(webColours.Light), "ColoursDark": colourCSS(webColours.Dark)})
 }
 
 // ---- status ----
@@ -689,7 +689,6 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"HasPDF":      pdfErr == nil,
 		"PDFSource":   map[bool]string{true: "", false: webPDFSource(ro, key)}[pdfErr == nil],
 		"HasAbstract": hasAbstract,
-		"AIAgents":    aiAgents(),
 		"Others":      otherAbstracts,
 		"SplitOpen":   splitOpenCount(ro, key),
 		"Relations":   webEntryRelations(ro, key),

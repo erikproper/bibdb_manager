@@ -31,17 +31,19 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/erikproper/lukani/go/lukani"
+	"github.com/erikproper/lukani/go/lukani/usage"
 	"github.com/erikproper/lukani/go/lukani/work"
 )
 
 const (
 	aiWorkersEvery  = 30 * time.Second // how often to look which AIs stand ready
 	aiLukaniTimeout = time.Hour        // an order may wait its turn behind others
+	aiUsageWithin   = 300 * time.Millisecond
 )
 
 // aiToolSetSetting is the AI Client's tool set for this library (settings: ai_tool_set).
@@ -52,11 +54,13 @@ type TAICustomer struct {
 	environment string // "desktop"; a test uses one of its own
 
 	connecting sync.Mutex // one at a time connects or asks who stands ready
+	bus        *lukani.TBus
 	customer   *work.TCustomer
 
 	mu      sync.Mutex
-	workers []string // those that stood ready at the last look
-	down    bool     // the last look failed (logged once per outage)
+	workers []string        // those that stood ready at the last look
+	reports []usage.TReport // what was left of their limits then
+	down    bool            // the last look failed (logged once per outage)
 }
 
 // aiCustomer is the service's customer; nil (the AIs are started here) elsewhere.
@@ -77,48 +81,66 @@ func (c *TAICustomer) look() {
 	}
 	c.connecting.Lock()
 	defer c.connecting.Unlock()
-	workers, err := c.ask()
+	workers, reports, err := c.ask()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err != nil && !c.down {
 		fmt.Fprintf(os.Stderr, "%s  Lukani's AIs cannot be reached: %v\n", time.Now().Format(time.DateTime), err)
 	}
-	c.workers, c.down = workers, err != nil
+	c.workers, c.reports, c.down = workers, reports, err != nil
 }
 
-// ask connects when needed, and asks who stands ready (c.connecting held).
-func (c *TAICustomer) ask() ([]string, error) {
+// ask connects when needed, and asks who stands ready, and what is left of the limits
+// (c.connecting held). Without the limits the AIs can be asked all the same.
+func (c *TAICustomer) ask() ([]string, []usage.TReport, error) {
 	if c.customer == nil {
 		bus, err := lukani.ConnectAs(lukaniAgent+"-work-"+lukani.NewID()[:8], lukaniAgent, c.environment)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		customer, err := work.NewCustomer(bus)
 		if err != nil {
 			bus.Close()
-			return nil, err
+			return nil, nil, err
 		}
-		c.customer = customer
+		c.bus, c.customer = bus, customer
 	}
-	return c.customer.Workers()
+	workers, err := c.customer.Workers()
+	if err != nil {
+		return nil, nil, err
+	}
+	reports, _ := usage.Latest(c.bus, aiUsageWithin)
+	return workers, reports, nil
 }
 
-// aiOnLukani tells, as of the last look, whether the AIs are asked through Lukani (an AI
-// Client stands ready on this machine), and whether the AI (claude, codex) is ready there.
-func aiOnLukani(id string) (through, ready bool) {
+// aisOnLukani are the AIs that stood ready on Lukani on this machine at the last look,
+// whichever they are, with what is left of their limits. None: no AI Client, or this
+// library has no tool set there.
+func aisOnLukani() []TAIAgent {
 	c := aiCustomer
 	if c == nil || aiToolSetSetting == "" {
-		return false, false
+		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for _, known := range []string{"claude", "codex"} {
-		if slices.Contains(c.workers, lukani.LocalName(known)) {
-			through = true
-			ready = ready || known == id
+	var out []TAIAgent
+	for _, worker := range c.workers {
+		id, here := strings.CutSuffix(worker, lukani.LocalName(""))
+		if !here || id == "" {
+			continue // another machine's: its tools are for the library there
 		}
+		ai := TAIAgent{ID: id, Name: aiName(id)}
+		for _, r := range c.reports {
+			if r.Producer != worker {
+				continue
+			}
+			for _, l := range r.Limits {
+				ai.Limits = append(ai.Limits, TAILimit{l.Name, l.Left, l.Resets})
+			}
+		}
+		out = append(out, ai)
 	}
-	return through, ready
+	return out
 }
 
 // askThroughLukani orders the work from the AI of this machine, and waits for its last

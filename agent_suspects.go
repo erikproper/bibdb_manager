@@ -227,7 +227,7 @@ func (w *TWebUI) handleSuspects(rw http.ResponseWriter, r *http.Request) {
 			}
 		}
 		suspectsMu.Unlock()
-		writeJSON(rw, map[string]any{"open": open, "decided": decided, "agents": aiAgents()})
+		writeJSON(rw, map[string]any{"open": open, "decided": decided})
 		return
 	}
 	id, action, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/suspect/"), "/")

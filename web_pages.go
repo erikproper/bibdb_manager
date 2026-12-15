@@ -79,6 +79,11 @@ button.action { background: var(--primary); color: var(--primary-text); border: 
 button.action.danger { background: var(--danger); }
 button.action.due { background: var(--warn); color: #000; } /* running it makes sense again (tasks_due.go) */
 a.deadlink { color: var(--bad, #c62828); text-decoration: line-through dotted; } /* a dead URL or unregistered DOI (url_check.go, doi_check.go) */
+.llms { position: fixed; z-index: 30; min-width: 240px; max-width: calc(100vw - 16px); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.3); font-size: 14px; }
+.llms > div { padding: 6px 10px; }
+.llms button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 10px; color: inherit; font: inherit; cursor: pointer; }
+.llms button:hover, .llms button:focus { background: var(--hover); outline: none; }
+.llms button span { display: block; font-size: 12px; color: var(--muted); }
 button.action:disabled, button.plain:disabled { opacity: .45; cursor: default; }
 button.plain { background: transparent; color: var(--primary); border: 1px solid var(--border); border-radius: 8px;
                padding: 4px 12px; font-size: 13px; cursor: pointer; }
@@ -331,7 +336,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <div class="card"><h2>PDF</h2><div class="actbtns">
         <button class="plain" data-action="get_pdfs" title="Download missing PDFs from the url fields ending in .pdf">Get from URL</button>
         <button class="plain" data-action="get_arxiv" title="Download missing PDFs of arXiv eprints from arXiv (one every 3 s; Stop when it is enough)">Get from arXiv</button>
-        {{range .AIAgents}}<button class="plain" data-action="split_volumes_{{.ID}}" title="Cut the papers' PDFs from their book's or proceedings' PDF: the page finder places what it can, and those are cut at once; {{.Name}} places the rest, volume by volume, each its proposal in the Dialogue tab (applying it cuts them)">Split books/proceedings, with {{.Name}}</button>{{else}}<button class="plain" data-action="split_volumes" title="Cut the papers' PDFs from their book's or proceedings' PDF: those the page finder places (no AI is set up for the rest)">Split books/proceedings</button>{{end}}
+        <button class="plain" data-action="split_volumes" data-llm title="Cut the papers' PDFs from their book's or proceedings' PDF: the page finder places what it can, and those are cut at once; the LLM of your choice, if any, places the rest, volume by volume, each its proposal in the Dialogue tab (applying it cuts them)">Split books/proceedings</button>
         <button class="plain" data-action="check_pdfs" title="Check the PDFs (health, own title, duplicates), going on where the last check stopped (Stop when it is enough)">Check</button>
         <button class="plain" data-action="check_pdfs_new" title="Check the PDFs from the first one again">Check from the start</button>
         <button class="plain" data-action="add_failed" title="Add the URLs of the last failed downloads to Bad URLs, so that Get skips them">Add failed</button></div>
@@ -833,13 +838,15 @@ async function loadSuspects() {
     ' <span class="muted">— ' + esc(x.client) + ", " + esc(new Date(x.reported).toLocaleString()) + "</span>" +
     '<div class="sev">' + esc(x.evidence) + "</div>" + (x.suggestion ? '<div class="muted">Suggestion: ' + esc(x.suggestion) + "</div>" : "") +
     (x.note ? '<div class="sev"><b>' + esc(x.note) + "</b></div>" : "") +
-    '<div class="pbar">' + (d.agents || []).map((a) => '<button class="action" data-sus="ai" data-ai="' + esc(a.id) + '" title="' + esc(a.name) + ' looks into it and proposes a fix (the Dialogue tab)">Ask ' + esc(a.name) + " to fix it</button>").join("") +
+    '<div class="pbar">' + '<button class="action" data-sus="ai" title="An LLM of your choice looks into it and proposes a fix (the Dialogue tab)">Ask an LLM to fix it</button>' +
     (x.kind === "duplicate" && x.keys.length === 2 ? '<button class="action" data-sus="merge" title="Propose merging the two (the DBLP-linked or fuller one kept): you confirm it in the proposals above">Propose merge</button>' : "") +
     '<button class="plain" data-sus="fixed">Fixed</button><button class="plain" data-sus="noproblem" title="Remembered: no agent files it again">Not a problem</button><span class="muted smsg"></span></div></div>').join("");
   for (const b of $("sus").querySelectorAll("[data-sus]")) b.onclick = async () => {
     const box = b.closest(".sus"), say = (m) => { box.querySelector(".smsg").textContent = m; };
+    const llm = b.dataset.sus === "ai" ? await chooseLLM(b) : "";
+    if (llm === null) return;
     try {
-      const r = await fetch(BASE + "/api/suspect/" + encodeURIComponent(box.dataset.id) + "/" + b.dataset.sus + (b.dataset.ai ? "?agent=" + encodeURIComponent(b.dataset.ai) : ""), { method: "POST" });
+      const r = await fetch(BASE + "/api/suspect/" + encodeURIComponent(box.dataset.id) + "/" + b.dataset.sus + (llm ? "?agent=" + encodeURIComponent(llm) : ""), { method: "POST" });
       const m = r.ok ? (await r.json()).message : await r.text();
       if (b.dataset.sus === "ai" || b.dataset.sus === "merge") { say(m); b.disabled = true; if (b.dataset.sus === "merge") { propSig = ""; loadProposals(); } } else { toast(m); susSig = ""; loadSuspects(); }
     } catch (e) { lost(e); say(String(e.message || e)); }
@@ -1185,9 +1192,59 @@ async function startAction(action, given) {
   setTimeout(loadActions, 300);
   return true;
 }
+// chooseLLM asks which LLM to ask, in a menu at the button: those that can be asked now, each
+// with what is left of its limits (Erik, 2026-12-16). Gives its id; "" for none (the choice
+// named by "without", if any); null when nothing was chosen.
+function chooseLLM(button, without) {
+  return new Promise((resolve) => {
+    const old = document.querySelector(".llms");
+    if (old) old.done(null);
+    const menu = document.createElement("div");
+    menu.className = "llms"; menu.setAttribute("role", "menu");
+    const outside = (e) => { if (!menu.contains(e.target)) menu.done(null); };
+    const keys = (e) => {
+      const items = [...menu.querySelectorAll("button")], at = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); menu.done(null); button.focus(); }
+      else if (items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1) + items.length) % items.length].focus(); }
+    };
+    menu.done = (id) => {
+      menu.remove(); resolve(id);
+      document.removeEventListener("mousedown", outside, true); document.removeEventListener("keydown", keys, true); window.removeEventListener("scroll", scrolled, true);
+    };
+    const scrolled = (e) => { if (!menu.contains(e.target)) menu.done(null); };
+    const place = () => {
+      const b = button.getBoundingClientRect(), m = menu.getBoundingClientRect();
+      menu.style.left = Math.max(8, Math.min(b.left, innerWidth - m.width - 8)) + "px";
+      menu.style.top = (b.bottom + 4 + m.height > innerHeight - 8 ? Math.max(8, b.top - m.height - 4) : b.bottom + 4) + "px";
+    };
+    const limit = (l) => {
+      const t = l.resets ? new Date(l.resets) : null;
+      const when = t ? ", resets " + t.toLocaleString([], t - Date.now() < 864e5 ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      return esc(l.name) + " " + l.left + "% left" + esc(when);
+    };
+    menu.innerHTML = '<div class="muted">Looking which LLMs can be asked…</div>';
+    document.body.appendChild(menu); place();
+    document.addEventListener("mousedown", outside, true); document.addEventListener("keydown", keys, true); window.addEventListener("scroll", scrolled, true);
+    get("/api/ai/agents", "json").then((d) => {
+      menu.innerHTML = (d.agents.length ? "" : '<div class="muted">No LLM can be asked now.</div>') +
+        d.agents.map((a) => '<button role="menuitem" data-id="' + esc(a.id) + '"><b>' + esc(a.name) + "</b>" + (a.limits || []).map((l) => "<span>" + limit(l) + "</span>").join("") + "</button>").join("") +
+        (without ? '<button role="menuitem" data-id="">' + esc(without) + "</button>" : "");
+      for (const b of menu.querySelectorAll("button")) b.onclick = (e) => { e.stopPropagation(); menu.done(b.dataset.id); };
+      place();
+      const first = menu.querySelector("button");
+      if (first && menu.isConnected) first.focus();
+    }).catch((e) => { menu.done(null); lost(e); });
+  });
+}
 for (const b of document.querySelectorAll("[data-action]")) b.onclick = async () => {
+  let action = b.dataset.action, given = [];
+  if ("llm" in b.dataset) {
+    const llm = await chooseLLM(b, "No LLM: only what the page finder places");
+    if (llm === null) return;
+    if (llm) { action += "_ai"; given = [llm]; }
+  }
   try {
-    const r = await fetch(BASE + "/api/actions/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: b.dataset.action, from: "tasks" }) });
+    const r = await fetch(BASE + "/api/actions/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, given, from: "tasks" }) });
     if (!r.ok) { alert(await r.text()); return; }
   } catch (e) { lost(e); }
   showTab("activity");
@@ -2704,18 +2761,22 @@ document.addEventListener("click", async (e) => {
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
   if (el.dataset.aiAbstract) {
+    const llm = await chooseLLM(el);
+    if (llm === null) return;
     el.disabled = true;
     try {
-      const r = await fetch(BASE + "/api/ai/abstract/" + encodeURIComponent(el.dataset.aiAbstract) + "?agent=" + encodeURIComponent(el.dataset.ai || ""), { method: "POST" });
+      const r = await fetch(BASE + "/api/ai/abstract/" + encodeURIComponent(el.dataset.aiAbstract) + "?agent=" + encodeURIComponent(llm), { method: "POST" });
       const text = r.ok ? (await r.json()).message : await r.text();
-      toast(text); el.textContent = r.ok ? "Asked: see the Dialogue tab soon" : el.textContent;
+      toast(text); if (r.ok) el.textContent = "Asked: see the Dialogue tab soon"; else el.disabled = false;
     } catch (err) { lost(err); }
     return;
   }
   if (el.dataset.pdfsplit) {
+    const llm = await chooseLLM(el, "No LLM: only what the page finder places");
+    if (llm === null) return;
     el.disabled = true;
     try {
-      const r = await fetch(BASE + "/api/pdfsplit/" + encodeURIComponent(el.dataset.pdfsplit) + "?agent=" + encodeURIComponent(el.dataset.ai || ""), { method: "POST" });
+      const r = await fetch(BASE + "/api/pdfsplit/" + encodeURIComponent(el.dataset.pdfsplit) + "?agent=" + encodeURIComponent(llm), { method: "POST" });
       const text = r.ok ? (await r.json()).message : await r.text();
       toast(text); if (r.ok) el.textContent = "Splitting: see the Activity tab";
       else el.disabled = false;
@@ -2887,9 +2948,9 @@ else showTab(location.hash.slice(1) || "search");
   <datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
 {{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
-{{if .SplitOpen}}<div class="line"><span class="label">Papers</span><span class="muted">{{.SplitOpen}} without a PDF of their own</span>{{$sk := .Key}}{{range .AIAgents}}<button class="plain" data-pdfsplit="{{$sk}}" data-ai="{{.ID}}" title="Cut the papers' PDFs from this PDF: a page finder places what it can, and those are cut at once; {{.Name}} places the rest, its proposal comes to the Dialogue tab, and applying it cuts them">Split the PDF, with {{.Name}}</button>{{else}}<button class="plain" data-pdfsplit="{{$sk}}" title="Cut the papers' PDFs from this PDF: those the page finder places (no AI is set up for the rest)">Split the PDF</button>{{end}}</div>{{end}}
+{{if .SplitOpen}}<div class="line"><span class="label">Papers</span><span class="muted">{{.SplitOpen}} without a PDF of their own</span><button class="plain" data-pdfsplit="{{.Key}}" title="Cut the papers' PDFs from this PDF: a page finder places what it can, and those are cut at once; the LLM of your choice, if any, places the rest: its proposal comes to the Dialogue tab, and applying it cuts them">Split the PDF</button></div>{{end}}
 {{if .Relations}}<div class="line"><span class="label">Versions</span><div>{{range .Relations}}<div style="margin:2px 0"><span class="muted">{{.Noun}}:</span> {{.Title}}{{if .Venue}}, <i>{{.Venue}}</i>{{end}}{{if .Year}}, {{.Year}}{{end}} <button class="plain" data-entry="{{.Key}}" title="Open {{.Key}}">Go there</button></div>{{end}}</div></div>{{end}}
-<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}{{$k := .Key}}{{$has := .HasAbstract}}{{range .AIAgents}}<button class="plain" data-ai-abstract="{{$k}}" data-ai="{{.ID}}" title="Ask {{.Name}} to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask {{.Name}} to {{if $has}}improve it{{else}}suggest one{{end}}</button>{{end}}{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
+<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}<button class="plain" data-ai-abstract="{{.Key}}" title="Ask an LLM of your choice to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask an LLM to {{if .HasAbstract}}improve it{{else}}suggest one{{end}}</button>{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
 <div class="abscmp" hidden></div>
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>

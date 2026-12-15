@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/erikproper/lukani/go/lukani"
+	"github.com/erikproper/lukani/go/lukani/usage"
 	"github.com/erikproper/lukani/go/lukani/work"
 )
 
@@ -57,16 +58,25 @@ func TestAIOnLukani(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := usage.Post(bus, "codex", []usage.TLimit{{Name: usage.Weekly, Left: 42}}); err != nil {
+		t.Fatal(err)
+	}
+	defer usage.Remove(bus) //nolint:errcheck
+
 	aiCustomer = &TAICustomer{environment: environment}
 	aiToolSetSetting = ""
 	aiCustomer.look()
-	if through, _ := aiOnLukani("codex"); through {
+	if len(aisOnLukani()) > 0 {
 		t.Error("without a tool set: asked through Lukani")
 	}
 	aiToolSetSetting = "bibliography"
 	aiCustomer.look()
-	if agents := aiAgents(); !slices.Equal(agents, []TAIAgent{{"codex", "ChatGPT"}}) {
-		t.Errorf("offered: %v, want only the one that stands ready", agents)
+	if agents := aiAgents(); len(agents) != 1 || agents[0].ID != "codex" || agents[0].Name != "ChatGPT" ||
+		!slices.Equal(agents[0].Limits, []TAILimit{{Name: "weekly", Left: 42}}) {
+		t.Errorf("offered: %+v, want only the one that stands ready, with its limit", agents)
+	}
+	if aiName("gemini") != "Gemini" {
+		t.Error("an AI not known here has no name")
 	}
 	if _, err := startAI("claude", "EP-1", "test", "Test", "x", ""); err == nil {
 		t.Error("an AI that does not stand ready was asked")
@@ -107,7 +117,7 @@ func TestAIOnLukani(t *testing.T) {
 	worker.Stop()
 	time.Sleep(200 * time.Millisecond)
 	aiCustomer.look()
-	if through, _ := aiOnLukani("codex"); through {
+	if len(aisOnLukani()) > 0 {
 		t.Error("stopped: still asked through Lukani")
 	}
 	for _, topic := range []string{

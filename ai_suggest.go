@@ -51,47 +51,60 @@ var (
 
 // TAIAgent is an AI the web UI offers.
 type TAIAgent struct {
-	ID   string `json:"id"`   // claude, codex
-	Name string `json:"name"` // as the buttons say it
+	ID     string     `json:"id"`   // claude, codex, or another that stands ready on Lukani
+	Name   string     `json:"name"` // as the web UI says it
+	Limits []TAILimit `json:"limits,omitempty"`
 }
 
-// aiAgents are the AIs offered, in the settings' order; absent from the settings: every
-// one there is (Claude Code, ChatGPT's codex).
+// TAILimit is what is left of one of an AI's limits, as Lukani reports it.
+type TAILimit struct {
+	Name   string    `json:"name"` // session, weekly
+	Left   int       `json:"left"` // in percent
+	Resets time.Time `json:"resets,omitzero"`
+}
+
+// aiName is what the web UI calls an AI: its product's name, else its id with a capital.
+func aiName(id string) string {
+	switch id {
+	case "codex":
+		return "ChatGPT"
+	case "":
+		return ""
+	}
+	return strings.ToUpper(id[:1]) + id[1:]
+}
+
+// aiAgents are the AIs offered: those that stand ready on Lukani; when none does, those
+// installed here. The settings' ai_agents, if any, choose among them, and their order.
 func aiAgents() []TAIAgent {
+	there := aisOnLukani()
+	if len(there) == 0 {
+		if claudeBinary() != "" {
+			there = append(there, TAIAgent{ID: "claude", Name: aiName("claude")})
+		}
+		if FileExists(codexBinary) {
+			there = append(there, TAIAgent{ID: "codex", Name: aiName("codex")})
+		}
+	}
 	ids := aiAgentsSetting
 	if len(ids) == 0 && aiAgentSetting != "" {
 		ids = []string{aiAgentSetting}
 	}
 	if len(ids) == 0 {
-		ids = []string{"claude", "codex"}
+		return there
 	}
 	var out []TAIAgent
 	for _, id := range ids {
-		agent := TAIAgent{"claude", "Claude"}
-		switch id {
-		case "claude":
-		case "codex", "chatgpt":
-			agent = TAIAgent{"codex", "ChatGPT"}
-		default:
-			continue
+		if id == "chatgpt" {
+			id = "codex"
 		}
-		if aiAvailable(agent.ID) {
-			out = append(out, agent)
+		for _, a := range there {
+			if a.ID == id {
+				out = append(out, a)
+			}
 		}
 	}
 	return out
-}
-
-// aiAvailable tells whether the AI can be asked: it stands ready on Lukani, or, when no AI
-// does there, it is installed here.
-func aiAvailable(id string) bool {
-	if through, ready := aiOnLukani(id); through {
-		return ready
-	}
-	if id == "codex" {
-		return FileExists(codexBinary)
-	}
-	return claudeBinary() != ""
 }
 
 // aiAgentByID is the offered AI with that id ("": the first).
@@ -159,14 +172,6 @@ func versionLess(a, b string) bool {
 }
 
 const codexBinary = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-
-// aiAgentName is the first AI offered, as the web UI says it ("": none).
-func aiAgentName() string {
-	if a, ok := aiAgentByID(""); ok {
-		return a.Name
-	}
-	return ""
-}
 
 // aiMCPConfig writes the MCP configuration that gives the AI this library's tools (this
 // programme, -mcp, on this library), and returns its path.
@@ -271,7 +276,7 @@ func startAIFor(agentID, key, kind, what, prompt, field string, keys []string) (
 		return nil, fmt.Errorf("the AI %q cannot be asked now: it does not stand ready on Lukani, and is not installed here or left out by ai_agents in the settings", agentID)
 	}
 	agent := ai.Name
-	through, _ := aiOnLukani(ai.ID)
+	through := len(aisOnLukani()) > 0
 	via, timeout, ask := "through Lukani", aiLukaniTimeout, tAIAsk(nil)
 	if through {
 		ask = askThroughLukani(ai.ID, what, prompt)
@@ -418,7 +423,8 @@ func lastLine(s string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-// handleAI starts a request (POST /api/ai/abstract/<key>) or lists them (GET /api/ai).
+// handleAI starts a request (POST /api/ai/abstract/<key>), or lists them (GET /api/ai) or
+// the AIs that can be asked now (GET /api/ai/agents).
 func (w *TWebUI) handleAI(rw http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/ai")
 	if r.Method == http.MethodPost {
@@ -434,6 +440,15 @@ func (w *TWebUI) handleAI(rw http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(rw, map[string]any{"ok": true, "id": req.ID,
 			"message": fmt.Sprintf("Asked %s for an abstract of %s. Its suggestion comes to the Dialogue tab as a proposal (usually within a few minutes); its progress is in the Activity tab.", req.Agent, key)})
+		return
+	}
+	if rest == "/agents" { // who can be asked now, for the choice (GET /api/ai/agents)
+		aiCustomer.look()
+		agents := aiAgents()
+		if agents == nil {
+			agents = []TAIAgent{}
+		}
+		writeJSON(rw, map[string]any{"agents": agents})
 		return
 	}
 	aiMu.Lock()

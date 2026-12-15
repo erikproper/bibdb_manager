@@ -117,7 +117,7 @@ type TBibTeXFolders struct {
 	// AIAgent is the AI the web UI asks for suggestions (ai_suggest.go): "claude" (Claude
 	// Code, headless; the default when it is installed), "codex" (ChatGPT's), or "none".
 	AIAgent string `json:"ai_agent,omitempty"`
-	// AIAgents are the AIs the web UI offers, each a button ("claude", "codex"); absent:
+	// AIAgents are the AIs the web UI offers ("claude", "codex", …), in this order; absent:
 	// every one there is. ai_agent (one) is the older form.
 	AIAgents []string `json:"ai_agents,omitempty"`
 	// AIToolSet is the Lukani AI Client's tool set with this library's tools, e.g.
