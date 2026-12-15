@@ -11,7 +11,7 @@
  * "question". The web page then leaves out its chime and browser notification, unless
  * the notifier did not declare the notification shown: then the page uses them after
  * all. With "browser" (the default) the page alone announces it, as before. Only a
- * question that waits longer than 5 seconds is announced. A job that ran longer than a
+ * question that waits longer than 10 seconds is announced. A job that ran longer than a
  * minute (its waits for answers not counted) is announced when it ends: "done", or
  * "error" with its last message; not one stopped by hand.
  *
@@ -46,9 +46,10 @@ const (
 
 var (
 	// questionNotifyDelay: a question answered within it is not announced (Erik,
-	// 2026-12-15: answering one after another in the Dialogue tab needs no notice).
-	// The page waits as long before its chime and browser notification.
-	questionNotifyDelay = 5 * time.Second // a var: tests shorten it
+	// 2026-12-15: answering one after another in the Dialogue tab needs no notice; 10
+	// seconds instead of 5 since 2026-12-16, at his request). The page waits as long
+	// before its chime and browser notification.
+	questionNotifyDelay = 10 * time.Second // a var: tests shorten it
 	// jobEndNotifyAfter: a job that ran longer is announced when it ends (Erik,
 	// 2026-12-15), as "done" or "error"; a job stopped by hand is not.
 	jobEndNotifyAfter = time.Minute

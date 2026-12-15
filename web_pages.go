@@ -641,9 +641,9 @@ let seenIndex = -1, wasAsking = false;
 // and readies the sound. With the setting question_notify "lukani" (Erik, 2026-12-15),
 // Lukani's notifier announces it instead: the page only blinks, and chimes and notifies
 // after all when the service reports that Lukani could not show it (st.notify "browser").
-// Either way only after 5 seconds without an answer (Erik, 2026-12-15: answering one
+// Either way only after 10 seconds without an answer (Erik, 2026-12-15: answering one
 // question after another in the Dialogue tab needs no notice; questionNotifyDelay):
-// till then the service says st.notify "wait".
+// till then the service says st.notify "wait", and the title and icon do not blink yet.
 const questionAlert = (() => {
   const title = document.title, icon = document.querySelector('link[rel="icon"]'), iconHref = icon ? icon.href : "";
   const askIcon = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='#db4437'/><text x='16' y='24' font-size='22' font-family='sans-serif' font-weight='bold' fill='#fff' text-anchor='middle'>?</text></svg>");
@@ -724,7 +724,9 @@ async function pollState() {
   tabBtn.title = dlgTitle;
   // A new question while the Tasks or Activity tab is shown: to the Dialogue tab.
   if (st.asking && !wasAsking && (current === "tasks" || current === "activity")) showTab("dialogue");
-  if (st.asking && !wasAsking) questionAlert.start();
+  // The tab's blinking title and icon too only after the delay (Erik, 2026-12-16); a
+  // next question restarts the wait.
+  if (st.asking) { if (st.notify === "wait") questionAlert.stop(); else questionAlert.start(); }
   if (st.asking && st.notify === "browser") questionAlert.outside(st.job, st.question);
   if (!st.asking && wasAsking) questionAlert.stop();
   wasAsking = !!st.asking;
