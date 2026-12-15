@@ -35,9 +35,9 @@ func TestQuestionOnLukani(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	savedPoster, savedHook, savedBy, savedDelay := lukaniPoster, jobAskNotify, questionNotifyBy, questionNotifyDelay
+	savedPoster, savedHook, savedBy, savedDelay := lukaniPoster, jobAskNotify, notifyBy, questionNotifyDelay
 	lukaniPoster = &TLukaniPoster{agent: agent, environment: environment, notifier: notifierName}
-	jobAskNotify, questionNotifyBy, questionNotifyDelay = notifyQuestion, "lukani", 300*time.Millisecond
+	jobAskNotify, notifyBy, questionNotifyDelay = notifyQuestion, "lukani", 300*time.Millisecond
 	defer func() {
 		notify.StopServing(notifier)
 		notifier.Remove(notifier.ProductionReceiver(notifierName, notify.Model))
@@ -48,7 +48,7 @@ func TestQuestionOnLukani(t *testing.T) {
 		if lukaniPoster.bus != nil {
 			lukaniPoster.bus.Close()
 		}
-		lukaniPoster, jobAskNotify, questionNotifyBy, questionNotifyDelay = savedPoster, savedHook, savedBy, savedDelay
+		lukaniPoster, jobAskNotify, notifyBy, questionNotifyDelay = savedPoster, savedHook, savedBy, savedDelay
 	}()
 
 	// Answered within the delay: not announced.
@@ -89,24 +89,75 @@ func TestQuestionOnLukani(t *testing.T) {
 	if n := shown[0]; n.Producer != agent || n.Kind != "question" || n.Text != "A question waits for your answer (Check): Which DBLP entry?" {
 		t.Errorf("notification %+v", n)
 	}
+	mu.Unlock()
+
+	// A long job's end: posted without awaiting the answer.
+	notifyJobEnd("Get from URL", false, 3*time.Minute, "")
+	notifyJobEnd("Short", false, 10*time.Second, "")
+	time.Sleep(time.Second)
+	mu.Lock()
+	if len(shown) != 2 || shown[1].Kind != "done" || shown[1].Text != "Done: Get from URL (3 min)" {
+		t.Errorf("shown %+v, want the long job's end", shown)
+	}
 }
 
 // Without the service (jobAskNotify nil), or with "browser", the page announces it, after
 // the delay.
 func TestQuestionNoticeBrowser(t *testing.T) {
-	savedHook, savedBy := jobAskNotify, questionNotifyBy
-	defer func() { jobAskNotify, questionNotifyBy = savedHook, savedBy }()
+	savedHook, savedBy := jobAskNotify, notifyBy
+	defer func() { jobAskNotify, notifyBy = savedHook, savedBy }()
 	noteQuestionAsked("qtest")
 	if _, notice := questionNotice(); notice != "wait" {
 		t.Errorf("at once: %q, want wait", notice)
 	}
 	lukaniNotice.at = time.Now().Add(-questionNotifyDelay)
-	jobAskNotify, questionNotifyBy = nil, "lukani"
+	jobAskNotify, notifyBy = nil, "lukani"
 	if id, notice := questionNotice(); notice != "browser" || id != "qtest" {
 		t.Errorf("no service: %q %q, want browser", id, notice)
 	}
-	jobAskNotify, questionNotifyBy = notifyQuestion, ""
+	jobAskNotify, notifyBy = notifyQuestion, ""
 	if _, notice := questionNotice(); notice != "browser" {
 		t.Error("default: want browser")
+	}
+}
+
+// A long job's end is announced (its waits for answers not counted), unless it was
+// stopped; a short one's is not.
+func TestJobEndNotify(t *testing.T) {
+	savedHook := jobEndNotify
+	defer func() { jobEndNotify = savedHook }()
+	type ending struct {
+		title  string
+		failed bool
+		ran    time.Duration
+		reason string
+	}
+	var got []ending
+	jobEndNotify = func(title string, failed bool, ran time.Duration, reason string) {
+		got = append(got, ending{title, failed, ran, reason})
+	}
+	j := newJob("Get from URL", "test")
+	j.started = time.Now().Add(-3 * time.Minute)
+	j.noteMessage("No connection")
+	j.take(serviceFrame{T: "question", Q: &TQuestion{Kind: "text", Text: "Which?"}})
+	j.take(serviceFrame{T: "ask"})
+	j.askedAt = time.Now().Add(-2 * time.Minute) // waited two of the three minutes
+	j.setReply(func(TAnswer) {})
+	if _, _, err := j.takeAnswer(TAnswer{Question: j.openQuestion().ID, Text: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	j.finish(1)
+	if len(got) != 1 || !got[0].failed || got[0].reason != "No connection" || got[0].ran > 70*time.Second || got[0].ran < 50*time.Second {
+		t.Errorf("ended: %+v", got)
+	}
+	stopped := newJob("Check", "test")
+	stopped.started = time.Now().Add(-time.Hour)
+	stopped.withdraw()
+	stopped.finish(0)
+	if len(got) != 1 {
+		t.Errorf("a stopped job announced: %+v", got)
+	}
+	if roughDuration(65*time.Minute) != "1 h 5 min" || roughDuration(90*time.Second) != "2 min" {
+		t.Error("roughDuration")
 	}
 }

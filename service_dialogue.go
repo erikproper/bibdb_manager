@@ -103,6 +103,8 @@ type TJob struct {
 	status   TStatus    // as the job sent it last
 	question *TQuestion // the open question (asked: waiting for its answer)
 	asked    bool
+	askedAt  time.Time     // when the open question was asked
+	waited   time.Duration // time spent waiting for answers (not counted as the job's run)
 	results  []TMessage
 	dropped  int // result parts beyond jobResultsRetained
 	exit     int
@@ -262,6 +264,7 @@ func (j *TJob) take(f serviceFrame) {
 		if f.Q != nil {
 			q := *f.Q // the job may ask it again (Again): a copy, with an id of its own
 			q.ID = fmt.Sprintf("q%d", questionCount.Add(1))
+			j.endWait()
 			j.question, j.asked = &q, false
 		}
 	case "ask":
@@ -270,6 +273,7 @@ func (j *TJob) take(f serviceFrame) {
 		}
 		if !j.asked { // once per question, when it is first asked
 			id := j.question.ID
+			j.askedAt = time.Now()
 			noteQuestionAsked(id)
 			if jobAskNotify != nil {
 				jobAskNotify(j.title, id, j.question.Text, func() bool { q := j.openQuestion(); return q != nil && q.ID == id })
@@ -364,6 +368,7 @@ func (j *TJob) takeAnswer(a TAnswer) (*TQuestion, func(TAnswer), error) {
 	if a.line() == "q" {
 		j.stopping = true
 	}
+	j.endWait()
 	j.question, j.asked, j.state = nil, false, jobRunning
 	return q, reply, nil
 }
@@ -401,15 +406,26 @@ func (j *TJob) withdraw() bool {
 	j.stopping = true
 	open := j.asked
 	if open {
+		j.endWait()
 		j.question, j.asked, j.state = nil, false, jobRunning
 	}
 	return open
 }
 
-// finish notes the job's end.
+// endWait adds the open question's wait to the job's waiting time (j.mu held).
+func (j *TJob) endWait() {
+	if j.asked && !j.askedAt.IsZero() {
+		j.waited += time.Since(j.askedAt)
+	}
+	j.askedAt = time.Time{}
+}
+
+// finish notes the job's end; a long one is announced (jobEndNotify), unless it was
+// stopped.
 func (j *TJob) finish(code int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	j.endWait()
 	j.question, j.asked, j.reply = nil, false, nil
 	j.ended, j.exit = time.Now(), code
 	switch {
@@ -419,6 +435,13 @@ func (j *TJob) finish(code int) {
 		j.state = jobFailed
 	default:
 		j.state = jobDone
+	}
+	if jobEndNotify != nil && j.state != jobStopped {
+		reason := ""
+		if len(j.said) > 0 {
+			reason = j.said[len(j.said)-1]
+		}
+		jobEndNotify(j.title, j.state == jobFailed, j.ended.Sub(j.started)-j.waited, reason)
 	}
 }
 

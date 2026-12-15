@@ -584,7 +584,7 @@ func runService() {
 
 	teeServiceStderr()
 	s := &TService{listener: listener, started: time.Now(), lastActive: time.Now(), done: make(chan struct{})}
-	jobAskNotify = notifyQuestion // only the service announces questions (not tests)
+	jobAskNotify, jobEndNotify = notifyQuestion, notifyJobEnd // only the service announces (not tests)
 	// A job's bad flag must end the job, not the service (parseJobArguments).
 	flag.CommandLine.Init(os.Args[0], flag.ContinueOnError)
 	// Done once for the service, as main does once for a run (jobs: per job).

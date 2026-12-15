@@ -6,11 +6,14 @@
  *   - lukani_notify
  *
  * A job's question announced on Lukani (Erik, 2026-12-15): with the setting
- * question_notify "lukani", the service posts a notification for this Mac's notifier
+ * notify "lukani", the service posts a notification for this Mac's notifier
  * (the Lukani macOS Notification Client), which shows it with the sound of kind
  * "question". The web page then leaves out its chime and browser notification, unless
  * the notifier did not declare the notification shown: then the page uses them after
- * all. With "browser" (the default) the page alone announces it, as before.
+ * all. With "browser" (the default) the page alone announces it, as before. Only a
+ * question that waits longer than 5 seconds is announced. A job that ran longer than a
+ * minute (its waits for answers not counted) is announced when it ends: "done", or
+ * "error" with its last message; not one stopped by hand.
  *
  * On Lukani the bib manager is the agent bib-manager. An agent has one connection, so
  * only the service posts (runService sets jobAskNotify): not a command line, an -mcp
@@ -46,12 +49,18 @@ var (
 	// 2026-12-15: answering one after another in the Dialogue tab needs no notice).
 	// The page waits as long before its chime and browser notification.
 	questionNotifyDelay = 5 * time.Second // a var: tests shorten it
+	// jobEndNotifyAfter: a job that ran longer is announced when it ends (Erik,
+	// 2026-12-15), as "done" or "error"; a job stopped by hand is not.
+	jobEndNotifyAfter = time.Minute
 )
 
-// jobAskNotify announces a job's question when it is first asked; nil (nothing) unless
-// the service runs.
+// jobAskNotify announces a job's question when it is first asked, and jobEndNotify a
+// job's end; nil (nothing) unless the service runs.
 // open says whether the question still waits for its answer.
-var jobAskNotify func(jobTitle, questionID, question string, open func() bool)
+var (
+	jobAskNotify func(jobTitle, questionID, question string, open func() bool)
+	jobEndNotify func(jobTitle string, failed bool, ran time.Duration, reason string)
+)
 
 // TLukaniPoster is a connection to Lukani: made at its first notification, and again
 // after a failure.
@@ -76,9 +85,9 @@ var lukaniNotice struct {
 	state string
 }
 
-// questionNotifyLukani says whether questions are announced on Lukani.
-func questionNotifyLukani() bool {
-	return questionNotifyBy == "lukani"
+// notifyLukani says whether the service announces on Lukani (the setting notify).
+func notifyLukani() bool {
+	return notifyBy == "lukani"
 }
 
 // noteQuestionAsked notes a job's new question: the page announces it, and Lukani,
@@ -98,7 +107,7 @@ func questionNotice() (string, string) {
 	switch {
 	case time.Since(lukaniNotice.at) < questionNotifyDelay:
 		return lukaniNotice.id, "wait"
-	case questionNotifyLukani() && jobAskNotify != nil && lukaniNotice.state != "failed":
+	case notifyLukani() && jobAskNotify != nil && lukaniNotice.state != "failed":
 		return lukaniNotice.id, "lukani"
 	}
 	return lukaniNotice.id, "browser"
@@ -107,7 +116,7 @@ func questionNotice() (string, string) {
 // notifyQuestion posts that a job's question waits for an answer, when it still does
 // after questionNotifyDelay; in the background, so a job never waits for Lukani.
 func notifyQuestion(jobTitle, questionID, question string, open func() bool) {
-	if !questionNotifyLukani() {
+	if !notifyLukani() {
 		return
 	}
 	text := "A question waits for your answer"
@@ -115,10 +124,7 @@ func notifyQuestion(jobTitle, questionID, question string, open func() bool) {
 		text += " (" + jobTitle + ")"
 	}
 	if question != "" {
-		if r := []rune(question); len(r) > lukaniTextMax {
-			question = string(r[:lukaniTextMax]) + "…"
-		}
-		text += ": " + question
+		text += ": " + cutText(question)
 	}
 	go func() {
 		time.Sleep(questionNotifyDelay)
@@ -126,7 +132,7 @@ func notifyQuestion(jobTitle, questionID, question string, open func() bool) {
 			return
 		}
 		state := "shown"
-		if err := postOnLukani(text, lukaniQuestionKind); err != nil {
+		if err := postOnLukani(text, lukaniQuestionKind, true); err != nil {
 			state = "failed"
 		}
 		setLukaniNotice(questionID, state)
@@ -143,13 +149,55 @@ func setLukaniNotice(id, state string) {
 	}
 }
 
-// postOnLukani posts a notification and waits until the notifier declared it shown.
-// The first failure of an outage is logged, and the first success after it.
-func postOnLukani(text, kind string) error {
+// notifyJobEnd posts that a job that ran longer than jobEndNotifyAfter (waiting for
+// answers not counted) finished ("done") or failed ("error", with its last message);
+// in the background, without awaiting the notifier's answer.
+func notifyJobEnd(jobTitle string, failed bool, ran time.Duration, reason string) {
+	if !notifyLukani() || ran < jobEndNotifyAfter {
+		return
+	}
+	text, kind := "Done: "+jobTitle, "done"
+	if failed {
+		text, kind = "Failed: "+jobTitle, "error"
+	}
+	text += " (" + roughDuration(ran) + ")"
+	if failed && reason != "" {
+		text += ": " + cutText(reason)
+	}
+	go postOnLukani(text, kind, false) //nolint:errcheck // logged by postOnLukani
+}
+
+// roughDuration is a job's run time in minutes ("3 min"), or hours and minutes.
+func roughDuration(d time.Duration) string {
+	m := int(d.Round(time.Minute) / time.Minute)
+	if m < 60 {
+		return fmt.Sprintf("%d min", m)
+	}
+	return fmt.Sprintf("%d h %d min", m/60, m%60)
+}
+
+// cutText cuts a long text at lukaniTextMax characters.
+func cutText(text string) string {
+	if r := []rune(text); len(r) > lukaniTextMax {
+		return string(r[:lukaniTextMax]) + "…"
+	}
+	return text
+}
+
+// postOnLukani posts a notification, and when await, waits until the notifier declared it
+// shown. The connection is locked only while connecting and posting, so a question never
+// waits for another notification's answer. The first failure of an outage is logged,
+// and the first success after it.
+func postOnLukani(text, kind string, await bool) error {
 	p := lukaniPoster
+	bus, id, err := p.post(text, kind)
+	if err == nil && await {
+		if err = notify.Await(bus, p.notifier, id, lukaniAwait); err != nil {
+			p.drop(bus)
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	err := p.post(text, kind)
 	switch {
 	case err != nil && !p.down:
 		fmt.Fprintf(os.Stderr, "%s  Lukani unreachable (questions are announced in the browser): %v\n", time.Now().Format(time.DateTime), err)
@@ -160,27 +208,38 @@ func postOnLukani(text, kind string) error {
 	return err
 }
 
-// post connects when needed, posts, and awaits the notifier's answer; after a failure
-// the connection is made anew the next time.
-func (p *TLukaniPoster) post(text, kind string) error {
+// post connects when needed and posts; after a failure the connection is made anew
+// the next time.
+func (p *TLukaniPoster) post(text, kind string) (*lukani.TBus, string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.bus == nil {
 		settings, err := lukani.LocalBrokerSettings()
 		if err != nil {
-			return err
+			return nil, "", err
 		}
 		events, err := lukani.ConnectMQTT(settings, p.agent)
 		if err != nil {
-			return err
+			return nil, "", err
 		}
 		p.bus = lukani.NewBus(p.agent, p.environment, events)
 	}
-	id, err := notify.Send(p.bus, p.notifier, text, kind)
-	if err == nil {
-		err = notify.Await(p.bus, p.notifier, id, lukaniAwait)
-	}
+	bus := p.bus
+	id, err := notify.Send(bus, p.notifier, text, kind)
 	if err != nil {
-		p.bus.Close()
+		bus.Close()
 		p.bus = nil
 	}
-	return err
+	return bus, id, err
+}
+
+// drop closes the connection after a notification got no answer, unless it was made
+// anew since.
+func (p *TLukaniPoster) drop(bus *lukani.TBus) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.bus == bus {
+		bus.Close()
+		p.bus = nil
+	}
 }
