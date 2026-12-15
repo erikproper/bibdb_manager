@@ -603,6 +603,12 @@ func runService() {
 		go s.stopWhenIdle(time.Duration(serviceIdleMinutes) * time.Minute)
 	}
 	s.web = newWebUI(s)
+	lukaniPage = func(tab string) string { // a click on a notification opens the tab
+		if s.web == nil || s.web.server == nil {
+			return ""
+		}
+		return s.web.URL() + "#" + tab
+	}
 	s.web.start()
 	go s.loadAtStart()
 	go s.pushWhenDue()

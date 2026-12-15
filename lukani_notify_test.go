@@ -30,7 +30,8 @@ func TestQuestionOnLukani(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	savedPoster, savedHook, savedBy, savedDelay := lukaniPoster, jobAskNotify, notifyBy, questionNotifyDelay
+	savedPoster, savedHook, savedBy, savedDelay, savedPage := lukaniPoster, jobAskNotify, notifyBy, questionNotifyDelay, lukaniPage
+	lukaniPage = func(tab string) string { return "http://localhost:8401/token/#" + tab }
 	lukaniPoster = &TLukaniPoster{agent: agent, environment: environment, notifier: notifierName}
 	jobAskNotify, notifyBy, questionNotifyDelay = notifyQuestion, "lukani", 300*time.Millisecond
 	defer func() {
@@ -43,7 +44,7 @@ func TestQuestionOnLukani(t *testing.T) {
 		if lukaniPoster.bus != nil {
 			lukaniPoster.bus.Close()
 		}
-		lukaniPoster, jobAskNotify, notifyBy, questionNotifyDelay = savedPoster, savedHook, savedBy, savedDelay
+		lukaniPoster, jobAskNotify, notifyBy, questionNotifyDelay, lukaniPage = savedPoster, savedHook, savedBy, savedDelay, savedPage
 	}()
 
 	// Answered within the delay: not announced.
@@ -81,7 +82,7 @@ func TestQuestionOnLukani(t *testing.T) {
 	if len(shown) != 1 {
 		t.Fatalf("%d notifications, want 1", len(shown))
 	}
-	if n := shown[0]; n.Producer != agent || n.Kind != "question" || n.Text != "A question waits for your answer (Check): Which DBLP entry?" {
+	if n := shown[0]; n.Producer != agent || n.Kind != "question" || n.Text != "A question waits for your answer (Check): Which DBLP entry?" || n.Link != "http://localhost:8401/token/#dialogue" {
 		t.Errorf("notification %+v", n)
 	}
 	mu.Unlock()
@@ -91,7 +92,7 @@ func TestQuestionOnLukani(t *testing.T) {
 	notifyJobEnd("Short", false, 10*time.Second, "")
 	time.Sleep(time.Second)
 	mu.Lock()
-	if len(shown) != 2 || shown[1].Kind != "done" || shown[1].Text != "Done: Get from URL (3 min)" {
+	if len(shown) != 2 || shown[1].Kind != "done" || shown[1].Text != "Done: Get from URL (3 min)" || shown[1].Link != "http://localhost:8401/token/#activity" {
 		t.Errorf("shown %+v, want the long job's end", shown)
 	}
 	mu.Unlock()
@@ -99,7 +100,7 @@ func TestQuestionOnLukani(t *testing.T) {
 	// Two notifications awaiting their answers at once: each gets its own.
 	errs := make(chan error, 2)
 	for _, text := range []string{"one", "two"} {
-		go func() { errs <- postOnLukani(text, lukaniQuestionKind, true) }()
+		go func() { errs <- postOnLukani(text, lukaniQuestionKind, "dialogue", true) }()
 	}
 	for range 2 {
 		if err := <-errs; err != nil {

@@ -59,6 +59,9 @@ var (
 // job's end; nil (nothing) unless the service runs.
 // open says whether the question still waits for its answer.
 var (
+	// lukaniPage is the web UI's address of a tab ("" without a web UI), which a click on
+	// a notification opens (Erik, 2026-12-16).
+	lukaniPage   func(tab string) string
 	jobAskNotify func(jobTitle, questionID, question string, open func() bool)
 	jobEndNotify func(jobTitle string, failed bool, ran time.Duration, reason string)
 )
@@ -135,7 +138,7 @@ func notifyQuestion(jobTitle, questionID, question string, open func() bool) {
 			return
 		}
 		state := "shown"
-		if err := postOnLukani(text, lukaniQuestionKind, true); err != nil {
+		if err := postOnLukani(text, lukaniQuestionKind, "dialogue", true); err != nil {
 			state = "failed"
 		}
 		setLukaniNotice(questionID, state)
@@ -167,7 +170,7 @@ func notifyJobEnd(jobTitle string, failed bool, ran time.Duration, reason string
 	if failed && reason != "" {
 		text += ": " + cutText(reason)
 	}
-	go postOnLukani(text, kind, false) //nolint:errcheck // logged by postOnLukani
+	go postOnLukani(text, kind, "activity", false) //nolint:errcheck // logged by postOnLukani
 }
 
 // roughDuration is a job's run time in minutes ("3 min"), or hours and minutes.
@@ -187,14 +190,18 @@ func cutText(text string) string {
 	return text
 }
 
-// postOnLukani posts a notification, and when await, waits until the notifier declared it
+// postOnLukani posts a notification, with a link to the web UI's tab, and when await, waits until the notifier declared it
 // shown. The connection is locked only while connecting and posting, so a question never
 // waits for another notification's answer; the answers come through one listener for all
 // (several questions may await theirs at once). The first failure of an outage is
 // logged, and the first success after it.
-func postOnLukani(text, kind string, await bool) error {
+func postOnLukani(text, kind, tab string, await bool) error {
 	p := lukaniPoster
-	bus, answer, done, err := p.post(text, kind, await)
+	link := ""
+	if lukaniPage != nil {
+		link = lukaniPage(tab)
+	}
+	bus, answer, done, err := p.post(text, kind, link, await)
 	if err == nil && await {
 		defer done()
 		select {
@@ -222,7 +229,7 @@ func postOnLukani(text, kind string, await bool) error {
 // post connects when needed and posts; when await, the notifier's answer comes on the
 // channel (expected before posting, so none is missed), and done ends the expecting.
 // After a failure the connection is made anew the next time.
-func (p *TLukaniPoster) post(text, kind string, await bool) (*lukani.TBus, <-chan lukani.TAct, func(), error) {
+func (p *TLukaniPoster) post(text, kind, link string, await bool) (*lukani.TBus, <-chan lukani.TAct, func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.bus == nil {
@@ -239,6 +246,7 @@ func (p *TLukaniPoster) post(text, kind string, await bool) (*lukani.TBus, <-cha
 	}
 	bus := p.bus
 	n := notify.New(bus, text, kind)
+	n.Link = link
 	var answer <-chan lukani.TAct
 	done := func() {}
 	if await {
