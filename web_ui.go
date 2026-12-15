@@ -275,6 +275,7 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 		"counts":       currentActionCounts(),
 		"due":          tasksDue(),
 		"pdfInBrowser": pdfsInBrowser(),
+		"notify":       questionNotice(),
 	})
 }
 

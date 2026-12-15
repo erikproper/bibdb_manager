@@ -83,6 +83,11 @@ type TBibTeXFolders struct {
 	// "" the OS's viewer on the service's machine, or the browser when it has none (a
 	// Linux without a desktop); "browser" always in the browser, wherever it runs.
 	PDFViewer string `json:"pdf_viewer,omitempty"`
+	// QuestionNotify is how a job's question is announced outside the web page (Erik,
+	// 2026-12-15): "browser" (absent: the default) the page's chime and browser
+	// notification; "lukani" a notification on the Lukani Bus, for this Mac's notifier
+	// (lukani_notify.go), and the browser's when the bus cannot show it.
+	QuestionNotify string `json:"question_notify,omitempty"`
 
 	// Old keys (before 30.11): read once, when the new ones are absent, and
 	// dropped from the file.
@@ -133,6 +138,7 @@ var (
 	eprintPDF          map[string]TEprintPDF // set by loadBibTeXFolders; see eprintPDFSetting
 	webBrowser         = ""                  // set by loadBibTeXFolders; see openInBrowser
 	pdfViewer          = ""                  // set by loadBibTeXFolders; see pdfsInBrowser
+	questionNotifyBy   = ""                  // set by loadBibTeXFolders; see questionNotice
 	displayFile        = ""                  // set by loadBibTeXFolders; see displayContent
 	displayCommand     = ""                  // set by loadBibTeXFolders; see displayContent
 	displayReopen      = true                // set by loadBibTeXFolders; see displayContent
@@ -295,6 +301,7 @@ func loadBibTeXFolders(settingsPath string) {
 	webColours = *f.Colours
 	webBrowser = f.WebBrowser
 	pdfViewer = f.PDFViewer
+	questionNotifyBy = f.QuestionNotify
 	nrOfBackups = defaultNrOfBackups
 	if f.NrOfBackups != nil {
 		nrOfBackups = *f.NrOfBackups
