@@ -75,6 +75,16 @@ func TestAIOnLukani(t *testing.T) {
 		!slices.Equal(agents[0].Limits, []TAILimit{{Name: "weekly", Left: 42}}) {
 		t.Errorf("offered: %+v, want only the one that stands ready, with its limit", agents)
 	}
+	if aiAgents()[0].Kept != "" {
+		t.Error("kept for the person, without a reserve")
+	}
+	if err := usage.PostWithReserve(bus, "codex", []usage.TLimit{{Name: usage.Session, Left: 80}, {Name: usage.Weekly, Left: 12}}, 20); err != nil {
+		t.Fatal(err)
+	}
+	aiCustomer.look()
+	if kept := aiAgents()[0].Kept; kept != usage.Weekly {
+		t.Errorf("kept for the person: %q, want the weekly limit", kept)
+	}
 	if aiName("gemini") != "Gemini" {
 		t.Error("an AI not known here has no name")
 	}

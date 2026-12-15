@@ -137,6 +137,9 @@ func aisOnLukani() []TAIAgent {
 			for _, l := range r.Limits {
 				ai.Limits = append(ai.Limits, TAILimit{l.Name, l.Left, l.Resets})
 			}
+			if limit, kept := r.Kept(); kept {
+				ai.Kept = limit.Name
+			}
 		}
 		out = append(out, ai)
 	}

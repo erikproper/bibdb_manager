@@ -54,6 +54,7 @@ type TAIAgent struct {
 	ID     string     `json:"id"`   // claude, codex, or another that stands ready on Lukani
 	Name   string     `json:"name"` // as the web UI says it
 	Limits []TAILimit `json:"limits,omitempty"`
+	Kept   string     `json:"kept,omitempty"` // the limit of which what is left is kept for the person: it would decline now
 }
 
 // TAILimit is what is left of one of an AI's limits, as Lukani reports it.

@@ -83,6 +83,7 @@ a.deadlink { color: var(--bad, #c62828); text-decoration: line-through dotted; }
 .llms > div { padding: 6px 10px; }
 .llms button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 10px; color: inherit; font: inherit; cursor: pointer; }
 .llms button:hover, .llms button:focus { background: var(--hover); outline: none; }
+.llms button:disabled { opacity: .5; cursor: default; background: none; }
 .llms button span { display: block; font-size: 12px; color: var(--muted); }
 button.action:disabled, button.plain:disabled { opacity: .45; cursor: default; }
 button.plain { background: transparent; color: var(--primary); border: 1px solid var(--border); border-radius: 8px;
@@ -1203,7 +1204,7 @@ function chooseLLM(button, without) {
     menu.className = "llms"; menu.setAttribute("role", "menu");
     const outside = (e) => { if (!menu.contains(e.target)) menu.done(null); };
     const keys = (e) => {
-      const items = [...menu.querySelectorAll("button")], at = items.indexOf(document.activeElement);
+      const items = [...menu.querySelectorAll("button:enabled")], at = items.indexOf(document.activeElement);
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); menu.done(null); button.focus(); }
       else if (items.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); items[(at + (e.key === "ArrowDown" ? 1 : items.length - 1) + items.length) % items.length].focus(); }
     };
@@ -1217,21 +1218,22 @@ function chooseLLM(button, without) {
       menu.style.left = Math.max(8, Math.min(b.left, innerWidth - m.width - 8)) + "px";
       menu.style.top = (b.bottom + 4 + m.height > innerHeight - 8 ? Math.max(8, b.top - m.height - 4) : b.bottom + 4) + "px";
     };
-    const limit = (l) => {
+    const limit = (l, kept) => {
       const t = l.resets ? new Date(l.resets) : null;
-      const when = t ? ", resets " + t.toLocaleString([], t - Date.now() < 864e5 ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
-      return esc(l.name) + " " + l.left + "% left" + esc(when);
+      const when = t ? (kept ? ", kept for your own work until " : ", resets ") + t.toLocaleString([], t - Date.now() < 864e5 ? { hour: "2-digit", minute: "2-digit" } : { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+      return esc(l.name) + " " + l.left + "% left" + esc(when || (kept ? ", kept for your own work" : ""));
     };
     menu.innerHTML = '<div class="muted">Looking which LLMs can be asked…</div>';
     document.body.appendChild(menu); place();
     document.addEventListener("mousedown", outside, true); document.addEventListener("keydown", keys, true); window.addEventListener("scroll", scrolled, true);
     get("/api/ai/agents", "json").then((d) => {
       menu.innerHTML = (d.agents.length ? "" : '<div class="muted">No LLM can be asked now.</div>') +
-        d.agents.map((a) => '<button role="menuitem" data-id="' + esc(a.id) + '"><b>' + esc(a.name) + "</b>" + (a.limits || []).map((l) => "<span>" + limit(l) + "</span>").join("") + "</button>").join("") +
+        d.agents.map((a) => '<button role="menuitem" data-id="' + esc(a.id) + '"' + (a.kept ? " disabled" : "") + "><b>" + esc(a.name) + "</b>" +
+          ((a.limits || []).map((l) => "<span>" + limit(l, l.name === a.kept) + "</span>").join("") || "<span>what is left of its limits is not known</span>") + "</button>").join("") +
         (without ? '<button role="menuitem" data-id="">' + esc(without) + "</button>" : "");
       for (const b of menu.querySelectorAll("button")) b.onclick = (e) => { e.stopPropagation(); menu.done(b.dataset.id); };
       place();
-      const first = menu.querySelector("button");
+      const first = menu.querySelector("button:enabled");
       if (first && menu.isConnected) first.focus();
     }).catch((e) => { menu.done(null); lost(e); });
   });
