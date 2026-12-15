@@ -269,7 +269,6 @@ var webActions = map[string]TWebAction{
 	"split_volumes":        {"Split books/proceedings", []string{"-split_volumes"}, nil},
 	"split_volumes_claude": {"Split books/proceedings, with Claude", []string{"-split_volumes", "claude"}, nil},
 	"split_volumes_codex":  {"Split books/proceedings, with ChatGPT", []string{"-split_volumes", "codex"}, nil},
-	"split_volumes_custom": {"Split books/proceedings, with the AI command", []string{"-split_volumes", "custom"}, nil},
 	"get_pdf":              {"Download PDF", []string{"-get_pdf"}, []string{"an entry's key"}},
 	"check_pdf_title":      {"Check the PDF's title", []string{"-check_pdf_title"}, []string{"an entry's key"}},
 	"add_failed":           {"Add failed URLs to Bad URLs", []string{"-add_failed_urls"}, nil},

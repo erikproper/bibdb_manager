@@ -37,6 +37,7 @@ header .logo { width: 32px; height: 32px; flex: none; align-self: center; margin
                box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 header .title { font-size: 20px; font-weight: 400; white-space: nowrap; }
 header .ver { font-size: 12px; opacity: .75; white-space: nowrap; }
+header .lukani { width: 36px; height: 36px; flex: none; margin: 6px 0 0 -8px; position: relative; top: 1px; } /* the ring stands on the text's baseline */
 header .conn { margin-left: auto; font-size: 13px; } /* pushes the version to the far right */
 header .led { display: inline-block; margin: 0 0 0 7px; vertical-align: 0; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok);
               box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
@@ -294,6 +295,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
   </nav>
   <span class="conn" id="conn"></span>
   <span class="ver" title="bibdb_manager version">{{.Version}}</span>
+  <img class="lukani" src="{{.LukaniLogo}}" alt="Lukani" title="Lukani">
 </header>
 <div id="banner"></div>
 <main>

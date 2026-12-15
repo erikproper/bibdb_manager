@@ -856,7 +856,7 @@ func doSplitVolumes(args []string) {
 
 // splitWithAI asks the AI to place the open papers of each plan, one volume at a time.
 func splitWithAI(agentID string, plans []TSplitPlan) {
-	for _, plan := range plans {
+	for i, plan := range plans {
 		keys := make([]string, len(plan.Open))
 		for i, c := range plan.Open {
 			keys[i] = c.Key
@@ -876,8 +876,12 @@ func splitWithAI(agentID string, plans []TSplitPlan) {
 		for {
 			time.Sleep(15 * time.Second)
 			aiMu.Lock()
-			running := req.State == "running"
+			running, postponed := req.State == "running", req.postponed
 			aiMu.Unlock()
+			if postponed { // too little left of the AI's limits: the next ones would be declined too
+				req.job.log.write(fmt.Sprintf("Stopped here: the remaining %d volumes are not asked.\n", len(plans)-i-1))
+				return
+			}
 			if !running {
 				break
 			}

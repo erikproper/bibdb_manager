@@ -6,10 +6,10 @@
  *   - ai_suggest
  *
  * Asking an AI for a suggestion (step 19.4, Erik, 2026-12-01: "two buttons for abstracts:
- * one to edit it, and one to ask an AI to suggest one"). The web UI's "Ask an AI" starts
- * the AI of the settings (ai_agent: Claude Code headless by default, with the person's own
- * login; "codex" for ChatGPT's; ai_command for another) in the background, with only the
- * library's agent tools (bib_entry, bib_pdf_text, bib_propose, …) and web search. Its task:
+ * one to edit it, and one to ask an AI to suggest one"). The web UI's "Ask an AI" asks
+ * the AI (Claude Code; "codex": ChatGPT's) in the background, through Lukani's AI Client
+ * (ai_lukani.go), or, where there is none, by starting it here, with only the library's
+ * agent tools (bib_entry, bib_pdf_text, bib_propose, …) and web search. Its task:
  * read the entry, its PDF and its other abstracts, find the publication's own abstract (the
  * PDF's text, the DOI landing page, the publisher, arXiv), and propose it with bib_propose,
  * saying where it came from. The suggestion arrives in the Dialogue tab as any proposal:
@@ -29,6 +29,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -39,52 +40,58 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/erikproper/lukani/go/lukani/work"
 )
 
 var (
-	aiAgentSetting   string   // settings: ai_agent (one; the older form)
-	aiAgentsSetting  []string // settings: ai_agents
-	aiCommandSetting []string // settings: ai_command
+	aiAgentSetting  string   // settings: ai_agent (one; the older form)
+	aiAgentsSetting []string // settings: ai_agents
 )
 
 // TAIAgent is an AI the web UI offers.
 type TAIAgent struct {
-	ID   string `json:"id"`   // claude, codex, custom
+	ID   string `json:"id"`   // claude, codex
 	Name string `json:"name"` // as the buttons say it
 }
 
 // aiAgents are the AIs offered, in the settings' order; absent from the settings: every
-// one installed (Claude Code, ChatGPT's codex), and ai_command's.
+// one there is (Claude Code, ChatGPT's codex).
 func aiAgents() []TAIAgent {
 	ids := aiAgentsSetting
 	if len(ids) == 0 && aiAgentSetting != "" {
 		ids = []string{aiAgentSetting}
 	}
 	if len(ids) == 0 {
-		if claudeBinary() != "" {
-			ids = append(ids, "claude")
-		}
-		if FileExists(codexBinary) {
-			ids = append(ids, "codex")
-		}
+		ids = []string{"claude", "codex"}
 	}
 	var out []TAIAgent
 	for _, id := range ids {
+		agent := TAIAgent{"claude", "Claude"}
 		switch id {
 		case "claude":
-			if claudeBinary() != "" {
-				out = append(out, TAIAgent{"claude", "Claude"})
-			}
 		case "codex", "chatgpt":
-			if FileExists(codexBinary) {
-				out = append(out, TAIAgent{"codex", "ChatGPT"})
-			}
+			agent = TAIAgent{"codex", "ChatGPT"}
+		default:
+			continue
+		}
+		if aiAvailable(agent.ID) {
+			out = append(out, agent)
 		}
 	}
-	if len(aiCommandSetting) > 0 {
-		out = append(out, TAIAgent{"custom", filepath.Base(aiCommandSetting[0])})
-	}
 	return out
+}
+
+// aiAvailable tells whether the AI can be asked: it stands ready on Lukani, or, when no AI
+// does there, it is installed here.
+func aiAvailable(id string) bool {
+	if through, ready := aiOnLukani(id); through {
+		return ready
+	}
+	if id == "codex" {
+		return FileExists(codexBinary)
+	}
+	return claudeBinary() != ""
 }
 
 // aiAgentByID is the offered AI with that id ("": the first).
@@ -98,8 +105,8 @@ func aiAgentByID(id string) (TAIAgent, bool) {
 }
 
 const (
-	aiTimeout         = 10 * time.Minute
-	aiRunsAtOnce      = 2
+	aiTimeout         = 10 * time.Minute // for an AI started here (Lukani: aiLukaniTimeout)
+	aiRunsAtOnce      = 2                // AIs started here (Lukani queues by itself)
 	aiOutputKept      = 4000
 	aiMCPConfigSuffix = ".agent_mcp.json"
 )
@@ -183,12 +190,6 @@ func aiCommandFor(id, prompt string) ([]string, error) {
 	}
 	exe, _ := os.Executable()
 	switch id {
-	case "custom":
-		cmd := make([]string, len(aiCommandSetting))
-		for i, a := range aiCommandSetting {
-			cmd[i] = strings.NewReplacer("{prompt}", prompt, "{mcp_config}", mcp).Replace(expandHome(a))
-		}
-		return cmd, nil
 	case "codex":
 		return []string{codexBinary, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
 			"-c", `approval_policy="never"`, "-c", `web_search="live"`,
@@ -200,7 +201,7 @@ func aiCommandFor(id, prompt string) ([]string, error) {
 		return []string{claudeBinary(), "-p", prompt, "--strict-mcp-config", "--mcp-config", mcp,
 			"--allowedTools", strings.Join(aiTools, ","), "--output-format", "text"}, nil
 	}
-	return nil, fmt.Errorf("unknown AI %q (claude, codex; or ai_command)", id)
+	return nil, fmt.Errorf("unknown AI %q (claude, codex)", id)
 }
 
 // aiAbstractPrompt is the task: the abstract of key.
@@ -219,6 +220,9 @@ Task: give the library entry %s a good abstract.
 End with one line: the proposal's id, or why you proposed nothing.`, key, key)
 }
 
+// tAIAsk asks an AI and returns its last words; also with an error, when it has them.
+type tAIAsk func(ctx context.Context) (string, error)
+
 // TAIRequest is a request to the AI, as the web UI follows it.
 type TAIRequest struct {
 	ID       string    `json:"id"`
@@ -233,6 +237,11 @@ type TAIRequest struct {
 	Proposal string    `json:"proposal,omitempty"`
 	Keys     []string  `json:"keys,omitempty"` // the entries its proposal is about, when not Key (a volume's papers)
 	Said     string    `json:"said,omitempty"` // the AI's last words
+
+	here      bool          // the AI was started here, not through Lukani
+	ask       tAIAsk        // asks the AI
+	timeout   time.Duration // how long to wait for it
+	postponed bool          // declined: too little is left of the AI's limits
 
 	job *TJob // its entry in the Activity tab
 }
@@ -256,51 +265,75 @@ func startAI(agentID, key, kind, what, prompt, field string) (*TAIRequest, error
 
 // startAIFor is startAI, its outcome a proposal with a row for one of keys (nil: key).
 func startAIFor(agentID, key, kind, what, prompt, field string, keys []string) (*TAIRequest, error) {
+	aiCustomer.look() // who stands ready now, not at the last look
 	ai, ok := aiAgentByID(agentID)
 	if !ok {
-		return nil, fmt.Errorf("no such AI is set up (%q): install Claude Code or ChatGPT, or set ai_agents / ai_command in the settings", agentID)
+		return nil, fmt.Errorf("the AI %q cannot be asked now: it does not stand ready on Lukani, and is not installed here or left out by ai_agents in the settings", agentID)
 	}
 	agent := ai.Name
-	cmdLine, err := aiCommandFor(ai.ID, prompt)
-	if err != nil {
-		return nil, err
+	through, _ := aiOnLukani(ai.ID)
+	via, timeout, ask := "through Lukani", aiLukaniTimeout, tAIAsk(nil)
+	if through {
+		ask = askThroughLukani(ai.ID, what, prompt)
+	} else {
+		cmdLine, err := aiCommandFor(ai.ID, prompt)
+		if err != nil {
+			return nil, err
+		}
+		via, timeout, ask = filepath.Base(cmdLine[0])+", started here", aiTimeout, askHere(cmdLine)
 	}
 	aiMu.Lock()
 	running := 0
 	for _, r := range aiRequests {
 		if r.State == "running" {
-			running++
+			if r.here {
+				running++
+			}
 			if r.Key == key && r.Kind == kind && r.Agent == agent {
 				aiMu.Unlock()
 				return nil, fmt.Errorf("%s is already asked about this (since %s)", r.Agent, r.Started.Format("15:04"))
 			}
 		}
 	}
-	if running >= aiRunsAtOnce {
+	if !through && running >= aiRunsAtOnce {
 		aiMu.Unlock()
 		return nil, fmt.Errorf("%d requests to the AI run already; try again when one is done", running)
 	}
 	aiCount++
-	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: kind, What: what, Field: field, Keys: keys, Agent: agent, Started: time.Now(), State: "running"}
+	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: kind, What: what, Field: field, Keys: keys, Agent: agent, Started: time.Now(), State: "running",
+		here: !through, ask: ask, timeout: timeout}
 	aiRequests = append(aiRequests, req)
 	if len(aiRequests) > 50 {
 		aiRequests = aiRequests[len(aiRequests)-50:]
 	}
 	aiMu.Unlock()
 	req.job = newRecordJob(what, "AI: "+agent+", asked from the web UI", req.Started)
-	req.job.log.write(fmt.Sprintf("Asked %s (%s). Its own calls show as activities of agent: %s.\n", agent, filepath.Base(cmdLine[0]), agent))
-	go runAIRequest(req, cmdLine)
+	req.job.log.write(fmt.Sprintf("Asked %s (%s). Its own calls show as activities of agent: %s.\n", agent, via, agent))
+	go runAIRequest(req)
 	return req, nil
 }
 
-func runAIRequest(req *TAIRequest, cmdLine []string) {
-	ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
+// askHere starts the AI's command line.
+func askHere(cmdLine []string) tAIAsk {
+	return func(ctx context.Context) (string, error) {
+		cmd := exec.CommandContext(ctx, cmdLine[0], cmdLine[1:]...)
+		cmd.Dir = localDBFolder
+		cmd.Stdin = nil
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+}
+
+// runAIRequest asks the AI, waits, and notes the outcome.
+func runAIRequest(req *TAIRequest) {
+	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, cmdLine[0], cmdLine[1:]...)
-	cmd.Dir = localDBFolder
-	cmd.Stdin = nil
-	out, err := cmd.CombinedOutput()
-	said := strings.TrimSpace(string(out))
+	out, err := req.ask(ctx)
+	said := strings.TrimSpace(out)
+	if said == "" && err != nil {
+		said = err.Error() // why there is no result, e.g. declined: too little left of a limit
+	}
+	var postponed *work.TPostponed
 	if len(said) > aiOutputKept {
 		said = "…" + said[len(said)-aiOutputKept:]
 	}
@@ -322,10 +355,11 @@ func runAIRequest(req *TAIRequest, cmdLine []string) {
 	proposalsMu.Unlock()
 	aiMu.Lock()
 	req.Ended, req.Said, req.Proposal = time.Now(), said, proposal
+	req.postponed = errors.As(err, &postponed)
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
 		req.State = "failed"
-		req.Said = fmt.Sprintf("no answer within %s. %s", aiTimeout, said)
+		req.Said = fmt.Sprintf("no answer within %s. %s", req.timeout, said)
 	case err != nil && proposal == "":
 		req.State = "failed"
 	default:

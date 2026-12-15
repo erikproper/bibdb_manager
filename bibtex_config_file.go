@@ -118,11 +118,12 @@ type TBibTeXFolders struct {
 	// Code, headless; the default when it is installed), "codex" (ChatGPT's), or "none".
 	AIAgent string `json:"ai_agent,omitempty"`
 	// AIAgents are the AIs the web UI offers, each a button ("claude", "codex"); absent:
-	// every one installed. ai_agent (one) is the older form.
+	// every one there is. ai_agent (one) is the older form.
 	AIAgents []string `json:"ai_agents,omitempty"`
-	// AICommand is another AI's command line instead: {prompt} and {mcp_config} in its
-	// arguments are replaced by the task and the MCP configuration file.
-	AICommand []string `json:"ai_command,omitempty"`
+	// AIToolSet is the Lukani AI Client's tool set with this library's tools, e.g.
+	// "bibliography" (ai_lukani.go): the AIs are then asked through Lukani. Absent: they
+	// are started here. Never that of another library: its proposals would go there.
+	AIToolSet string `json:"ai_tool_set,omitempty"`
 }
 
 var (
@@ -319,7 +320,7 @@ func loadBibTeXFolders(settingsPath string) {
 		displayFile = expandHome(f.DisplayFile)
 	}
 	displayCommand = f.DisplayCommand
-	aiAgentSetting, aiAgentsSetting, aiCommandSetting = f.AIAgent, f.AIAgents, f.AICommand
+	aiAgentSetting, aiAgentsSetting, aiToolSetSetting = f.AIAgent, f.AIAgents, f.AIToolSet
 	if f.DisplayReopen != nil {
 		displayReopen = *f.DisplayReopen
 	}

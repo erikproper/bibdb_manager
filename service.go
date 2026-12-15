@@ -609,6 +609,8 @@ func runService() {
 		}
 		return s.web.URL() + "#" + tab
 	}
+	aiCustomer = &TAICustomer{environment: "desktop"} // only the service orders from the AIs on Lukani
+	go followAIWorkers()
 	s.web.start()
 	go s.loadAtStart()
 	go s.pushWhenDue()
