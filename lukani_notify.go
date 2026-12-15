@@ -67,6 +67,7 @@ var (
 type TLukaniPoster struct {
 	mu          sync.Mutex
 	bus         *lukani.TBus
+	answers     *lukani.TAnswers // the notifier's answers, to whichever notification awaits its own
 	agent       string // bib-manager; a test uses one of its own (an agent has one connection)
 	environment string // "desktop"; a test uses one of its own
 	notifier    string // this Mac's notifier; a test uses one of its own
@@ -126,8 +127,9 @@ func notifyQuestion(jobTitle, questionID, question string, open func() bool) {
 	if question != "" {
 		text += ": " + cutText(question)
 	}
+	delay := questionNotifyDelay
 	go func() {
-		time.Sleep(questionNotifyDelay)
+		time.Sleep(delay)
 		if !open() {
 			return
 		}
@@ -186,13 +188,21 @@ func cutText(text string) string {
 
 // postOnLukani posts a notification, and when await, waits until the notifier declared it
 // shown. The connection is locked only while connecting and posting, so a question never
-// waits for another notification's answer. The first failure of an outage is logged,
-// and the first success after it.
+// waits for another notification's answer; the answers come through one listener for all
+// (several questions may await theirs at once). The first failure of an outage is
+// logged, and the first success after it.
 func postOnLukani(text, kind string, await bool) error {
 	p := lukaniPoster
-	bus, id, err := p.post(text, kind)
+	bus, answer, done, err := p.post(text, kind, await)
 	if err == nil && await {
-		if err = notify.Await(bus, p.notifier, id, lukaniAwait); err != nil {
+		defer done()
+		select {
+		case act := <-answer:
+			if act.Kind == lukani.ActDecline {
+				err = fmt.Errorf("%s declined: %s", p.notifier, act.Problem)
+			}
+		case <-time.After(lukaniAwait):
+			err = fmt.Errorf("no answer from %s in %s", p.notifier, lukaniAwait)
 			p.drop(bus)
 		}
 	}
@@ -208,29 +218,38 @@ func postOnLukani(text, kind string, await bool) error {
 	return err
 }
 
-// post connects when needed and posts; after a failure the connection is made anew
-// the next time.
-func (p *TLukaniPoster) post(text, kind string) (*lukani.TBus, string, error) {
+// post connects when needed and posts; when await, the notifier's answer comes on the
+// channel (expected before posting, so none is missed), and done ends the expecting.
+// After a failure the connection is made anew the next time.
+func (p *TLukaniPoster) post(text, kind string, await bool) (*lukani.TBus, <-chan lukani.TAct, func(), error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.bus == nil {
-		settings, err := lukani.LocalBrokerSettings()
+		bus, err := lukani.Connect(p.agent, p.environment)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, nil, err
 		}
-		events, err := lukani.ConnectMQTT(settings, p.agent)
+		answers, err := bus.ListenForAnswers()
 		if err != nil {
-			return nil, "", err
+			bus.Close()
+			return nil, nil, nil, err
 		}
-		p.bus = lukani.NewBus(p.agent, p.environment, events)
+		p.bus, p.answers = bus, answers
 	}
 	bus := p.bus
-	id, err := notify.Send(bus, p.notifier, text, kind)
-	if err != nil {
-		bus.Close()
-		p.bus = nil
+	n := notify.New(bus, text, kind)
+	var answer <-chan lukani.TAct
+	done := func() {}
+	if await {
+		answer, done = p.answers.Expect(n.ID)
 	}
-	return bus, id, err
+	err := notify.Post(bus, p.notifier, n)
+	if err != nil {
+		done()
+		bus.Close()
+		p.bus, p.answers = nil, nil
+	}
+	return bus, answer, done, err
 }
 
 // drop closes the connection after a notification got no answer, unless it was made
@@ -240,6 +259,6 @@ func (p *TLukaniPoster) drop(bus *lukani.TBus) {
 	defer p.mu.Unlock()
 	if p.bus == bus {
 		bus.Close()
-		p.bus = nil
+		p.bus, p.answers = nil, nil
 	}
 }

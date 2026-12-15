@@ -13,17 +13,12 @@ import (
 // page leaves the announcing to Lukani; skipped without a local broker. Everything
 // happens in an environment of the test's own, with an agent and notifier of its own.
 func TestQuestionOnLukani(t *testing.T) {
-	settings, err := lukani.LocalBrokerSettings()
-	if err != nil {
-		t.Skip("no local broker:", err)
-	}
 	environment := "test-" + lukani.NewID()[:8]
 	notifierName, agent := "test-notifier-"+environment, "test-bib-manager-"+environment
-	events, err := lukani.ConnectMQTT(settings, notifierName)
+	notifier, err := lukani.Connect(notifierName, environment)
 	if err != nil {
 		t.Skip("no local broker:", err)
 	}
-	notifier := lukani.NewBus(notifierName, environment, events)
 	var mu sync.Mutex
 	var shown []notify.TNotification
 	if err := notify.Serve(notifier, func(n notify.TNotification) error {
@@ -99,6 +94,19 @@ func TestQuestionOnLukani(t *testing.T) {
 	if len(shown) != 2 || shown[1].Kind != "done" || shown[1].Text != "Done: Get from URL (3 min)" {
 		t.Errorf("shown %+v, want the long job's end", shown)
 	}
+	mu.Unlock()
+
+	// Two notifications awaiting their answers at once: each gets its own.
+	errs := make(chan error, 2)
+	for _, text := range []string{"one", "two"} {
+		go func() { errs <- postOnLukani(text, lukaniQuestionKind, true) }()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Errorf("at once: %v", err)
+		}
+	}
+	mu.Lock()
 }
 
 // Without the service (jobAskNotify nil), or with "browser", the page announces it, after
