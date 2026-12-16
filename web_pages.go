@@ -120,7 +120,7 @@ button.pdf { display: inline-flex; align-items: center; gap: 6px; background: tr
 input[type=search]:focus { outline: 2px solid var(--primary); }
 .searchtop { flex: none; display: flex; gap: 21px; }
 .searchtop .searchleft { flex: 1; min-width: 0; }
-.searchtop .ticks { flex: none; align-self: flex-start; position: relative; display: flex; flex-direction: column; gap: 10px;
+.searchtop .ticks { flex: none; align-self: flex-start; position: relative; display: flex; flex-direction: column; gap: 7px;
                     font-size: 13px; margin: -2px 0 8px; } /* -2px: the highlight */
 .searchtop .ticks::before { content: ""; position: absolute; left: -11px; top: -2px; bottom: -2px; width: 3px; background: var(--muted); opacity: .45; } /* the middle up to the highlight; 2px longer at both ends: else it looks shorter than the boxes */
 .searchtop .ticks label { display: flex; align-items: center; gap: 6px; height: 14px; line-height: 14px; white-space: nowrap; cursor: pointer; }
@@ -438,6 +438,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> Include abstracts</label>
     <label class="muted" title="Show a column to tick the entries to merge; those ticked gather in the tray at the bottom"><input type="checkbox" class="defmerge"> Define merge</label>
     <label class="muted" title="Show a column to tick the entries for an e-mail; those ticked gather in the tray at the bottom"><input type="checkbox" class="defmail"> Prepare e-mail</label>
+    <label class="muted" title="Show a column to tick the entries to put in a group, or to move from one group to another; those ticked gather in the tray at the bottom"><input type="checkbox" class="defgroup"> Move/add to group</label>
   </div></div>
   <div class="gridbox"><table class="grid"><colgroup></colgroup><thead><tr></tr></thead><tbody></tbody></table><div class="loading muted gridmore"></div></div>
 </template>
@@ -1521,7 +1522,7 @@ class SearchView {
     const q = (c) => panel.querySelector("." + c);
     this.el = { q: q("q"), count: q("count"), groupadd: q("groupadd"), groupchips: q("groupchips"), gridbox: q("gridbox"),
                 grid: q("grid"), gridmore: q("gridmore"), selbar: q("selbar"), selonly: q("selonly"),
-                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs"), defmerge: q("defmerge"), defmail: q("defmail") };
+                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs"), defmerge: q("defmerge"), defmail: q("defmail"), defgroup: q("defgroup") };
     this.rows = []; this.total = 0; this.gen = 0; this.busy = false; this.query = ""; this.groups = new Set();
     this.only = false; this.started = false; this.seenLayout = -1;
     // The fixed columns, before those of the layout: in a Select tab the selection (tick and
@@ -1530,7 +1531,7 @@ class SearchView {
     // tick per entry for the merge tray (Erik, 2026-12-01; on request since 2026-12-16).
     this.setFixed();
     const el = this.el;
-    for (const [box, pref] of [[el.defmerge, "definemerge"], [el.defmail, "preparemail"]]) box.addEventListener("change", () => { // for all the search tabs, and kept
+    for (const [box, pref] of [[el.defmerge, "definemerge"], [el.defmail, "preparemail"], [el.defgroup, "movetogroup"]]) box.addEventListener("change", () => { // for all the search tabs, and kept
       save(pref, box.checked);
       for (const v of Object.values(views)) if (v instanceof SearchView) { v.setFixed(); if (v.started) { v.header(); v.renderRows(0); } }
     });
@@ -1564,14 +1565,22 @@ class SearchView {
     });
     el.grid.addEventListener("click", (e) => {
       const tr = e.target.closest("tbody tr[data-key]");
-      if (!tr || e.target.closest(".tick, .mergetick, .mailtick, button, a") || String(window.getSelection())) return;
+      if (!tr || e.target.closest(".tick, .mergetick, .mailtick, .grouptick, button, a") || String(window.getSelection())) return;
       openEntry(tr.dataset.key);
     });
     el.grid.addEventListener("change", (e) => {
       const box = e.target.closest(".mergetick");
       if (box) markForMerge("entries", box.closest("tr[data-key]").dataset.key);
+      const group = e.target.closest(".groupallticks");
+      if (group) this.tickAllForGroup(group.checked);
       const mail = e.target.closest(".mailtick");
       if (mail) markForMail(mail.closest("tr[data-key]").dataset.key);
+    });
+    el.grid.addEventListener("click", (e) => { // a click, not a change: with shift, the range from the last one
+      const box = e.target.closest(".grouptick"); if (!box) return;
+      const n = +box.closest("tr[data-n]").dataset.n, last = this.lastGroupTick, range = e.shiftKey && last >= 0 && last < this.rows.length;
+      this.lastGroupTick = n;
+      tickForGroup(this.rows.slice(range ? Math.min(n, last) : n, (range ? Math.max(n, last) : n) + 1).map((r) => r.k), box.checked);
     });
     el.groupadd.onchange = () => { const g = el.groupadd.value; if (g) { this.groups.add(g); this.reload(); } };
     q("resetcols").onclick = () => { layout = JSON.parse(JSON.stringify(defaultLayout)); saveLayout(); this.reload(); };
@@ -1694,6 +1703,12 @@ class SearchView {
         tr.appendChild(th);
         continue;
       }
+      if (name === "togroup") {
+        th.title = "Tick the entries for a group (shift-click: the range from the last one clicked); this one: all entries that match. Then Move/add in the tray at the bottom";
+        th.innerHTML = '<label style="cursor:pointer"><input type="checkbox" class="groupallticks" style="margin:0;vertical-align:middle"> group</label>';
+        tr.appendChild(th);
+        continue;
+      }
       th.title = name === "sel" ? "Selected: sort on it" : name === "member" ? "Member of " + this.grp + ": sort on it (members first)" : "PDF: sort on having one";
       th.innerHTML = (name === "sel" || name === "member" ? '<span class="headtick">✓</span>' : PDFICON) +
         (this.sortKey() === name ? ((this.selSort ? this.selDesc : layout.desc) ? " ▼" : " ▲") : "");
@@ -1721,13 +1736,15 @@ class SearchView {
     this.fitWidth();
   }
   // setFixed sets the fixed columns, with the merge ticks when "Define merge" is ticked,
-  // and the e-mail ticks when "Prepare e-mail" is.
+  // the e-mail ticks when "Prepare e-mail" is, and the group ticks when "Move/add to group" is.
   setFixed() {
     this.merging = !!load("definemerge", false);
     this.el.defmerge.checked = this.merging;
     this.mailing = !!load("preparemail", false);
     this.el.defmail.checked = this.mailing;
-    this.fixed = [...(this.sel ? [["sel", 56]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : []), ...(this.mailing ? [["mail", 50]] : [])];
+    this.grouping = !!load("movetogroup", false);
+    this.el.defgroup.checked = this.grouping; this.lastGroupTick = -1;
+    this.fixed = [...(this.sel ? [["sel", 56]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : []), ...(this.mailing ? [["mail", 50]] : []), ...(this.grouping ? [["togroup", 70]] : [])];
     this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
   }
   fitWidth() { this.el.grid.style.width = this.opW + layout.cols.reduce((s, c) => s + width(c), 0) + "px"; }
@@ -1768,6 +1785,20 @@ class SearchView {
       if (layout.sort !== "pdf" && !layout.cols.includes(layout.sort)) layout.sort = "";
       saveLayout(); this.reload();
     };
+  }
+  // tickAllForGroup ticks every entry that matches (also those not scrolled to yet), or takes
+  // them out again.
+  async tickAllForGroup(on) {
+    let keys = this.rows.map((r) => r.k);
+    if (this.total > 5000) { toast("Too many at once: " + this.total.toLocaleString() + " entries. Limit the list to 5,000 first."); showTray(); return; }
+    if (this.rows.length < this.total) {
+      const p = new URLSearchParams({ q: this.query, groups: [...this.groups].join("\n"), cols: "", from: 0, n: 5000 });
+      if (this.sel) { p.set("sel", this.sel.id); if (this.only) p.set("only", "1"); }
+      if (this.grp) { p.set("member", this.grp); if (this.only) p.set("only", "1"); }
+      if (this.el.inabs.checked) p.set("abs", "1");
+      try { keys = (await get("/api/entries?" + p, "json")).rows.map((r) => r.k); } catch (e) { lost(e); showTray(); return; }
+    }
+    tickForGroup(keys, on);
   }
   showGroups(groups) { // the group filter: a drop-down adds one, a dark-blue chip (×) removes it
     const add = this.el.groupadd, chips = this.el.groupchips;
@@ -1862,7 +1893,8 @@ class SearchView {
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
                : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
         (!this.merging ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>") +
-        (!this.mailing ? "" : '<td class="op"><input type="checkbox" class="mailtick" title="For the e-mail"' + (mailTray.includes(r.k) ? " checked" : "") + "></td>"));
+        (!this.mailing ? "" : '<td class="op"><input type="checkbox" class="mailtick" title="For the e-mail"' + (mailTray.includes(r.k) ? " checked" : "") + "></td>") +
+        (!this.grouping ? "" : '<td class="op"><input type="checkbox" class="grouptick" title="For a group"' + (groupTray.has(r.k) ? " checked" : "") + "></td>"));
       for (const c of layout.cols) {
         const v = r.cells[c] || "";
         html.push("<td" + (r.inh[c] ? ' class="inh"' : "") + ' title="' + esc(v) + '">' + esc(v) + "</td>");
@@ -1904,7 +1936,7 @@ class SearchView {
     } catch (e) { lost(e); if (my === this.gen) this.el.gridmore.textContent = String(e.message || e); }
     finally { if (my === this.gen) this.busy = false; }
   }
-  reload() { this.keepState(); this.header(); this.el.gridbox.scrollTop = 0; this.fetchRows(true); }
+  reload() { this.lastGroupTick = -1; this.keepState(); this.header(); this.el.gridbox.scrollTop = 0; this.fetchRows(true); }
   // refreshRows fetches the rows shown again (a new index), keeping the scroll position.
   async refreshRows() {
     if (this.only && this.onlyStale) return; // the Selection button (amber) brings it up to date
@@ -2253,6 +2285,62 @@ async function setupGroups() {
   await groupsChanged();
 }
 
+// ---- groups: ticked entries gather in the tray; they go into a group, out of one, or both ----
+let groupTray = new Set(); // keys
+function tickForGroup(keys, on) {
+  for (const k of keys) if (on) groupTray.add(k); else groupTray.delete(k);
+  save("grouptray", groupTray.size <= 500 ? [...groupTray] : []); // more would not fit in the preferences: not kept across a reload
+  showTray();
+}
+// openToGroup is the form: "Add to" and "Take out of"; both together move the entries.
+async function openToGroup() {
+  const keys = [...groupTray];
+  let counts;
+  try {
+    const r = await fetch(BASE + "/api/groupsof", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(keys) });
+    if (!r.ok) throw new Error(await r.text());
+    counts = await r.json();
+  } catch (e) { lost(e); toast(String(e.message || e)); return; }
+  await groupsChanged();
+  const names = Object.keys(counts).sort((a, b) => a.localeCompare(b)), n = keys.length, what = n === 1 ? "1 entry" : n + " entries";
+  // The group they come from: the tab's, or the only one the list is limited to.
+  const v = views[current], own = v instanceof SearchView ? v.grp || (v.groups.size === 1 ? [...v.groups][0] : "") : "";
+  popup("Move or add " + what + " to a group", '<table class="edit"><tr><td class="field">add to</td><td><input type="text" class="tgto" list="allgroups" autocomplete="off" placeholder="A group, or the name of a new one" ' +
+    'style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--text)">' +
+    '<datalist id="allgroups">' + groupList.map((g) => '<option value="' + esc(g.name) + '">').join("") + "</datalist></td></tr>" +
+    '<tr><td class="field">take out of</td><td><select class="tgfrom"><option value="">(no group: only add)</option>' +
+    names.map((g) => '<option value="' + esc(g) + '"' + (g === own ? " selected" : "") + ">" + esc(g) + " (" + counts[g] + " of " + n + ")</option>").join("") + "</select></td></tr></table>" +
+    '<p><button class="action tggo"></button> <span class="tgsay muted"></span></p>', false);
+  const q = (c) => $("mbody").querySelector("." + c), to = q("tgto"), from = q("tgfrom"), go = q("tggo"), say = q("tgsay");
+  let busy = false;
+  const state = () => {
+    const t = to.value.trim(), f = from.value, isNew = t && !groupList.some((g) => g.name === t), target = (isNew ? "the new group " : "") + t;
+    go.disabled = busy || (!t && !f) || t === f;
+    go.textContent = t && f ? "Move " + what + " from " + f + " to " + target : t ? "Add " + what + " to " + target
+      : f ? "Take " + counts[f] + (counts[f] === 1 ? " entry" : " entries") + " out of " + f : "Choose a group";
+    if (!busy) say.textContent = t && f && t !== f && counts[f] < n ? (n - counts[f]) + " of them not in " + f + ": only added." : "";
+  };
+  to.addEventListener("input", state); from.addEventListener("change", state);
+  to.addEventListener("keydown", (e) => { if (e.key === "Enter" && !go.disabled) go.click(); });
+  go.onclick = async () => {
+    const t = to.value.trim(), f = from.value;
+    busy = true; state(); say.textContent = "Saving…";
+    try {
+      const r = await fetch(BASE + "/api/group/" + encodeURIComponent(t || f), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(t ? { add: keys, from: f } : { remove: keys }) });
+      if (!r.ok) throw new Error(await r.text());
+      const d = await awaitSave(await r.json(), (m) => { say.textContent = m; });
+      if (!d.ok) throw new Error(d.message || "not saved");
+      tickForGroup(keys, false);
+      toast(d.message || "Saved.");
+      if (go.isConnected) closePopup();
+      groupsChanged();
+      for (const s of Object.values(views)) if (s instanceof SearchView && s.grp && (s.grp === t || s.grp === f)) { s.refreshRows(); s.memberInfo(); }
+    } catch (e) { lost(e); busy = false; state(); say.textContent = String(e.message || e); }
+  };
+  state(); to.focus();
+}
+
 // ---- e-mail: ticked entries gather in the tray; the E-mail tab makes a draft of them ----
 let mailTray = []; // keys, in the order ticked
 function setMailTray(keys) {
@@ -2359,24 +2447,33 @@ function trayHTML() {
     '<button class="plain" data-tray="clear" data-kind="' + kind + '">Clear</button></span>' : "";
   return (mergeTray.entries.length || mergeTray.authors.length ? '<span class="muted">To merge:</span>' + part("entries", "entry", "entries") + part("authors", "contributor", "contributors") : "") +
     (mailTray.length ? '<span class="muted">To e-mail:</span><span class="part"><b>' + mailTray.length + "</b> " + (mailTray.length === 1 ? "entry" : "entries") +
-      ' <button class="plain" data-tray="compose">Compose…</button><button class="plain" data-tray="clearmail">Clear</button></span>' : "");
+      ' <button class="plain" data-tray="compose">Compose…</button><button class="plain" data-tray="clearmail">Clear</button></span>' : "") +
+    (groupTray.size ? '<span class="muted">To a group:</span><span class="part"><b>' + groupTray.size + "</b> " + (groupTray.size === 1 ? "entry" : "entries") +
+      ' <button class="plain" data-tray="togroup">Move/add…</button><button class="plain" data-tray="cleargroup">Clear</button></span>' : "");
 }
 function showTray() {
   let t = $("tray");
   if (!t) { t = document.createElement("div"); t.id = "tray"; document.body.appendChild(t);
     t.addEventListener("click", (e) => { const b = e.target.closest("button[data-tray]"); if (!b) return;
       if (b.dataset.tray === "compose") openMail();
+      else if (b.dataset.tray === "togroup") openToGroup();
+      else if (b.dataset.tray === "cleargroup") tickForGroup([...groupTray], false);
       else if (b.dataset.tray === "clearmail") setMailTray([]);
       else if (b.dataset.tray === "clear") { mergeTray[b.dataset.kind] = []; save("mergetray", mergeTray); showTray(); }
       else openMerge(b.dataset.kind); }); }
   t.innerHTML = trayHTML();
-  t.className = mergeTray.entries.length || mergeTray.authors.length || mailTray.length ? "show" : "";
+  t.className = mergeTray.entries.length || mergeTray.authors.length || mailTray.length || groupTray.size ? "show" : "";
   showMergeState();
 }
 // showMergeState puts the tray in the Search tab's merge ticks and enables the pop-ups'
 // Merge buttons (two or more marked).
 function showMergeState() {
   for (const box of document.querySelectorAll("input.mergetick")) box.checked = mergeTray.entries.includes(box.closest("tr[data-key]").dataset.key);
+  for (const box of document.querySelectorAll("input.grouptick")) box.checked = groupTray.has(box.closest("tr[data-key]").dataset.key);
+  for (const v of Object.values(views)) if (v instanceof SearchView) { // the header's tick: on when all shown are ticked
+    const all = v.el.grid.querySelector(".groupallticks");
+    if (all) all.checked = v.rows.length > 0 && v.rows.every((r) => groupTray.has(r.k));
+  }
   for (const box of document.querySelectorAll("input.mailtick")) box.checked = mailTray.includes(box.closest("tr[data-key]").dataset.key);
   for (const b of document.querySelectorAll("button[data-mergenow]")) {
     const n = mergeTray[b.dataset.mergenow].length;
@@ -3035,6 +3132,7 @@ await setupTables();
 await setupGroups();
 mergeTray = Object.assign({ entries: [], authors: [] }, load("mergetray", {}));
 mailTray = load("mailtray", []);
+groupTray = new Set(load("grouptray", []));
 showTray();
 for (const b of $("tabs").querySelectorAll("button[data-tab]")) if (!linkedTab(b.dataset.tab)) b.draggable = true;
 arrangeTabs();

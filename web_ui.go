@@ -117,6 +117,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/tables", w.handleTables)
 	mux.HandleFunc(prefix+"/api/groups", w.handleGroups)
 	mux.HandleFunc(prefix+"/api/group/", w.handleGroupMembers)
+	mux.HandleFunc(prefix+"/api/groupsof", w.handleGroupsOf)
 	mux.HandleFunc(prefix+"/api/groupdelete", w.handleGroupDelete)
 	mux.HandleFunc(prefix+"/api/compare", w.handleCompare)
 	mux.HandleFunc(prefix+"/api/merge", w.handleMerge)

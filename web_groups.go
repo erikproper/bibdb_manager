@@ -12,6 +12,10 @@
  * only the members. Membership is read from bib_groups on each page, so a change shows
  * once it is saved, before the search index is rebuilt.
  *
+ * "Move/add to group" in the search tabs (Erik, 2026-12-16): the ticked entries gather in the
+ * tray, and go into a group, out of one, or both in one save: a move, e.g. from hu-add to
+ * hu-done.
+ *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
  * Version of: 01.12.2026
@@ -39,6 +43,7 @@ type TGroupMembers struct {
 	Group  string   `json:"group"`
 	Add    []string `json:"add,omitempty"`
 	Remove []string `json:"remove,omitempty"`
+	From   string   `json:"from,omitempty"` // a move: what is added to Group is taken out of this one
 }
 
 // groupMemberSet is the members of group, from the database ("": none).
@@ -105,13 +110,18 @@ func (w *TWebUI) handleGroupMembers(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Group = strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/group/"))
-	if req.Group == "" || len(req.Add)+len(req.Remove) == 0 {
+	req.From = strings.TrimSpace(req.From)
+	switch {
+	case req.Group == "" || len(req.Add)+len(req.Remove) == 0:
 		http.Error(rw, "give the group and the entries", http.StatusBadRequest)
+		return
+	case req.From == req.Group:
+		http.Error(rw, "the two groups are the same", http.StatusBadRequest)
 		return
 	}
 	data, _ := json.Marshal(req)
 	cwd, _ := os.Getwd()
-	what := fmt.Sprintf("%d added to, %d taken out of %s", len(req.Add), len(req.Remove), req.Group)
+	what := req.String()
 	v := &TWebSave{cmds: [][]string{{"-group_members", string(data)}}, dir: cwd, out: &collectSink{},
 		outcome: func(codes []int) (bool, string) {
 			groupMembersVersion.Add(1)
@@ -123,8 +133,55 @@ func (w *TWebUI) handleGroupMembers(rw http.ResponseWriter, r *http.Request) {
 	w.answerSave(rw, v)
 }
 
-// doGroupMembers is -group_members <json {group, add, remove}>: entries into a group and
-// out of it, in one write session.
+// String says what is asked, in short (the Activity tab, and the page's messages).
+func (m TGroupMembers) String() string {
+	switch {
+	case m.From != "":
+		return fmt.Sprintf("%d from %s to %s", len(m.Add), m.From, m.Group)
+	case len(m.Remove) == 0:
+		return fmt.Sprintf("%d added to %s", len(m.Add), m.Group)
+	case len(m.Add) == 0:
+		return fmt.Sprintf("%d taken out of %s", len(m.Remove), m.Group)
+	}
+	return fmt.Sprintf("%d added to, %d taken out of %s", len(m.Add), len(m.Remove), m.Group)
+}
+
+// handleGroupsOf counts per group how many of these entries are in it (POST /api/groupsof
+// with the keys, a JSON list: there may be many).
+func (w *TWebUI) handleGroupsOf(rw http.ResponseWriter, r *http.Request) {
+	var keys []string
+	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4<<20)).Decode(&keys) != nil {
+		http.Error(rw, "not a valid request", http.StatusBadRequest)
+		return
+	}
+	counts := map[string]int{}
+	ro, err := openReadOnly()
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer ro.Close()
+	asked := map[string]bool{}
+	for _, k := range keys {
+		asked[k] = true
+	}
+	rows, err := ro.Query(`SELECT group_name, entry_key FROM bib_groups`)
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var g, k string
+		if rows.Scan(&g, &k) == nil && asked[k] {
+			counts[g]++
+		}
+	}
+	writeJSON(rw, counts)
+}
+
+// doGroupMembers is -group_members <json {group, add, remove, from}>: entries into a group
+// and out of it, or from one group to another, in one write session.
 func doGroupMembers(args []string) {
 	var req TGroupMembers
 	if err := json.Unmarshal([]byte(args[0]), &req); err != nil || req.Group == "" {
@@ -134,7 +191,30 @@ func doGroupMembers(args []string) {
 	if !openLibraryToUpdate() {
 		return
 	}
-	added, removed := 0, 0
+	added, removed := changeGroupMembers(req)
+	bibEntriesModified = true
+	if req.From != "" {
+		resultf("Group %s: %d added, %d of them taken out of %s\n", req.Group, added, removed, req.From)
+		return
+	}
+	resultf("Group %s: %d added, %d taken out\n", req.Group, added, removed)
+}
+
+// changeGroupMembers makes the change in the open library, and counts. An entry leaves the
+// group it is moved from only once it is in the other.
+func changeGroupMembers(req TGroupMembers) (added, removed int) {
+	takeOut := func(group, key string) {
+		members := Library.GroupEntries[group]
+		was := members.Contains(key)
+		if err := removeBibGroupEntry(group, key); err != nil {
+			messagef("Could not remove %s from group %s: %s\n", key, group, err)
+			return
+		}
+		Library.GroupEntries.DeleteValueFromStringSetMap(group, key)
+		if was {
+			removed++
+		}
+	}
 	for _, k := range req.Add {
 		key := resolveUserKey(k)
 		if !Library.EntryExists(key) {
@@ -147,18 +227,14 @@ func doGroupMembers(args []string) {
 		}
 		Library.GroupEntries.AddValueToStringSetMap(req.Group, key)
 		added++
+		if req.From != "" && req.From != req.Group {
+			takeOut(req.From, key)
+		}
 	}
 	for _, k := range req.Remove {
-		key := resolveUserKey(k)
-		if err := removeBibGroupEntry(req.Group, key); err != nil {
-			messagef("Could not remove %s from group %s: %s\n", key, req.Group, err)
-			continue
-		}
-		Library.GroupEntries.DeleteValueFromStringSetMap(req.Group, key)
-		removed++
+		takeOut(req.Group, resolveUserKey(k))
 	}
-	bibEntriesModified = true
-	resultf("Group %s: %d added, %d taken out\n", req.Group, added, removed)
+	return added, removed
 }
 
 // handleGroupDelete deletes a group (POST /api/groupdelete?group=…: -delete_group, through

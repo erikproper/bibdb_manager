@@ -1036,6 +1036,9 @@ func jobTitle(args []string) string {
 	if len(args) == 2 && args[0] == "-group_members" { // the group and the counts, not the JSON
 		var g TGroupMembers
 		if json.Unmarshal([]byte(args[1]), &g) == nil {
+			if g.From != "" {
+				return "Groups: " + g.String()
+			}
 			return fmt.Sprintf("Group %s: +%d, −%d", g.Group, len(g.Add), len(g.Remove))
 		}
 	}

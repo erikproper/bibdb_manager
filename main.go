@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.388"
+const AppVersion = "30.389"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4453,7 +4453,7 @@ func main() {
 	flag.BoolVar(&cmdSetGroups, "set_groups", false, "set group membership: -set_groups <key> [+] <group>...")
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
-	flag.BoolVar(&cmdGroupMembers, "group_members", false, "internal (web UI): entries into a group and out of it: -group_members <json {group, add, remove}>")
+	flag.BoolVar(&cmdGroupMembers, "group_members", false, "internal (web UI): entries into a group and out of it, or from one to another: -group_members <json {group, add, remove, from}>")
 	flag.BoolVar(&cmdSplitVolumes, "split_volumes", false, "split every volume's PDF into its papers' (those without a PDF): -split_volumes [<AI>], the AI (claude, codex) placing what the page finder cannot (from the service)")
 	flag.BoolVar(&cmdRelate, "relate", false, "record that two entries are versions of one work: -relate <key1> <key2> <kind> (key1 is a <kind> of key2: preprint, extended, journal_version, presentation, thesis, version; none drops it)")
 	flag.BoolVar(&cmdCutPDF, "cut_pdf", false, "cut an entry's PDF from its volume's (crossref) PDF: -cut_pdf <key> <first>-<last> (PDF pages); never over an existing PDF")
