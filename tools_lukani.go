@@ -6,12 +6,13 @@
  *   - tools_lukani
  *
  * The library's tools on Lukani (Erik, 2026-12-16): the service offers those of its MCP
- * tools that do not change the library, nor propose or report anything, as the agent
+ * tools that only read the library, and bib_propose_pdf, which makes a proposal, as the agent
  * bib-manager; Lukani's MCP server gives them to the AI sessions, and passes on their
  * calls. Each is an agent call (agent_api.go), as one of the own MCP server is.
  *
  * All agents on the bus share a login, so who calls is what the session says it is, and no
- * proof: nothing that changes the library is offered, and -yes does not exist here.
+ * proof: nothing that changes the library is offered, and -yes does not exist here. A
+ * proposal changes nothing until the person accepts it.
  *
  * One service at a time can offer them, and only the library that Lukani is set up for:
  * the one with the setting ai_tool_set (not the test library). Only the service offers: not
@@ -50,7 +51,8 @@ const (
 		"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text. " +
 		"A paper's references are its .keys file: change it with bib_select_keys, and write its bib file with bib_sync (or with sync: true in bib_select_keys). Give a folder with its full path. " +
 		"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
-		"The tools that propose changes or report problems (bib_propose, bib_add_entry, bib_propose_merge, bib_report_suspect, bib_report_app_problem, …) are not on Lukani yet. " +
+		"You can contribute the PDF of an entry with bib_propose_pdf: the person accepts or rejects it. " +
+		"The other tools that propose changes or report problems (bib_propose, bib_add_entry, bib_propose_merge, bib_report_suspect, bib_report_app_problem, …) are not on Lukani yet. " +
 		"If you need one, ask your user to switch on Direct on the Status tab of the bib manager; without it, tell your user what you would propose."
 )
 
@@ -59,13 +61,18 @@ var lukaniTools = map[string]bool{
 	"bib_where": true, "bib_jobs": true, "bib_entry": true, "bib_search": true, "bib_resolve": true, "bib_paper": true,
 	"bib_author": true, "bib_pdf_text": true, "bib_pdf": true, "bib_proposal": true, "bib_suspects": true, "bib_other_abstracts": true,
 	"bib_abstract_sources": true, "bib_table": true, "bib_app_problems": true, "bib_dblp": true, "bib_wait": true,
-	"bib_select_keys": true, "bib_sync": true,
+	"bib_select_keys": true, "bib_sync": true, "bib_propose_pdf": true,
 }
+
+// lukaniFileFields are the fields that hold a file on Lukani, instead of its path, with the
+// media type that they take.
+var lukaniFileFields = map[string]map[string]string{"bib_propose_pdf": {"file": "application/pdf"}}
 
 // lukaniToolsTake is how long a call of the slower tools may take.
 var lukaniToolsTake = map[string]time.Duration{
 	"bib_wait":             agentWaitMax + 30*time.Second,
 	"bib_pdf_text":         10 * time.Minute, // OCR
+	"bib_propose_pdf":      5 * time.Minute,  // OCR of a scan's first page
 	"bib_dblp":             5 * time.Minute,
 	"bib_paper":            5 * time.Minute,
 	"bib_abstract_sources": 5 * time.Minute,
@@ -230,6 +237,9 @@ func toolsForLukani() []tools.TTool {
 				kind, _ = items["type"].(string)
 			}
 			field.Kind = kinds[kind] // none (an object): tools.Offer refuses it, as the test shows
+			if mediaType := lukaniFileFields[t.Name][name]; mediaType != "" {
+				field.Kind, field.MediaTypes, field.Description = tools.File, []string{mediaType}, "the file"
+			}
 			tool.Fields = append(tool.Fields, field)
 		}
 		out = append(out, tool)
@@ -253,6 +263,9 @@ func lukaniArguments(tool tools.TTool, values tools.TValues) json.RawMessage {
 			args[field.Name] = values.Text(field.Name)
 		}
 	}
+	if name := values.Text("file_name"); name != "" { // set by answerLukani, and no field of a tool
+		args["file_name"] = name
+	}
 	data, _ := json.Marshal(args)
 	return data
 }
@@ -265,7 +278,13 @@ func (s *TService) answerLukani(ctx context.Context, call tools.TCall) (string, 
 	if i < 0 {
 		return "", fmt.Errorf("%s is not on Lukani", call.Tool)
 	}
-	request, _ := json.Marshal(TAgentRequest{Call: strings.TrimPrefix(call.Tool, "bib_"), Args: lukaniArguments(offered[i], call.Values),
+	values := maps.Clone(call.Values)
+	for field := range lukaniFileFields[call.Tool] { // the value is the file's name; the agent call needs its path, until it answers
+		if given := call.Files(field); len(given) > 0 {
+			values[field], values["file_name"] = []string{given[0].Path}, []string{given[0].Name}
+		}
+	}
+	request, _ := json.Marshal(TAgentRequest{Call: strings.TrimPrefix(call.Tool, "bib_"), Args: lukaniArguments(offered[i], values),
 		Client: call.Caller, Via: viaLukani})
 	type tOutcome struct {
 		text string

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,15 @@ func TestLukaniTools(t *testing.T) {
 			}
 			if !strings.Contains(tool.Description, "(Not on Lukani: bib_add_entry.)") {
 				t.Error(tool.Description)
+			}
+		case "bib_propose_pdf":
+			i := slices.IndexFunc(tool.Fields, func(f tools.TField) bool { return f.Name == "file" })
+			if i < 0 || tool.Fields[i].Kind != tools.File || !slices.Equal(tool.Fields[i].MediaTypes, []string{"application/pdf"}) || !tool.Fields[i].Needed {
+				t.Errorf("%+v", tool.Fields)
+			}
+			got := string(lukaniArguments(tool, tools.TValues{"key": {"k"}, "file": {"/tmp/1"}, "file_name": {"a.pdf"}, "reason": {"r"}}))
+			if got != `{"file":"/tmp/1","file_name":"a.pdf","key":"k","reason":"r"}` {
+				t.Error(got)
 			}
 		case "bib_pdf_text":
 			if got := string(lukaniArguments(tool, tools.TValues{"key": {"12"}, "from": {"3"}})); got != `{"from":3,"key":"12"}` {

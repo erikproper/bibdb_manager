@@ -77,16 +77,15 @@ func pdfForLukani(text string) (files.TFile, string, error) {
 	if err := json.Unmarshal([]byte(text), &pdf); err != nil {
 		return none, "", fmt.Errorf("bib_pdf: %w", err)
 	}
-	if pdf.Size > lukani.LargestPayload {
+	if pdf.Size > lukani.LargestFile {
 		return none, "", fmt.Errorf("the PDF of %s is %d MB, and Lukani takes at most %d MB: read its text with bib_pdf_text",
-			pdf.Key, pdf.Size>>20, lukani.LargestPayload>>20)
+			pdf.Key, pdf.Size>>20, lukani.LargestFile>>20)
 	}
-	content, err := os.ReadFile(pdf.Path)
+	file, err := files.FromDisk(pdf.Path)
 	if err != nil {
 		return none, "", fmt.Errorf("the PDF of %s cannot be read", pdf.Key)
 	}
-	file := files.NewFile(pdf.FileName, content)
-	file.Title = pdf.Title
+	file.Name, file.Title = pdf.FileName, pdf.Title
 	pdf.Path = ""
 	answer, err := json.Marshal(pdf)
 	return file, string(answer), err

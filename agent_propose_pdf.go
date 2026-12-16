@@ -65,6 +65,9 @@ func agentProposePDF(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		return nil, fmt.Errorf("propose_pdf: %s", strings.Join(problems, "; "))
 	}
 	pdf := &TProposalPDF{Name: filepath.Base(a.File)}
+	if a.FileName != "" {
+		pdf.Name = a.FileName
+	}
 	waiting, err := keepProposedPDF(a.File, pdf)
 	if err != nil {
 		return nil, fmt.Errorf("propose_pdf: %w", err)

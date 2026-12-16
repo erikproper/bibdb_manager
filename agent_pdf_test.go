@@ -28,13 +28,13 @@ func TestPDFForLukani(t *testing.T) {
 		return string(data)
 	}
 	file, text, err := pdfForLukani(answer(10, path))
-	if err != nil || file.Name != "a.pdf" || file.Title != "A Title" || file.MediaType != "application/pdf" || len(file.Content) != 10 {
+	if err != nil || file.Name != "a.pdf" || file.Title != "A Title" || file.MediaType != "application/pdf" || file.Size != 10 {
 		t.Errorf("%+v, %v", file, err)
 	}
 	if strings.Contains(text, "path") || !strings.Contains(text, "a.pdf") {
 		t.Error(text)
 	}
-	if _, _, err := pdfForLukani(answer(60<<20, path)); err == nil || !strings.Contains(err.Error(), "bib_pdf_text") {
+	if _, _, err := pdfForLukani(answer(2<<30, path)); err == nil || !strings.Contains(err.Error(), "bib_pdf_text") {
 		t.Errorf("too large: %v", err)
 	}
 	if _, _, err := pdfForLukani(answer(10, path+"x")); err == nil || strings.Contains(err.Error(), path) {

@@ -62,10 +62,11 @@ type TAgentArgs struct {
 	Offset    int    `json:"offset,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
 	Name      string `json:"name,omitempty"`
-	From      int    `json:"from,omitempty"` // pdf_text: first page (1-based)
-	To        int    `json:"to,omitempty"`   // pdf_text: last page
-	OCR       bool   `json:"ocr,omitempty"`  // pdf_text: OCR the pages without readable text
-	File      string `json:"file,omitempty"` // propose_pdf: the PDF, on this machine
+	From      int    `json:"from,omitempty"`      // pdf_text: first page (1-based)
+	To        int    `json:"to,omitempty"`        // pdf_text: last page
+	OCR       bool   `json:"ocr,omitempty"`       // pdf_text: OCR the pages without readable text
+	File      string `json:"file,omitempty"`      // propose_pdf: the PDF, on this machine
+	FileName  string `json:"file_name,omitempty"` // propose_pdf: what the PDF was called, when File is a copy (from Lukani)
 
 	ID       string            `json:"id,omitempty"` // proposal: which one
 	Reason   string            `json:"reason,omitempty"`
