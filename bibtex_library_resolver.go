@@ -523,6 +523,11 @@ func (l *TBibTeXLibrary) autoResolveByORCIDSide(key, field, currentName, challen
 	if challengerORCID != "" {
 		winner, loser, orcid = challengerName, currentName, challengerORCID
 	}
+	// A winner's name that several people share says not which of them it is, and a loser
+	// that is a known person is not the winner: asked ("Lin" fits "Ling" as a prefix).
+	if len(l.contributorsNamed(winner)) > 1 || l.knownPersonByName(winner, loser) != "" {
+		return "", false
+	}
 	l.AddNameForm(winner, loser)
 	l.orcidSideAutoResolves = append(l.orcidSideAutoResolves,
 		fmt.Sprintf("%s %s: %s [%s] over %s", key, field, winner, orcid, loser))
@@ -643,6 +648,40 @@ func (l *TBibTeXLibrary) namesLookLikeTwoPeople(a, b string) string {
 	return ""
 }
 
+// knownPersonByName describes the person other names, when that person is known (has an
+// ORCID or a DBLP key) and kept is not one of their names: taking other as a form of
+// kept would hand their entries to kept's contributor. "" when there is no such person.
+// (Erik, 2026-12-16: "Liu, Lin", a slip in a harvested file for "Liu, Ling", kept
+// everywhere, gave two Lin Lius' 89 positions to Ling Liu, who has neither.)
+func (l *TBibTeXLibrary) knownPersonByName(kept, other string) string {
+	keptIDs := l.contributorsNamed(kept)
+	var known []string
+	for _, id := range l.contributorsNamed(other) {
+		c := l.ContributorByID[id]
+		if c == nil || (c.ORCID == "" && c.DblpKey == "") || slices.Contains(keptIDs, id) {
+			continue
+		}
+		what := "ORCID " + c.ORCID
+		if c.ORCID == "" {
+			what = "DBLP " + c.DblpKey
+		}
+		known = append(known, what)
+	}
+	if len(known) == 0 {
+		return ""
+	}
+	return other + " is the name of a known person (" + strings.Join(known, "; ") + ")"
+}
+
+// contributorsNamed returns every contributor that has name as its name or a form.
+func (l *TBibTeXLibrary) contributorsNamed(name string) []string {
+	ids := slices.Clone(l.AmbiguousNameToContributorIDs[name])
+	if id, ok := resolveNameToContributorID(l, name); ok && !slices.Contains(ids, id) {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 // isNameGeneration reports whether word is a generation suffix (Jr., Sr., II, …).
 func isNameGeneration(word string) bool {
 	switch strings.ToLower(strings.TrimSuffix(strings.TrimSpace(word), ".")) {
@@ -694,6 +733,10 @@ func (l *TBibTeXLibrary) resolveNamePair(key, field string, namePos, nameTotal, 
 	// During DBLP update the challenger is the DBLP-authoritative name form.
 	// Accept it and record the canonical mapping so future runs skip the question.
 	if inDblpUpdate {
+		// Not for a name of another known person: then for this entry only.
+		if l.knownPersonByName(challengerName, currentName) != "" {
+			return challengerName, false, false
+		}
 		l.dblpNameFormAutoAccepts = append(l.dblpNameFormAutoAccepts,
 			fmt.Sprintf("Auto-accepted DBLP name form %q for %s (mapping from %q)", challengerName, key, currentName))
 		l.AddNameForm(challengerName, currentName)
@@ -723,13 +766,18 @@ func (l *TBibTeXLibrary) resolveNamePair(key, field string, namePos, nameTotal, 
 		namePos, nameTotal, diffIdx, diffTotal, key, field, currentDisplay, challengerDisplay)
 	// Everywhere for two names that look like two people asks again (Erik, 2026-12-08:
 	// "Take everywhere" for Shapiro, Carl / Shannon, Claude Elwood made Shapiro a form of
-	// Shannon in every entry); not confirmed: for this entry only.
+	// Shannon in every entry), as does one that would take the name of a known person;
+	// not confirmed: for this entry only.
 	if (answer == "Y" || answer == "N") && !l.QuitWasRequested() {
-		if why := l.namesLookLikeTwoPeople(currentName, challengerName); why != "" {
-			kept, other := currentName, challengerName
-			if answer == "N" {
-				kept, other = challengerName, currentName
-			}
+		kept, other := currentName, challengerName
+		if answer == "N" {
+			kept, other = challengerName, currentName
+		}
+		why := l.knownPersonByName(kept, other)
+		if why == "" {
+			why = l.namesLookLikeTwoPeople(currentName, challengerName)
+		}
+		if why != "" {
 			check := TQuestion{Confirm: true, Key: key, Field: field,
 				Warning: fmt.Sprintf("These may be two people: %s. Everywhere means: %s is taken as a form of %s, in every entry.", why, other, kept),
 				Values:  []TQuestionValue{{Role: "current", Value: currentDisplay}, {Role: "challenger", Value: challengerDisplay}}}
@@ -759,9 +807,15 @@ func (l *TBibTeXLibrary) resolveNamePair(key, field string, namePos, nameTotal, 
 	case "e":
 		canonical, err := l.AskForInput("Enter canonical name")
 		if err == nil && canonical != "" {
-			l.AddNameForm(canonical, currentName)
-			l.AddNameForm(canonical, challengerName)
-			return canonical, false, true
+			// The name of another known person does not become a form of the typed one.
+			mapped := false
+			for _, name := range []string{currentName, challengerName} {
+				if l.knownPersonByName(canonical, name) == "" {
+					l.AddNameForm(canonical, name)
+					mapped = true
+				}
+			}
+			return canonical, false, mapped
 		}
 		return currentName, false, false
 	case "d":
