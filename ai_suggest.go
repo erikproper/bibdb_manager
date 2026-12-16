@@ -182,7 +182,7 @@ func aiMCPConfig() (string, error) {
 		return "", err
 	}
 	config := map[string]any{"mcpServers": map[string]any{"bibdb": map[string]any{
-		"command": exe, "args": []string{"-base", libraryBase(), "-mcp"}}}}
+		"command": exe, "args": []string{"-base", libraryBase(), "-mcp", "-ordered"}}}}
 	data, _ := json.MarshalIndent(config, "", "  ")
 	path := localDBFolder + bibTeXBaseName + aiMCPConfigSuffix
 	return path, os.WriteFile(path, data, 0o600)
@@ -201,7 +201,7 @@ func aiCommandFor(id, prompt string) ([]string, error) {
 			"-c", `approval_policy="never"`, "-c", `web_search="live"`,
 			"-c", `mcp_servers.bibdb.default_tools_approval_mode="approve"`, // proposing changes nothing: no approval needed
 			"-c", fmt.Sprintf("mcp_servers.bibdb.command=%q", exe),
-			"-c", fmt.Sprintf("mcp_servers.bibdb.args=[\"-base\", %q, \"-mcp\"]", libraryBase()),
+			"-c", fmt.Sprintf("mcp_servers.bibdb.args=[\"-base\", %q, \"-mcp\", \"-ordered\"]", libraryBase()),
 			prompt}, nil
 	case "claude":
 		return []string{claudeBinary(), "-p", prompt, "--strict-mcp-config", "--mcp-config", mcp,

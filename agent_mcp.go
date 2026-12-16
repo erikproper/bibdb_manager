@@ -78,6 +78,7 @@ func withAgentClient(request, client string) string {
 		req.Client = client
 	}
 	req.Yes = req.Yes || cmdYes
+	req.Via = viaTerminal
 	data, _ := json.Marshal(req)
 	return string(data)
 }
@@ -93,12 +94,16 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
+// None while the library is not reached directly (the switch on the Status tab).
 func mcpToolList() []map[string]any {
 	out := make([]map[string]any, 0, len(mcpTools))
+	if !cmdOrdered && !agentAccess().Direct {
+		return out
+	}
 	for _, t := range mcpTools {
 		w := mcpWritingTools[t.Name]
 		ann := map[string]any{"readOnlyHint": !w, "destructiveHint": false, "openWorldHint": false}
@@ -198,14 +203,20 @@ var mcpTools = []TMCPTool{
 			"reason":   map[string]any{"type": "string", "description": "why these rows"},
 			"evidence": map[string]any{"type": "string", "description": "where they were seen (e.g. the .bbl file and its lines)"},
 		}}},
-	{"bib_select_keys", "Add entries to a paper's .keys file (the keys its .bib file is made of), or take them out. Never edit a .keys file yourself: the web UI's Select tab would overwrite your lines; this tool writes the file as the app does, and an open Select tab takes the change in. A key may be a global key, alias, old key or the DBLP key of a library entry; it is added under its preferred alias, the local key to cite it with (answered per key). A publication the library lacks is not added (not_found): find it with bib_dblp, add it with bib_add_entry, then call this again. The .bib file gets the change at the next sync: run `bibdb_manager -base <library> -sync` in the folder (the library this tool reads).",
+	{"bib_select_keys", "Add entries to a paper's .keys file (the keys its .bib file is made of), or take them out. Never edit a .keys file yourself: the web UI's Select tab would overwrite your lines; this tool writes the file as the app does, and an open Select tab takes the change in. A key may be a global key, alias, old key or the DBLP key of a library entry; it is added under its preferred alias, the local key to cite it with (answered per key). A publication the library lacks is not added (not_found): find it with bib_dblp, add it with bib_add_entry, then call this again. The .bib file gets the change at the next sync: give sync: true to do that at once, or call bib_sync.",
 		map[string]any{"type": "object", "required": []string{"folder"}, "properties": map[string]any{
 			"folder": map[string]any{"type": "string", "description": "the paper's folder (with bib.config and its .keys file)"},
 			"name":   map[string]any{"type": "string", "description": "which .keys file, when the folder has several (the bib file's name, e.g. references)"},
 			"keys":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries to add"},
 			"remove": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "entries to take out"},
+			"sync":   map[string]any{"type": "boolean", "description": "then sync the .bib file too, as bib_sync does (the answer then has its outcome, under sync); when that may not be done, nothing is changed"},
 		}}},
-	{"bib_field_overrides", "A paper's field overrides: per entry, a field written differently in the paper's bib file than the library has it (the library itself is not changed), e.g. to squeeze the bib file for a page limit: a shorter title or booktitle, a note left out. Without rows: the overrides there are. Each row: key (the paper's local key, or a global key/alias), field, value (\"\" leaves the field out of the bib file); delete \"yes\" removes that override. Kept in <bib file name>.fields; setting one turns field_overrides on in bib.config. Applied last, after the general rules (shorten, shorten_proceeding_titles, ignore_fields_file, clip_contributors), at the next sync: run `bibdb_manager -base <library> -sync` in the folder (the library this tool reads). Keep each value a correct reference; prefer the general rules (and bib_propose_table_rows for title_abbreviations) over many overrides.",
+	{"bib_sync", "Sync a paper's .bib file with the library, from its .keys file, as Sync in the web UI's Select tab does, and wait for the end. It writes the paper's files only, never the library. Answers the files written, the number of entries, and the warnings and errors. Refused for a file whose mode (in bib.config) lets a sync change the library (full, subset, harvest): the person does that.",
+		mcpObject(map[string][2]string{
+			"folder": {"string", "the paper's folder (with bib.config), with its full path"},
+			"name":   {"string", "which bib file (a name of bib.config's file_names), when there are several"},
+		}, "folder")},
+	{"bib_field_overrides", "A paper's field overrides: per entry, a field written differently in the paper's bib file than the library has it (the library itself is not changed), e.g. to squeeze the bib file for a page limit: a shorter title or booktitle, a note left out. Without rows: the overrides there are. Each row: key (the paper's local key, or a global key/alias), field, value (\"\" leaves the field out of the bib file); delete \"yes\" removes that override. Kept in <bib file name>.fields; setting one turns field_overrides on in bib.config. Applied last, after the general rules (shorten, shorten_proceeding_titles, ignore_fields_file, clip_contributors), at the next sync (bib_sync). Keep each value a correct reference; prefer the general rules (and bib_propose_table_rows for title_abbreviations) over many overrides.",
 		map[string]any{"type": "object", "required": []string{"folder"}, "properties": map[string]any{
 			"folder": map[string]any{"type": "string", "description": "the paper's folder (with bib.config)"},
 			"name":   map[string]any{"type": "string", "description": "which bib file (a name of bib.config's file_names), when there are several"},
@@ -312,6 +323,18 @@ func serveMCP(in io.Reader, out io.Writer) {
 	}
 }
 
+// mcpInstructions is what the AI should know to use the tools well together.
+func mcpInstructions() string {
+	if !cmdOrdered && !agentAccess().Direct {
+		return "The BibTeX library of " + bibTeXBaseName + " is not reached through this server now, so it has no tools. Use the tools bib_… of Lukani's MCP server; when you need one that is not there, ask your user to switch on Direct on the Status tab of the bib manager."
+	}
+	return "The BibTeX library of " + bibTeXBaseName + ". You read it; you change nothing yourself: bib_propose proposes changes, which the person reviews in the web UI. Identify entries by their global key (EP-…); " +
+		"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text. " +
+		"A paper's references are its .keys file: change it with bib_select_keys, then write its bib file with bib_sync. " +
+		"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
+		"When a tool is missing, refuses what it should take or falls short, report it with bib_report_app_problem: a development session improves the app. Then carry on as well as you can."
+}
+
 func handleMCP(msg mcpMessage) (any, *mcpError) {
 	switch msg.Method {
 	case "initialize":
@@ -336,11 +359,7 @@ func handleMCP(msg mcpMessage) (any, *mcpError) {
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "bibdb_manager", "version": AppVersion},
-			"instructions": "The BibTeX library of " + bibTeXBaseName + ". You read it; you change nothing yourself: bib_propose proposes changes, which the person reviews in the web UI. Identify entries by their global key (EP-…); " +
-				"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text. " +
-				"A paper's references are its .keys file: change it with bib_select_keys, then run bibdb_manager -base <library> -sync in its folder. " +
-				"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
-				"When a tool is missing, refuses what it should take or falls short, report it with bib_report_app_problem: a development session improves the app. Then carry on as well as you can.",
+			"instructions":    mcpInstructions(),
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -365,22 +384,35 @@ func mcpCallTool(name string, args json.RawMessage) map[string]any {
 	if _, known := agentCalls[call]; !ok || !known {
 		return mcpToolResult("no tool "+name, true)
 	}
-	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args, Client: mcpClient, Yes: cmdYes})
+	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args, Client: mcpClient, Yes: cmdYes, Via: mcpVia()})
 	answer, err := agentCallService(string(request))
 	if err != nil {
 		return mcpToolResult(err.Error(), true)
 	}
+	return mcpToolResult(agentAnswerText(answer))
+}
+
+// mcpVia is how this MCP server's calls reach the service (agent_access.go).
+func mcpVia() string {
+	if cmdOrdered {
+		return viaOrdered
+	}
+	return viaDirect
+}
+
+// agentAnswerText is the text of an agent call's answer for the AI, and whether it is an error.
+func agentAnswerText(answer string) (string, bool) {
 	var parsed struct {
 		Error  string          `json:"error"`
 		Result json.RawMessage `json:"result"`
 	}
 	if json.Unmarshal([]byte(answer), &parsed) != nil {
-		return mcpToolResult(answer, true)
+		return answer, true
 	}
 	if parsed.Error != "" {
-		return mcpToolResult(parsed.Error, true)
+		return parsed.Error, true
 	}
-	return mcpToolResult(string(parsed.Result), false)
+	return string(parsed.Result), false
 }
 
 func mcpToolResult(text string, isError bool) map[string]any {

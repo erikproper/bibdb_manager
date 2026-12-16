@@ -57,6 +57,7 @@ var (
 	cmdLoadLibrary    bool
 	cmdOpenUI         bool
 	cmdMCP            bool   // -mcp: the MCP server for AI agents (agent_mcp.go)
+	cmdOrdered        bool   // -ordered (with -mcp): for work the bib manager ordered (agent_access.go)
 	cmdAgentCall      string // -agent <json>: one agent call, its JSON answer printed
 	cmdYes            bool   // -yes (with -mcp or -agent): an agent's proposals are applied at once
 
@@ -611,6 +612,8 @@ func runService() {
 	}
 	aiCustomer = &TAICustomer{environment: "desktop"} // only the service orders from the AIs on Lukani
 	go followAIWorkers()
+	libraryOnLukani = &TLibraryOnLukani{environment: "desktop", agent: lukaniAgent, carryOut: s.answerLukani}
+	go keepLibraryOnLukani()
 	s.web.start()
 	go s.loadAtStart()
 	go s.pushWhenDue()
@@ -651,6 +654,7 @@ func (s *TService) stop(sink frameSink) {
 	if s.stopping.Swap(true) {
 		return
 	}
+	libraryOnLukani.end()
 	s.listener.Close()
 	os.Remove(serviceSocketPath()) //nolint:errcheck
 	saveSelectTabsAtStop() // the Select tabs, with ticks not saved yet, for the next start (web_restore.go)

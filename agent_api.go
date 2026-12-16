@@ -49,6 +49,7 @@ type TAgentRequest struct {
 	Args   json.RawMessage `json:"args,omitempty"`
 	Client string          `json:"client,omitempty"` // the agent: the MCP client's name (agent_activity.go)
 	Yes    bool            `json:"yes,omitempty"`    // -yes: proposals are applied at once, without review
+	Via    string          `json:"via,omitempty"`    // how it comes in (agent_access.go)
 }
 
 // TAgentArgs are the arguments the calls take (each uses some).
@@ -93,6 +94,8 @@ type TAgentArgs struct {
 
 	Remove []string `json:"remove,omitempty"` // select_keys: keys to take out of the .keys file
 
+	Sync bool `json:"sync,omitempty"` // select_keys: then sync the bib file
+
 	Table string              `json:"table,omitempty"` // table, propose_table_rows
 	Rows  []map[string]string `json:"rows,omitempty"`  // propose_table_rows: column → value
 
@@ -127,6 +130,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"app_problem":        agentAppProblem,
 	"select_keys":        agentSelectKeys,
 	"field_overrides":    agentFieldOverrides,
+	"sync":               agentSyncTool,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:
@@ -154,12 +158,19 @@ func (s *TService) runAgentCall(request string) (any, error) {
 			return nil, fmt.Errorf("%s: arguments: %s", req.Call, err)
 		}
 	}
-	args.client, args.yes = req.Client, req.Yes
+	args.client, args.yes = req.Client, req.Yes && req.Via != viaLukani
 	if args.client == "" {
 		args.client = agentClientUnnamed
 	}
 	started := time.Now()
-	result, err := s.runAgentCallWith(req.Call, args)
+	var result any
+	err := agentCallAllowed(req.Via, req.Call)
+	if err == nil && req.Via == viaLukani && req.Call == "select_keys" {
+		err = agentPaperFolder(req.Call, args.Folder)
+	}
+	if err == nil {
+		result, err = s.runAgentCallWith(req.Call, args)
+	}
 	rec := TAgentCall{Time: started, Client: req.Client, Call: req.Call, What: agentWhat(args), Ms: time.Since(started).Milliseconds()}
 	if rec.Client == "" {
 		rec.Client = agentClientUnnamed

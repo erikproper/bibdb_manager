@@ -1454,6 +1454,15 @@ $("logend").onclick = () => { $("reportbox").scrollTop = $("reportbox").scrollHe
 async function loadStatus() { try { $("status").innerHTML = await get("/frag/status"); } catch (e) { lost(e); } }
 onShow.status = loadStatus;
 every("status", 3000, loadStatus);
+$("status").addEventListener("change", async (e) => { // how AI sessions reach the library
+  const way = e.target.dataset.access;
+  if (!way) return;
+  try {
+    const r = await fetch(BASE + "/api/agentaccess/" + way + "/" + (e.target.checked ? "on" : "off"), { method: "POST" });
+    if (!r.ok) toast(await r.text());
+  } catch (err) { lost(err); }
+  loadStatus();
+});
 
 // ---- statistics: counted when asked ----
 let statsLoaded = false;
@@ -2918,6 +2927,14 @@ else showTab(location.hash.slice(1) || "search");
       {{else}}<span class="dot ok"></span><div><b>Up to date</b></div>{{end}}
     </div>
     {{if .Pushed}}<p class="muted">Last push: {{.Pushed}}.</p>{{end}}
+  </div>
+  <div class="card">
+    <h2>AI sessions</h2>
+    <p class="muted">How Claude and ChatGPT reach the library. It also works for chats that are open.</p>
+    <p><label><input type="checkbox" data-access="direct"{{if .Access.Direct}} checked{{end}}> <b>Direct</b></label><br>
+      <span class="muted">this app's own MCP server, with all tools</span></p>
+    <p><label><input type="checkbox" data-access="lukani"{{if .Access.Lukani}} checked{{end}}> <b>Through Lukani</b></label><br>
+      <span class="muted">for reading, and for a paper's references{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
   </div>
   <div class="card">
     <h2>Stop</h2>

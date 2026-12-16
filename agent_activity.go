@@ -50,6 +50,11 @@ func agentLogPath() string { return localDBFolder + bibTeXBaseName + agentLogExt
 // agentDisplayName is how the Activity tab names an agent (its MCP client's name).
 func agentDisplayName(client string) string {
 	c := strings.ToLower(client)
+	for prefix, name := range map[string]string{"claude-code-": "Claude Code", "codex-": "ChatGPT", "chatgpt-": "ChatGPT"} {
+		if session, ok := strings.CutPrefix(c, prefix); ok && !strings.Contains(session, " ") { // a session on Lukani
+			return name + " (" + session + ")"
+		}
+	}
 	switch {
 	case strings.HasPrefix(c, "claude-code"):
 		return "Claude Code"
@@ -73,7 +78,7 @@ var agentCallTitles = map[string]string{
 	"pdf_text": "Read the PDF text", "propose": "Proposed changes", "proposal": "Looked up a proposal",
 	"report_suspect": "Reported a suspected error", "suspects": "Looked up suspected errors",
 	"other_abstracts": "Listed entries with other abstracts", "abstract_sources": "Looked up abstract sources",
-	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer", "propose_merge": "Proposed a merge", "table": "Read a table", "propose_table_rows": "Proposed table rows", "report_app_problem": "Reported a problem with the app", "app_problems": "Read the problems with the app", "app_problem": "Settled a problem with the app", "select_keys": "Changed a paper's .keys file", "field_overrides": "Field overrides of a paper",
+	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer", "propose_merge": "Proposed a merge", "table": "Read a table", "propose_table_rows": "Proposed table rows", "report_app_problem": "Reported a problem with the app", "app_problems": "Read the problems with the app", "app_problem": "Settled a problem with the app", "select_keys": "Changed a paper's .keys file", "field_overrides": "Field overrides of a paper", "sync": "Synced a paper's bib file",
 }
 
 // recordAgentCall makes c an entry of the Activity tab (a finished task with its source)
@@ -155,6 +160,8 @@ func agentWhat(a TAgentArgs) string {
 // agentOutcome says in a few words what a call answered.
 func agentOutcome(result any) string {
 	switch r := result.(type) {
+	case *TAgentSync:
+		return r.Outcome
 	case *TAgentEntry:
 		return r.Key
 	case TProposal:

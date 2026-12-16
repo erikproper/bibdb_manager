@@ -16,8 +16,7 @@
  * none, or when the file has no local keys: key_mapping off). A publication the library
  * lacks is not added: bib_add_entry first.
  *
- * The .bib file gets the entries at the next sync (-sync in the folder, or Sync in the
- * Select tab).
+ * The .bib file gets the entries at the next sync: with sync, at once (agent_sync.go).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -84,7 +83,34 @@ func agentLibraryKey(ro *sql.DB, k string) string {
 	return g
 }
 
-func agentSelectKeys(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+// agentSelectKeys is the call "select_keys": it changes the .keys file, and syncs the bib
+// file when asked. When it may not be synced, nothing is changed.
+func agentSelectKeys(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	path, err := agentKeysFile(a.Folder, a.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !a.Sync {
+		return agentChangeKeys(ro, a)
+	}
+	name, err := agentSyncFile(a.Folder, strings.TrimSuffix(filepath.Base(path), KeysFileExtension))
+	if err != nil {
+		return nil, fmt.Errorf("%v (nothing was changed)", err)
+	}
+	out, err := agentChangeKeys(ro, a)
+	if err != nil {
+		return nil, err
+	}
+	if synced, err := s.agentSync(a.Folder, name, a.client); err != nil {
+		out["sync"] = map[string]any{"ok": false, "outcome": err.Error()}
+	} else {
+		out["sync"] = synced
+	}
+	return out, nil
+}
+
+// agentChangeKeys adds keys to the .keys file, and takes them out.
+func agentChangeKeys(ro *sql.DB, a TAgentArgs) (map[string]any, error) {
 	path, err := agentKeysFile(a.Folder, a.Name)
 	if err != nil {
 		return nil, err
@@ -198,7 +224,10 @@ func agentSelectKeys(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 
 	msg := fmt.Sprintf("%s: %d added, %d removed.", filepath.Base(path), len(added), len(removed))
 	if len(added)+len(removed) > 0 {
-		msg += " Cite an added entry with its local key. The .bib file gets the change at the next sync: run `" + syncCommand() + "` in the folder, or ask the person to press Sync in the Select tab. An open Select tab shows the change."
+		msg += " Cite an added entry with its local key. An open Select tab shows the change."
+		if !a.Sync {
+			msg += " The .bib file gets it at the next sync: call bib_sync, run `" + syncCommand() + "` in the folder, or ask the person to press Sync in the Select tab."
+		}
 	}
 	if len(notFound) > 0 {
 		msg += " Not in the library: " + strings.Join(notFound, ", ") + " (bib_dblp finds a publication in DBLP, bib_add_entry adds it; then call this again)."

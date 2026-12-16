@@ -330,6 +330,8 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 	savedIO, savedTTY := userIO, isTTY
 	userIO, isTTY = sio, sio.interactive
 	progressInLog = !sio.interactive && sio.reportsInLog()
+	_, logOnly := sio.out.(logSink)
+	warningsInLog = !sio.interactive && logOnly
 	if logFilePath != "" {
 		logArgs = req.Args
 		if l, err := newLoggingIO(sio, logFilePath); err == nil {
@@ -408,7 +410,7 @@ func (s *TService) runJobInService(req serviceFrame, positional []string, sio *T
 			l.close()
 		}
 		inServiceJob = false
-		userIO, isTTY, progressInLog = savedIO, savedTTY, false
+		userIO, isTTY, progressInLog, warningsInLog = savedIO, savedTTY, false, false
 		if code == 0 && !interrupted.Load() {
 			noteTaskRun(req.Args)
 		}

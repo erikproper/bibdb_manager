@@ -138,6 +138,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/dblpfind", w.handleDBLPFind)
 	mux.HandleFunc(prefix+"/frag/dblp", w.handleDBLPFrag)
 	mux.HandleFunc(prefix+"/api/stop", w.handleStop)
+	mux.HandleFunc(prefix+"/api/agentaccess/{way}/{state}", w.handleAgentAccess)
 	mux.HandleFunc(prefix+"/api/prefs", w.handlePrefs)
 	mux.HandleFunc(prefix+"/api/started", func(rw http.ResponseWriter, _ *http.Request) {
 		rw.Header().Set("Cache-Control", "no-store")
@@ -309,6 +310,7 @@ func (w *TWebUI) handleStatus(rw http.ResponseWriter, r *http.Request) {
 	if stamp := readLibraryStamp(); stamp != nil {
 		data["Pushed"] = fmt.Sprintf("%s, from %s (generation %d)", stamp.PushedAt, stamp.Machine, stamp.Generation)
 	}
+	data["Access"], data["OnLukani"] = agentAccess(), libraryOnLukani.state()
 	data["Unpushed"] = readLibraryUnpushed() != nil
 	w.render(rw, "status", data)
 }

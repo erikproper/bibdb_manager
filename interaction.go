@@ -386,7 +386,7 @@ func (r *TInteraction) SetInteraction(status bool) {
 // printWarningLine prints a WARNING line immediately, bypassing any deferral.
 // Clears any active ticker first and inserts a blank line before the message.
 func (r *TInteraction) printWarningLine(warning string, context ...any) {
-	if !isTTY {
+	if !warningsShown() {
 		return
 	}
 	SpinnerInterrupt()
@@ -398,7 +398,7 @@ func (r *TInteraction) printWarningLine(warning string, context ...any) {
 // grouped with it (e.g. "Downloading PDF for X: url" / "WARNING: Download failed..."),
 // rather than having the leading blank line wedge itself between the two.
 func (r *TInteraction) printWarningLineGrouped(warning string, context ...any) {
-	if !isTTY {
+	if !warningsShown() {
 		return
 	}
 	SpinnerInterrupt()
@@ -407,7 +407,7 @@ func (r *TInteraction) printWarningLineGrouped(warning string, context ...any) {
 
 // printErrorLine prints an ERROR line immediately, bypassing any deferral.
 func (r *TInteraction) printErrorLine(errorMessage string, context ...any) {
-	if !isTTY {
+	if !warningsShown() {
 		return
 	}
 	SpinnerInterrupt()
@@ -450,7 +450,7 @@ func (r *TInteraction) FlushDeferredMessages() {
 // Reporting errors.
 // The error message should provide the formatting.
 func (r *TInteraction) Error(errorMessage string, context ...any) bool {
-	if isTTY && !r.silenced {
+	if warningsShown() && !r.silenced {
 		if r.deferMessages {
 			r.deferredErrors = append(r.deferredErrors, fmt.Sprintf(errorMessage, context...))
 		} else {
@@ -464,7 +464,7 @@ func (r *TInteraction) Error(errorMessage string, context ...any) bool {
 // Reporting warnings.
 // The warning message should provide the formatting.
 func (r *TInteraction) Warning(warning string, context ...any) bool {
-	if isTTY && !r.silenced {
+	if warningsShown() && !r.silenced {
 		if r.deferMessages {
 			r.deferredWarnings = append(r.deferredWarnings, fmt.Sprintf(warning, context...))
 		} else {
@@ -481,7 +481,7 @@ func (r *TInteraction) Warning(warning string, context ...any) bool {
 // for printing their own trailing separator (e.g. stderrPrintf("\n")) once the
 // group (progress line + warning) is complete.
 func (r *TInteraction) WarningGrouped(warning string, context ...any) bool {
-	if isTTY && !r.silenced {
+	if warningsShown() && !r.silenced {
 		if r.deferMessages {
 			r.deferredWarnings = append(r.deferredWarnings, fmt.Sprintf(warning, context...))
 		} else {
@@ -684,6 +684,15 @@ func (r *TInteraction) ConfirmActionAbout(about TQuestion, prompt string) bool {
 // terminal (Erik, 2026-11-29: a report that says what the job did). A command line's
 // job without a terminal (a script) leaves it out, as before.
 var progressInLog bool
+
+// warningsInLog: the running job has no person at a terminal, and its output goes to the
+// service log only (the Select tab's Sync, an agent's). Its warnings and errors are then
+// shown there (v30.382; before, a sync dropped them: a key that the library lacks was
+// skipped without a word). Not for a job that also answers the page with its output.
+var warningsInLog bool
+
+// warningsShown tells whether warnings and errors are shown.
+func warningsShown() bool { return isTTY || warningsInLog }
 
 // Reporting progres.
 // The progress message should provide the formatting.
