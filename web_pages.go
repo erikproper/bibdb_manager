@@ -1503,14 +1503,27 @@ $("statsrefresh").onclick = loadStats;
 
 // ---- search: a BibDesk-like table, filtered, sorted and paged by the service ----
 // The Search tab and each Select tab are a SearchView; the column layout is shared.
-const defaultLayout = { cols: ["year", "author", "title", "booktitle", "journal", "entrytype"], widths: {}, sort: "", desc: false };
-const defaultWidth = { year: 60, author: 260, title: 420, booktitle: 240, journal: 220, citekey: 220, entrytype: 110, groups: 200 };
+const VENUE = "booktitle/journal"; // one column for the two: an entry has at most one of them (web_index.go)
+const defaultLayout = { cols: ["year", "author", "title", VENUE, "entrytype"], widths: {}, sort: "", desc: false };
+const defaultWidth = { year: 60, author: 260, title: 420, booktitle: 240, journal: 220, [VENUE]: 300, citekey: 220, entrytype: 110, groups: 200 };
 let layout = JSON.parse(JSON.stringify(defaultLayout)), layoutVersion = 0;
 let fields = [];
 const PAGE = 200;
 const COPYICON = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 const PDFICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>';
 function width(c) { return layout.widths[c] || defaultWidth[c] || 160; }
+// joinVenue makes one column of booktitle and journal in a layout from before there was one
+// (v30.390), once: who then wants the two apart chooses them under Columns…
+function joinVenue() {
+  if (load("venuejoined", false)) return;
+  save("venuejoined", true);
+  if (!layout.cols.includes("booktitle") || !layout.cols.includes("journal") || layout.cols.includes(VENUE)) return;
+  const at = layout.cols.findIndex((c) => c === "booktitle" || c === "journal");
+  layout.cols[at] = VENUE;
+  layout.cols = layout.cols.filter((c) => c !== "booktitle" && c !== "journal");
+  if (layout.sort === "booktitle" || layout.sort === "journal") layout.sort = VENUE;
+  saveLayout();
+}
 function saveLayout() { layoutVersion++; save("layout", layout); }
 function esc(s) { return String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]); }
 const views = {}; // by tab name
@@ -3138,6 +3151,7 @@ for (const b of $("tabs").querySelectorAll("button[data-tab]")) if (!linkedTab(b
 arrangeTabs();
 layout = Object.assign(JSON.parse(JSON.stringify(defaultLayout)), load("layout", {}));
 layout.widths = Object.assign({}, layout.widths);
+joinVenue();
 views.search = new SearchView($("panel-search"), null);
 onShow.search = () => views.search.show();
 await refreshSelects();

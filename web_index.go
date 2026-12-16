@@ -106,8 +106,12 @@ func refreshWebIndex(busy bool) {
 	}
 }
 
+// webVenueColumn shows the booktitle or the journal: an entry has at most one of them
+// (Erik, 2026-12-16), its own before its crossref parent's.
+const webVenueColumn = "booktitle/journal"
+
 // webPseudoFields are columns that are not bib_entries fields.
-var webPseudoFields = []string{"citekey", "author", "editor", "groups"}
+var webPseudoFields = []string{"citekey", "author", "editor", "groups", webVenueColumn}
 
 // webNotInherited are the fields an entry never takes from its crossref parent.
 var webNotInherited = map[string]bool{
@@ -299,6 +303,14 @@ func (x *TWebIndex) loadColumn(ro *sql.DB, field string) error {
 	var rows *sql.Rows
 	var err error
 	switch field {
+	case webVenueColumn:
+		for i := range col {
+			if col[i] = x.cols["booktitle"][i]; col[i] == "" {
+				col[i] = x.cols["journal"][i]
+			}
+		}
+		x.cols[field] = col
+		return nil
 	case "citekey":
 		copy(col, x.keys)
 		x.cols[field] = col
