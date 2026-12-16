@@ -122,7 +122,7 @@ input[type=search]:focus { outline: 2px solid var(--primary); }
 .searchtop .searchleft { flex: 1; min-width: 0; }
 .searchtop .ticks { flex: none; align-self: flex-start; position: relative; display: flex; flex-direction: column; gap: 10px;
                     font-size: 13px; margin: -2px 0 8px; } /* -2px: the highlight */
-.searchtop .ticks::before { content: ""; position: absolute; left: -12px; top: 0; bottom: 0; width: 3px; border-radius: 1.5px; background: var(--border); }
+.searchtop .ticks::before { content: ""; position: absolute; left: -11px; top: -2px; bottom: -2px; width: 3px; background: var(--muted); opacity: .45; } /* the middle up to the highlight; 2px longer at both ends: else it looks shorter than the boxes */
 .searchtop .ticks label { display: flex; align-items: center; gap: 6px; height: 14px; line-height: 14px; white-space: nowrap; cursor: pointer; }
 .searchtop .ticks input { width: 14px; height: 14px; margin: 0; }
 .searchbar { flex: none; display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
