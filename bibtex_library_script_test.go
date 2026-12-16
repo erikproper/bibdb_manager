@@ -137,3 +137,16 @@ func TestSanityRules(t *testing.T) {
 		}
 	}
 }
+
+// TestScriptGroupsOnly: after an edit, only the group rules run; field rules wait for the check.
+func TestScriptGroupsOnly(t *testing.T) {
+	scriptFixture(t, map[string]map[string]string{"e": {EntryTypeField: "book", "edition": "1st"}})
+	prog := parseTestScript(t, `if the entry is of type book then begin remove the edition field; set the note field to "x"; end;`)
+	prog.groupsOnly = true
+	for _, rule := range prog.rules {
+		scriptEvalStmt(&Library, "e", prog, rule)
+	}
+	if f := entryCache["e"].Fields; f["edition"] != "1st" || f["note"] != "" || prog.fieldChanges != 0 {
+		t.Errorf("a field rule ran: %v", f)
+	}
+}

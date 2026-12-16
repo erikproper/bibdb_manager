@@ -198,6 +198,16 @@ func (x *TWebIndex) build(fp string) error {
 		}
 	}
 
+	// The entry's identifiers at other sites (the settings' field_urls, e.g. a repository's
+	// handle) are searched too; its own only, not its crossref parent's.
+	var siteFields []string
+	for field := range fieldURLs {
+		if err := x.loadColumn(ro, field); err != nil {
+			return err
+		}
+		siteFields = append(siteFields, field)
+	}
+
 	aliases := make([]string, len(keys)) // every key alias and old key, so a part of one matches too
 	for _, q := range []string{`SELECT key, alias FROM key_aliases`, `SELECT key, alias FROM old_keys`} {
 		if aRows, err := ro.Query(q); err == nil {
@@ -220,6 +230,12 @@ func (x *TWebIndex) build(fp string) error {
 			x.value("journal", int32(i)), cols["doi"][i]} {
 			b.WriteString(part)
 			b.WriteByte('\n')
+		}
+		for _, field := range siteFields {
+			if v := x.cols[field][i]; v != "" {
+				b.WriteString(v)
+				b.WriteByte('\n')
+			}
 		}
 		b.WriteString(aliases[i])
 		x.hay[i] = foldText(b.String())

@@ -264,6 +264,8 @@ func (*sCondFieldNumCmp) isCond()      {}
 func (*sCondFieldMatches) isCond()     {}
 
 type scriptProgram struct {
+	groupsOnly   bool            // only the rules' group actions (applyGroupRules)
+	keptGroups   map[string]bool // groups not to change
 	groupSets    map[string][]string
 	groupRefs    []tScriptSpan       // the group names in group set definitions, with their offsets
 	spans        map[any]tScriptSpan // statements and conditions: their offsets in the source
@@ -819,13 +821,19 @@ func scriptEvalStmt(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scr
 	if stmt == nil {
 		return
 	}
+	if prog.groupsOnly {
+		switch stmt.(type) {
+		case *sIssueWarning, *sRemoveField, *sMoveField, *sSetField:
+			return
+		}
+	}
 	switch s := stmt.(type) {
 	case *sBlock:
 		for _, sub := range s.stmts {
 			scriptEvalStmt(l, key, prog, sub)
 		}
 	case *sAddToGroup:
-		if !l.GroupEntries[s.group].Set().Contains(key) {
+		if !prog.keptGroups[s.group] && !l.GroupEntries[s.group].Set().Contains(key) {
 			if err := addBibGroupEntry(s.group, key); err == nil {
 				l.GroupEntries.AddValueToStringSetMap(s.group, key)
 				bibEntriesModified = true
@@ -835,7 +843,7 @@ func scriptEvalStmt(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scr
 			}
 		}
 	case *sRemoveFromGroup:
-		if l.GroupEntries[s.group].Set().Contains(key) {
+		if !prog.keptGroups[s.group] && l.GroupEntries[s.group].Set().Contains(key) {
 			if err := removeBibGroupEntry(s.group, key); err == nil {
 				l.GroupEntries.DeleteValueFromStringSetMap(s.group, key)
 				bibEntriesModified = true
@@ -916,6 +924,29 @@ var scriptSetField = func(l *TBibTeXLibrary, entry *TBibTeXEntry, field, value s
 var scriptDeleteField = func(l *TBibTeXLibrary, entry *TBibTeXEntry, field string) {
 	l.deleteEntryField(entry, field)
 	bibEntriesModified = true
+}
+
+// applyGroupRules evaluates the group rules of the entry_actions script for one entry, after
+// its fields changed, so that its groups follow at once (e.g. out of "repositum-add" once it
+// has its handle). Rules that change fields or warn wait for the check, as do the errors of a
+// script that does not parse. The kept groups are those the person set in the same edit.
+func (l *TBibTeXLibrary) applyGroupRules(key string, kept ...string) {
+	src, err := os.ReadFile(libraryBase() + ScriptFilePath)
+	if err != nil {
+		return
+	}
+	parser := &scriptParser{lx: newScriptLexer(string(src))}
+	prog := parser.parseProgram()
+	if len(parser.errors) > 0 {
+		return
+	}
+	prog.groupsOnly, prog.keptGroups = true, map[string]bool{}
+	for _, group := range kept {
+		prog.keptGroups[group] = true
+	}
+	for _, rule := range prog.rules {
+		scriptEvalStmt(l, key, prog, rule)
+	}
 }
 
 // ApplyScript parses the script at path and evaluates all rules against every

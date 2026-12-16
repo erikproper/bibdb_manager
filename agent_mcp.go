@@ -137,7 +137,7 @@ var mcpTools = []TMCPTool{
 		mcpObject(nil)},
 	{"bib_entry", "One library entry by its global key (EP-…), preferred alias or old key: type, fields as stored (authors as \"A and B\"), the source of each field, fields set by hand, abstract with its source, groups, PDF (path, size), crossref parent, children, and a link that opens it in the web UI.",
 		mcpObject(map[string][2]string{"key": {"string", "global key, preferred alias or old key"}}, "key")},
-	{"bib_search", "Search the library as the web UI's Search tab does: every word must occur (title, authors, venue, year, key, …); abstracts=true also searches the abstracts. Answers the total and a page of entries (key, alias, type, year, title).",
+	{"bib_search", "Search the library as the web UI's Search tab does: every word must occur (title, authors, venue, year, key, DOI, repository handle, …); abstracts=true also searches the abstracts. Answers the total and a page of entries (key, alias, type, year, title).",
 		mcpObject(map[string][2]string{
 			"query":     {"string", "words that must all occur"},
 			"abstracts": {"boolean", "also search in abstracts"},

@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.393"
+const AppVersion = "30.394"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2231,6 +2231,7 @@ func doSetField(args []string) {
 		if args[1] != EntryTypeField {
 			Library.recordEditByHand(key, args[1], source)
 		}
+		Library.applyGroupRules(key)
 		bibEntriesModified = true
 	}
 }
@@ -2353,6 +2354,9 @@ func doEditEntry(args []string) {
 			continue
 		}
 		Library.GroupEntries.AddValueToStringSetMap(g, key)
+	}
+	if len(edit.Set) > 0 {
+		Library.applyGroupRules(key, append(append([]string{}, edit.Join...), edit.Leave...)...)
 	}
 	bibEntriesModified = true
 }
