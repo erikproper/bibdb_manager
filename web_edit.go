@@ -85,6 +85,7 @@ type webEditField struct {
 	Name, Value, Output string
 	Long                bool // shown as a larger box
 	Required            bool
+	FitTypes            string // the entry types that have this field, separated by spaces
 }
 
 // editFieldOrder puts the fields in the order of a reference: people, title,
@@ -133,7 +134,7 @@ func (w *TWebUI) handleEditFrag(rw http.ResponseWriter, r *http.Request) {
 	for f, v := range st.Fields {
 		fields = append(fields, webEditField{Name: f, Value: v, Output: outputs[f],
 			Long:     len(v) > 70 || f == "author" || f == "editor" || f == "title" || f == "abstract" || f == "note",
-			Required: FieldIsRequiredForEntry(st.Type, f)})
+			Required: FieldIsRequiredForEntry(st.Type, f), FitTypes: strings.Join(typesWithField(f), " ")})
 	}
 	sort.Slice(fields, func(i, j int) bool {
 		ri, rj := editFieldRank(fields[i].Name), editFieldRank(fields[j].Name)
@@ -175,6 +176,18 @@ func (w *TWebUI) handleEditFrag(rw http.ResponseWriter, r *http.Request) {
 		"Groups": st.Groups, "AllGroups": allGroups, "State": string(state), "Reference": reference,
 		"Alias": st.Fields["preferredalias"], "PDFSource": editPDFSource(ro, key),
 	})
+}
+
+// typesWithField are the entry types that have this field; the edit form marks a field that
+// the chosen type does not have.
+func typesWithField(field string) []string {
+	var types []string
+	for _, t := range BibTeXAllowedEntries.Set().ElementsSorted() {
+		if field == AbstractField || BibTeXAllowedEntryFields[t].Set().Contains(field) {
+			types = append(types, t)
+		}
+	}
+	return types
 }
 
 // editAddableFields are the fields an entry of entryType can be given in its edit

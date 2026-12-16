@@ -178,7 +178,8 @@ func TestLibraryOnLukani(t *testing.T) {
 	call := func(name string, values tools.TValues) (string, error) {
 		for _, tool := range offering.Tools {
 			if tool.Name == name {
-				return caller.Call(context.Background(), agent, tool, values, func() bool { return true })
+				answer, err := caller.Call(context.Background(), agent, tool, values, func() bool { return true })
+				return answer.Text, err
 			}
 		}
 		t.Fatal("no tool", name)

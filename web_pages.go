@@ -159,6 +159,8 @@ table.edit tr.removed { display: none; }
 table.edit tr.changed td.field { color: var(--edit); font-weight: 600; }
 table.edit textarea, table.edit select { width: 100%; font: 13px/1.4 ui-monospace, Menlo, monospace; padding: 5px 7px; resize: vertical;
            border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); }
+table.edit tr.misfit td.field { color: var(--warn); }
+table.edit .nofit { font-family: system-ui, sans-serif; font-size: 12px; font-weight: 400; }
 table.edit .out { font-size: 12px; color: var(--muted); margin-top: 2px; }
 pre.edout { white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; margin: 8px 0 0; color: var(--muted); }
 .selpick { display: inline-flex; align-items: center; gap: 2px; margin-right: 14px; cursor: pointer; font-size: 14px; }
@@ -2688,13 +2690,30 @@ class EditView {
     for (const k of keys) if ((now.fields[k] || "") !== (o.fields[k] || "")) return true;
     return false;
   }
+  // markMisfits marks the fields that the chosen entry type does not have, and counts them.
+  markMisfits() {
+    const type = this.panel.querySelector(".edtype").value, byType = JSON.parse(this.panel.querySelector(".edadd").dataset.bytype || "{}");
+    let n = 0;
+    for (const tr of this.panel.querySelectorAll("table.edit tr[data-field]")) {
+      const fits = tr.dataset.fit !== undefined ? tr.dataset.fit.split(" ").includes(type) : (byType[type] || []).includes(tr.dataset.field);
+      const misfit = !fits && !tr.classList.contains("removed");
+      tr.classList.toggle("misfit", misfit);
+      let note = tr.querySelector(".nofit");
+      if (!misfit) { if (note) note.remove(); continue; }
+      n++;
+      if (!note) { note = document.createElement("div"); note.className = "nofit"; tr.querySelector("td.field").appendChild(note); }
+      note.textContent = "not a field of " + type;
+    }
+    return n;
+  }
   mark() { // a changed field in orange; the count in the bar
     if (!this.orig) return;
+    const misfits = this.markMisfits();
     for (const tr of this.panel.querySelectorAll("table.edit tr[data-field]")) {
       const v = tr.querySelector("textarea").value.trim();
       tr.classList.toggle("changed", tr.classList.contains("removed") || v !== (this.orig.fields[tr.dataset.field] || ""));
     }
-    if (this.dirty()) this.say("Changes not saved.");
+    if (this.dirty()) this.say("Changes not saved." + (misfits ? " " + misfits + (misfits === 1 ? " field does" : " fields do") + " not fit this entry type." : ""));
     else if (this.panel.querySelector(".edmsg").dataset.sticky !== "1") this.say("");
   }
   say(text, output) {
@@ -3260,7 +3279,7 @@ else showTab(location.hash.slice(1) || "search");
 <div class="card">
   <table class="edit">
     <tr><td class="field">entry type</td><td><select class="edtype">{{range .Types}}<option{{if eq . $.Type}} selected{{end}}>{{.}}</option>{{end}}</select></td><td></td></tr>
-    {{range .Fields}}<tr data-field="{{.Name}}"><td class="field" title="{{if .Required}}required for this type{{end}}">{{.Name}}{{if .Required}} *{{end}}</td>
+    {{range .Fields}}<tr data-field="{{.Name}}" data-fit="{{.FitTypes}}"><td class="field" title="{{if .Required}}required for this type{{end}}">{{.Name}}{{if .Required}} *{{end}}</td>
       <td><textarea class="edval" rows="{{if eq .Name "abstract"}}8{{else if .Long}}2{{else}}1{{end}}">{{.Value}}</textarea>{{if .Output}}<div class="out">output: {{.Output}}</div>{{end}}</td>
       <td style="width:32px"><button class="plain edremove" title="Remove this field">×</button></td></tr>
     {{end}}

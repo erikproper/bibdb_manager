@@ -52,3 +52,18 @@ func TestFieldRemovedByHand(t *testing.T) {
 		}
 	}
 }
+
+func TestTypesWithField(t *testing.T) {
+	for field, want := range map[string][2]string{"journal": {"article", "inproceedings"}, "booktitle": {"inproceedings", "article"}} {
+		types := typesWithField(field)
+		if !containsString(types, want[0]) || containsString(types, want[1]) {
+			t.Errorf("%s: %v", field, types)
+		}
+	}
+	all := len(BibTeXAllowedEntries.Set().ElementsSorted())
+	for _, field := range []string{"repositum", "abstract", PreferredAliasField} {
+		if n := len(typesWithField(field)); n != all {
+			t.Errorf("%s fits %d of %d types", field, n, all)
+		}
+	}
+}
