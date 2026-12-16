@@ -120,6 +120,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/groupdelete", w.handleGroupDelete)
 	mux.HandleFunc(prefix+"/api/compare", w.handleCompare)
 	mux.HandleFunc(prefix+"/api/merge", w.handleMerge)
+	mux.HandleFunc(prefix+"/api/mail", w.handleMail)
 	mux.HandleFunc(prefix+"/api/actions", w.handleActions)
 	mux.HandleFunc(prefix+"/api/actions/", w.handleActions)
 	mux.HandleFunc(prefix+"/api/live", w.handleLive)

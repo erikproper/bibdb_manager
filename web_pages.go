@@ -431,6 +431,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
   </div><div class="ticks">
     <label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> Include abstracts</label>
     <label class="muted" title="Show a column to tick the entries to merge; those ticked gather in the tray at the bottom"><input type="checkbox" class="defmerge"> Define merge</label>
+    <label class="muted" title="Show a column to tick the entries for an e-mail; those ticked gather in the tray at the bottom"><input type="checkbox" class="defmail"> Prepare e-mail</label>
   </div></div>
   <div class="gridbox"><table class="grid"><colgroup></colgroup><thead><tr></tr></thead><tbody></tbody></table><div class="loading muted gridmore"></div></div>
 </template>
@@ -511,7 +512,7 @@ $("tabs").addEventListener("click", (e) => {
 });
 // ---- the order of the tabs: the fixed ones can be dragged (the order is kept in the
 // preferences); the Select, edit and author tabs always follow Search, in their order.
-const linkedTab = (name) => /^(sel|edit|author|merge|tbl|grp)-/.test(name);
+const linkedTab = (name) => /^(sel|edit|author|merge|mail|tbl|grp)-/.test(name);
 function arrangeTabs() {
   const bar = $("tabs");
   const all = [...bar.querySelectorAll("button[data-tab]")];
@@ -1514,7 +1515,7 @@ class SearchView {
     const q = (c) => panel.querySelector("." + c);
     this.el = { q: q("q"), count: q("count"), groupadd: q("groupadd"), groupchips: q("groupchips"), gridbox: q("gridbox"),
                 grid: q("grid"), gridmore: q("gridmore"), selbar: q("selbar"), selonly: q("selonly"),
-                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs"), defmerge: q("defmerge") };
+                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs"), defmerge: q("defmerge"), defmail: q("defmail") };
     this.rows = []; this.total = 0; this.gen = 0; this.busy = false; this.query = ""; this.groups = new Set();
     this.only = false; this.started = false; this.seenLayout = -1;
     // The fixed columns, before those of the layout: in a Select tab the selection (tick and
@@ -1523,8 +1524,8 @@ class SearchView {
     // tick per entry for the merge tray (Erik, 2026-12-01; on request since 2026-12-16).
     this.setFixed();
     const el = this.el;
-    el.defmerge.addEventListener("change", () => { // for all the search tabs, and kept
-      save("definemerge", el.defmerge.checked);
+    for (const [box, pref] of [[el.defmerge, "definemerge"], [el.defmail, "preparemail"]]) box.addEventListener("change", () => { // for all the search tabs, and kept
+      save(pref, box.checked);
       for (const v of Object.values(views)) if (v instanceof SearchView) { v.setFixed(); if (v.started) { v.header(); v.renderRows(0); } }
     });
     el.gridbox.addEventListener("scroll", () => {
@@ -1557,12 +1558,14 @@ class SearchView {
     });
     el.grid.addEventListener("click", (e) => {
       const tr = e.target.closest("tbody tr[data-key]");
-      if (!tr || e.target.closest(".tick, .mergetick, button, a") || String(window.getSelection())) return;
+      if (!tr || e.target.closest(".tick, .mergetick, .mailtick, button, a") || String(window.getSelection())) return;
       openEntry(tr.dataset.key);
     });
     el.grid.addEventListener("change", (e) => {
       const box = e.target.closest(".mergetick");
       if (box) markForMerge("entries", box.closest("tr[data-key]").dataset.key);
+      const mail = e.target.closest(".mailtick");
+      if (mail) markForMail(mail.closest("tr[data-key]").dataset.key);
     });
     el.groupadd.onchange = () => { const g = el.groupadd.value; if (g) { this.groups.add(g); this.reload(); } };
     q("resetcols").onclick = () => { layout = JSON.parse(JSON.stringify(defaultLayout)); saveLayout(); this.reload(); };
@@ -1679,6 +1682,12 @@ class SearchView {
         tr.appendChild(th);
         continue;
       }
+      if (name === "mail") {
+        th.title = "Tick the entries for an e-mail (the tray at the bottom); then Compose";
+        th.textContent = "e-mail";
+        tr.appendChild(th);
+        continue;
+      }
       th.title = name === "sel" ? "Selected: sort on it" : name === "member" ? "Member of " + this.grp + ": sort on it (members first)" : "PDF: sort on having one";
       th.innerHTML = (name === "sel" || name === "member" ? '<span class="headtick">✓</span>' : PDFICON) +
         (this.sortKey() === name ? ((this.selSort ? this.selDesc : layout.desc) ? " ▼" : " ▲") : "");
@@ -1705,11 +1714,14 @@ class SearchView {
     });
     this.fitWidth();
   }
-  // setFixed sets the fixed columns, with the merge ticks when "Define merge" is ticked.
+  // setFixed sets the fixed columns, with the merge ticks when "Define merge" is ticked,
+  // and the e-mail ticks when "Prepare e-mail" is.
   setFixed() {
     this.merging = !!load("definemerge", false);
     this.el.defmerge.checked = this.merging;
-    this.fixed = [...(this.sel ? [["sel", 56]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : [])];
+    this.mailing = !!load("preparemail", false);
+    this.el.defmail.checked = this.mailing;
+    this.fixed = [...(this.sel ? [["sel", 56]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : []), ...(this.mailing ? [["mail", 50]] : [])];
     this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
   }
   fitWidth() { this.el.grid.style.width = this.opW + layout.cols.reduce((s, c) => s + width(c), 0) + "px"; }
@@ -1843,7 +1855,8 @@ class SearchView {
         (r.pdf ? '<button class="rowpdf" data-pdf="' + esc(r.k) + '" title="Open the PDF">' + PDFICON + "</button><span></span>"
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
                : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
-        (!this.merging ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>"));
+        (!this.merging ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>") +
+        (!this.mailing ? "" : '<td class="op"><input type="checkbox" class="mailtick" title="For the e-mail"' + (mailTray.includes(r.k) ? " checked" : "") + "></td>"));
       for (const c of layout.cols) {
         const v = r.cells[c] || "";
         html.push("<td" + (r.inh[c] ? ' class="inh"' : "") + ' title="' + esc(v) + '">' + esc(v) + "</td>");
@@ -2234,28 +2247,131 @@ async function setupGroups() {
   await groupsChanged();
 }
 
+// ---- e-mail: ticked entries gather in the tray; the E-mail tab makes a draft of them ----
+let mailTray = []; // keys, in the order ticked
+function setMailTray(keys) {
+  mailTray = keys; save("mailtray", mailTray); showTray();
+  if (views["mail-entries"]) views["mail-entries"].load();
+}
+function markForMail(key) { setMailTray(mailTray.includes(key) ? mailTray.filter((k) => k !== key) : mailTray.concat([key])); }
+function openMail() {
+  if (!views["mail-entries"]) {
+    const b = document.createElement("button");
+    b.dataset.tab = "mail-entries"; b.className = "edittab";
+    b.innerHTML = 'E-mail<span class="tabx" title="Close this tab">×</span>';
+    $("tabs").appendChild(b); arrangeTabs();
+    const panel = document.createElement("section");
+    panel.className = "panel"; panel.id = "panel-mail-entries"; panel.hidden = true;
+    document.querySelector("main").appendChild(panel);
+    views["mail-entries"] = new MailView(panel);
+  } else views["mail-entries"].load();
+  closePopup();
+  showTab("mail-entries");
+}
+const megabytes = (n) => (n / 1048576).toFixed(1) + " MB";
+class MailView {
+  constructor(panel) {
+    this.panel = panel; this.gen = 0; this.facts = null; this.saving = false;
+    panel.innerHTML = '<div class="narrow"><div class="card"><h2>E-mail</h2><p class="muted mwhere"></p><table class="edit">' +
+      '<tr><td class="field">to</td><td><textarea rows="1" class="mto" placeholder="Addresses, with commas between them (may stay empty)"></textarea></td></tr>' +
+      '<tr><td class="field">subject</td><td><textarea rows="1" class="msubject"></textarea></td></tr>' +
+      '<tr><td class="field">text</td><td><textarea rows="6" class="mtext"></textarea></td></tr>' +
+      '<tr><td class="field">include</td><td><div class="mopts">' +
+      '<label><input type="checkbox" class="mbibtext"> BibTeX in the text</label><br>' +
+      '<label><input type="checkbox" class="mbibfile"> BibTeX as an attachment (references.bib)</label><br>' +
+      '<label><input type="checkbox" class="mpdfs"> PDFs as attachments</label> <span class="muted mpdfinfo"></span></div></td></tr></table>' +
+      '<p><button class="action msave">Save as draft</button> <button class="plain mclosetab">Close</button> <span class="msay"></span></p></div>' +
+      '<div class="card"><h2>Entries</h2><div class="mentries"></div></div></div>';
+    const q = (c) => panel.querySelector("." + c);
+    this.q = q;
+    const opts = load("mailoptions", { bibfile: true });
+    for (const o of ["bibtext", "bibfile", "pdfs"]) {
+      q("m" + o).checked = !!opts[o];
+      q("m" + o).onchange = () => { save("mailoptions", { bibtext: q("mbibtext").checked, bibfile: q("mbibfile").checked, pdfs: q("mpdfs").checked }); this.state(); };
+    }
+    q("msave").onclick = () => this.save();
+    q("mclosetab").onclick = () => this.close();
+    q("mentries").addEventListener("click", (e) => {
+      const x = e.target.closest("button[data-mailoff]"), a = e.target.closest("a[data-mailentry]");
+      if (x) markForMail(x.dataset.mailoff);
+      else if (a) { e.preventDefault(); openEntry(a.dataset.mailentry); }
+    });
+    this.load();
+  }
+  async load() {
+    const my = ++this.gen;
+    let d; try { d = await get("/api/mail?keys=" + encodeURIComponent(mailTray.join(",")), "json"); } catch (e) { lost(e); return; }
+    if (my !== this.gen) return;
+    this.facts = d;
+    this.q("mwhere").textContent = d.problem ? "Not possible yet: " + d.problem
+      : "Goes as a draft to " + (d.folder || "the drafts folder") + " on " + d.server + ", from " + d.from + ". Finish and send it in your mail program.";
+    this.q("mentries").innerHTML = d.entries.length ? '<table class="list">' + d.entries.map((x) => '<tr><td><a href="#" data-mailentry="' + esc(x.key) + '">' + esc(x.name) + "</a></td><td>" +
+      (x.found ? esc(x.title) : '<span class="muted">(gone)</span>') + '</td><td class="muted" style="white-space:nowrap">' + (x.pdf ? "PDF, " + megabytes(x.pdf) : "no PDF") +
+      '</td><td><button class="plain" data-mailoff="' + esc(x.key) + '" title="Take it out of the e-mail">×</button></td></tr>').join("") + "</table>"
+      : '<p class="muted">No entries. Tick "Prepare e-mail" in a search tab, and then the entries.</p>';
+    this.state();
+  }
+  // state shows what the PDFs come to, and whether the draft can be made.
+  state() {
+    const d = this.facts; if (!d) return;
+    const pdfs = d.entries.filter((x) => x.pdf), size = pdfs.reduce((s, x) => s + x.pdf, 0), without = d.entries.length - pdfs.length;
+    const info = this.q("mpdfinfo");
+    info.textContent = "(" + pdfs.length + (pdfs.length === 1 ? " PDF, " : " PDFs, ") + megabytes(size) + (pdfs.length > d.loose ? ", in papers.zip" : "") +
+      (without ? "; " + without + " without a PDF" : "") + ")" + (this.q("mpdfs").checked && size > d.large ? " Large: many mail servers refuse this." : "");
+    info.style.color = this.q("mpdfs").checked && size > d.large ? "var(--danger)" : "";
+    const any = this.q("mbibtext").checked || this.q("mbibfile").checked || (this.q("mpdfs").checked && pdfs.length > 0);
+    this.q("msave").disabled = this.saving || !!d.problem || !d.entries.length || !any;
+    this.q("msave").title = any ? "" : "Choose at least one to include";
+  }
+  async save() {
+    this.saving = true; this.state();
+    const q = this.q, say = q("msay");
+    say.style.color = ""; say.textContent = "Saving the draft…";
+    try {
+      const r = await fetch(BASE + "/api/mail", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray,
+          bib_in_text: q("mbibtext").checked, bib_file: q("mbibfile").checked, pdfs: q("mpdfs").checked }) });
+      say.textContent = await r.text();
+      if (!r.ok) say.style.color = "var(--danger)";
+    } catch (e) { say.textContent = ""; lost(e); }
+    this.saving = false; this.state();
+  }
+  close() {
+    const b = document.querySelector('.tabs button[data-tab="mail-entries"]');
+    if (b) b.remove();
+    this.panel.remove(); delete views["mail-entries"];
+    if (current === "mail-entries") showTab("search");
+  }
+  closeSelect() { this.close(); }
+}
+
 // ---- merging: marked entries or authors gather in a tray; the Merge tab compares them ----
 let mergeTray = { entries: [], authors: [] };
 function trayHTML() {
   const part = (kind, one, more) => mergeTray[kind].length ? '<span class="part"><b>' + mergeTray[kind].length + "</b> " +
     (mergeTray[kind].length === 1 ? one : more) + ' <button class="plain" data-tray="compare" data-kind="' + kind + '">Compare</button>' +
     '<button class="plain" data-tray="clear" data-kind="' + kind + '">Clear</button></span>' : "";
-  return '<span class="muted">To merge:</span>' + part("entries", "entry", "entries") + part("authors", "contributor", "contributors");
+  return (mergeTray.entries.length || mergeTray.authors.length ? '<span class="muted">To merge:</span>' + part("entries", "entry", "entries") + part("authors", "contributor", "contributors") : "") +
+    (mailTray.length ? '<span class="muted">To e-mail:</span><span class="part"><b>' + mailTray.length + "</b> " + (mailTray.length === 1 ? "entry" : "entries") +
+      ' <button class="plain" data-tray="compose">Compose…</button><button class="plain" data-tray="clearmail">Clear</button></span>' : "");
 }
 function showTray() {
   let t = $("tray");
   if (!t) { t = document.createElement("div"); t.id = "tray"; document.body.appendChild(t);
     t.addEventListener("click", (e) => { const b = e.target.closest("button[data-tray]"); if (!b) return;
-      if (b.dataset.tray === "clear") { mergeTray[b.dataset.kind] = []; save("mergetray", mergeTray); showTray(); }
+      if (b.dataset.tray === "compose") openMail();
+      else if (b.dataset.tray === "clearmail") setMailTray([]);
+      else if (b.dataset.tray === "clear") { mergeTray[b.dataset.kind] = []; save("mergetray", mergeTray); showTray(); }
       else openMerge(b.dataset.kind); }); }
   t.innerHTML = trayHTML();
-  t.className = mergeTray.entries.length || mergeTray.authors.length ? "show" : "";
+  t.className = mergeTray.entries.length || mergeTray.authors.length || mailTray.length ? "show" : "";
   showMergeState();
 }
 // showMergeState puts the tray in the Search tab's merge ticks and enables the pop-ups'
 // Merge buttons (two or more marked).
 function showMergeState() {
   for (const box of document.querySelectorAll("input.mergetick")) box.checked = mergeTray.entries.includes(box.closest("tr[data-key]").dataset.key);
+  for (const box of document.querySelectorAll("input.mailtick")) box.checked = mailTray.includes(box.closest("tr[data-key]").dataset.key);
   for (const b of document.querySelectorAll("button[data-mergenow]")) {
     const n = mergeTray[b.dataset.mergenow].length;
     b.disabled = n < 2;
@@ -2912,6 +3028,7 @@ await loadPrefs();
 await setupTables();
 await setupGroups();
 mergeTray = Object.assign({ entries: [], authors: [] }, load("mergetray", {}));
+mailTray = load("mailtray", []);
 showTray();
 for (const b of $("tabs").querySelectorAll("button[data-tab]")) if (!linkedTab(b.dataset.tab)) b.draggable = true;
 arrangeTabs();
@@ -2928,6 +3045,7 @@ for (const n of load("edittabs", [])) { // the Edit and Contributor tabs open be
 const deep = location.hash.match(/^#(?:([^/]*)\/)?(entry|author):(.+)$/);
 if (deep) { showTab(deep[1] || "search"); const id = decodeURIComponent(deep[3]); open1(deep[2], id, id); }
 else if (/^#merge-(entries|authors)(=|$)/.test(location.hash)) { openMergeFromHash(location.hash); }
+else if (location.hash === "#mail-entries") { showTab("search"); openMail(); }
 else if (location.hash.startsWith("#author-")) { const id = decodeURIComponent(location.hash.slice(8)); showTab("search"); openEditAuthor(id); }
 else if (location.hash.startsWith("#edit-")) { const key = decodeURIComponent(location.hash.slice(6)); showTab("search"); openEdit(key); }
 else showTab(location.hash.slice(1) || "search");

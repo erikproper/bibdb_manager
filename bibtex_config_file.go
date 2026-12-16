@@ -124,6 +124,10 @@ type TBibTeXFolders struct {
 	// "bibliography" (ai_lukani.go): the AIs are then asked through Lukani. Absent: they
 	// are started here. Never that of another library: its proposals would go there.
 	AIToolSet string `json:"ai_tool_set,omitempty"`
+	// MailDrafts is where "Prepare e-mail" puts its drafts (Erik, 2026-12-16; mail_draft.go):
+	// {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts",
+	// "from": "…"}. No login here: that is in servers_file. Absent: no e-mails.
+	MailDrafts *TMailDrafts `json:"mail_drafts,omitempty"`
 }
 
 var (
@@ -312,6 +316,7 @@ func loadBibTeXFolders(settingsPath string) {
 		needsWrite = true
 	}
 	notifyBy = f.Notify
+	mailDrafts = f.MailDrafts
 	nrOfBackups = defaultNrOfBackups
 	if f.NrOfBackups != nil {
 		nrOfBackups = *f.NrOfBackups
