@@ -279,6 +279,7 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 		"pdfInBrowser": pdfsInBrowser(),
 		"question":     question,
 		"notify":       notice,
+		"lukani":       aiCustomer.onLukani(),
 	})
 }
 

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -137,4 +139,46 @@ func TestAIOnLukani(t *testing.T) {
 	} {
 		bus.Remove(topic) //nolint:errcheck
 	}
+}
+
+// TestLukaniReached: the web UI's sign follows a broker that goes away and comes back;
+// skipped without mosquitto. The broker is the test's own.
+func TestLukaniReached(t *testing.T) {
+	program, err := exec.LookPath("mosquitto")
+	if err != nil {
+		if program = "/opt/homebrew/sbin/mosquitto"; !FileExists(program) {
+			t.Skip("no mosquitto")
+		}
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	os.MkdirAll(home+"/.config/lukani", 0o700)                                                                 //nolint:errcheck
+	os.WriteFile(home+"/.config/lukani/local-broker.json", []byte(`{"host":"127.0.0.1","port":18853}`), 0o600) //nolint:errcheck
+	os.WriteFile(home+"/broker.conf", []byte("listener 18853 127.0.0.1\nallow_anonymous true\n"), 0o600)       //nolint:errcheck
+	broker := func() *exec.Cmd {
+		c := exec.Command(program, "-c", home+"/broker.conf")
+		if err := c.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := &TAICustomer{environment: "test"}
+	reaches := func(want bool) {
+		t.Helper()
+		for start := time.Now(); time.Since(start) < 45*time.Second; time.Sleep(200 * time.Millisecond) {
+			if c.look(); c.onLukani() == want {
+				return
+			}
+		}
+		t.Fatalf("reached: %v, want %v", !want, want)
+	}
+	reaches(false)
+	first := broker()
+	reaches(true)
+	first.Process.Kill() //nolint:errcheck
+	first.Wait()         //nolint:errcheck
+	reaches(false)
+	second := broker()
+	defer second.Process.Kill() //nolint:errcheck
+	reaches(true)
 }

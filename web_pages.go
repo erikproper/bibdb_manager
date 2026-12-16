@@ -37,7 +37,9 @@ header .logo { width: 32px; height: 32px; flex: none; align-self: center; margin
                box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 header .title { font-size: 20px; font-weight: 400; white-space: nowrap; }
 header .ver { font-size: 12px; opacity: .75; white-space: nowrap; }
-header .lukani { width: 36px; height: 36px; flex: none; margin: 6px 0 0 -8px; position: relative; top: 1px; } /* the ring stands on the text's baseline */
+header .lukani { width: 32px; height: 32px; flex: none; align-self: center; margin-left: -8px; border-radius: 7px; /* a tile as .logo */
+                 box-sizing: border-box; padding: 3px; background: #fff; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
+header .lukani.off { filter: grayscale(1); opacity: .45; } /* not connected to Lukani */
 header .conn { margin-left: auto; font-size: 13px; } /* pushes the version to the far right */
 header .led { display: inline-block; margin: 0 0 0 7px; vertical-align: 0; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok);
               box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
@@ -301,7 +303,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
   </nav>
   <span class="conn" id="conn"></span>
   <span class="ver" title="bibdb_manager version">{{.Version}}</span>
-  <img class="lukani" src="{{.LukaniLogo}}" alt="Lukani" title="Lukani">
+  <img class="lukani off" id="lukani" src="{{.LukaniLogo}}" alt="Lukani" title="Not connected to Lukani">
 </header>
 <div id="banner"></div>
 <main>
@@ -703,11 +705,16 @@ const questionAlert = (() => {
 })();
 let seenProposals = 0; // open proposals at the last poll
 let seenSuspects = -1; // open suspects at the last poll (-1: none seen yet)
+function showLukani(on) { // its logo: in colour when the service is connected to it
+  $("lukani").classList.toggle("off", !on);
+  $("lukani").title = on ? "Connected to Lukani" : "Not connected to Lukani";
+}
 let pdfInBrowser = false; // "Open the PDF" shows it in a browser tab (the service's pdf_viewer setting)
 async function pollState() {
   let st;
-  try { st = await get("/api/state", "json"); } catch (e) { lost(e); $("led").className = "led"; $("led").style.background = "var(--muted)"; $("led").title = "no connection"; return; }
+  try { st = await get("/api/state", "json"); } catch (e) { lost(e); showLukani(false); $("led").className = "led"; $("led").style.background = "var(--muted)"; $("led").title = "no connection"; return; }
   $("led").style.background = "";
+  showLukani(!!st.lukani);
   const tabBtn = document.querySelector('.tabs button[data-tab="dialogue"]');
   // The Dialogue tab's light (red, blinking): the current job waits for an answer,
   // wherever it was started; or the library could not load without one.

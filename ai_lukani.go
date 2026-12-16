@@ -41,7 +41,7 @@ import (
 )
 
 const (
-	aiWorkersEvery  = 30 * time.Second // how often to look which AIs stand ready
+	aiWorkersEvery  = 10 * time.Second // how often to look which AIs stand ready, and whether Lukani is there
 	aiLukaniTimeout = time.Hour        // an order may wait its turn behind others
 	aiUsageWithin   = 300 * time.Millisecond
 )
@@ -61,6 +61,7 @@ type TAICustomer struct {
 	workers []string        // those that stood ready at the last look
 	reports []usage.TReport // what was left of their limits then
 	down    bool            // the last look failed (logged once per outage)
+	reached bool            // the last look reached Lukani
 }
 
 // aiCustomer is the service's customer; nil (the AIs are started here) elsewhere.
@@ -74,9 +75,10 @@ func followAIWorkers() {
 	}
 }
 
-// look asks Lukani which AIs stand ready now, connecting first when needed.
+// look asks Lukani which AIs stand ready now, connecting first when needed. It looks for a
+// library without a tool set too: whether Lukani is reached shows in the web UI's bar.
 func (c *TAICustomer) look() {
-	if c == nil || aiToolSetSetting == "" {
+	if c == nil {
 		return
 	}
 	c.connecting.Lock()
@@ -84,10 +86,20 @@ func (c *TAICustomer) look() {
 	workers, reports, err := c.ask()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err != nil && !c.down {
+	if err != nil && !c.down && aiToolSetSetting != "" {
 		fmt.Fprintf(os.Stderr, "%s  Lukani's AIs cannot be reached: %v\n", time.Now().Format(time.DateTime), err)
 	}
-	c.workers, c.reports, c.down = workers, reports, err != nil
+	c.workers, c.reports, c.down, c.reached = workers, reports, err != nil, err == nil
+}
+
+// onLukani tells whether the service reached Lukani at its last look.
+func (c *TAICustomer) onLukani() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reached
 }
 
 // ask connects when needed, and asks who stands ready, and what is left of the limits

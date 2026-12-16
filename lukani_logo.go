@@ -7,7 +7,9 @@
  *
  * Lukani's logo, at the far right of the web UI's bar (Erik, 2026-12-15). lukani.svg is
  * a copy of logo/lukani.svg of the lukani project (the ring alone, on a transparent
- * background): a change is made there, and copied.
+ * background): a change is made there, and copied. It stands on a white tile with the
+ * shape of the app's own logo, and is grey while the service is not connected to Lukani
+ * (Erik, 2026-12-16).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
