@@ -23,6 +23,7 @@ package main
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var reUnicodeCommand = regexp.MustCompile(`\\unicode\{(x?[0-9A-Fa-f]+)\}`)
@@ -54,6 +55,34 @@ func unicodeCommandsToText(s string) string {
 		}
 		return m
 	})
+}
+
+var reTeXWordCommand = regexp.MustCompile(`\\[a-zA-Z]+`)
+
+// nameScripts tells whether name has Latin letters, and letters of another script
+// (Chinese, Arabic, Cyrillic, ...).
+func nameScripts(name string) (latin, other bool) {
+	text := reTeXWordCommand.ReplaceAllString(unicodeCommandsToText(name), "")
+	for _, r := range text {
+		switch {
+		case !unicode.IsLetter(r) || unicode.Is(unicode.Common, r):
+		case unicode.Is(unicode.Latin, r):
+			latin = true
+		default:
+			other = true
+		}
+	}
+	return latin, other
+}
+
+// challengerInOtherScript tells whether challenger is wholly in another script while
+// current is in Latin letters: no challenge to it (Erik, 2026-12-16: ORCID's
+// "\unicode{27754}, \unicode{27915}\unicode{26519}" for Wang, Yanglin). A name with both
+// ("Wang (\unicode{27754})") is not clearly one, and still asked about.
+func challengerInOtherScript(current, challenger string) bool {
+	latin, other := nameScripts(current)
+	challengerLatin, challengerOther := nameScripts(challenger)
+	return latin && !other && challengerOther && !challengerLatin
 }
 
 // Accent commands in one form, the Unicode map's (Erik, 2026-12-07: {\k a} and {\k{a}} made

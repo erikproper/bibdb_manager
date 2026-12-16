@@ -36,3 +36,28 @@ func TestCanonicalAccents(t *testing.T) {
 		}
 	}
 }
+
+// A name wholly in another script is no challenge to one in Latin letters.
+func TestChallengerInOtherScript(t *testing.T) {
+	for _, c := range []struct {
+		current, challenger string
+		want                bool
+	}{
+		{"Wang, Yanglin", `\unicode{27754}, \unicode{27915}\unicode{26519}`, true},
+		{`{\'S}wi{\k{a}}tek, Jerzy`, "汪, 洋林", true},
+		{"Ivanov, Ivan", `\unicode{1048}\unicode{1074}`, true},
+		{"Wang, Yanglin", `Wang, Yanglin (\unicode{27754})`, false},
+		{"Swiatek, Jerzy", `{\'S}wi\unicode{261}tek, Jerzy`, false},
+		{`\unicode{27754}, \unicode{27915}`, `\unicode{27754}, \unicode{26519}`, false},
+		{`\unicode{27754}, \unicode{27915}`, "Wang, Yanglin", false},
+		{"Wang, Yanglin", "", false},
+	} {
+		if got := challengerInOtherScript(c.current, c.challenger); got != c.want {
+			t.Errorf("challengerInOtherScript(%q, %q) = %v", c.current, c.challenger, got)
+		}
+	}
+	// The case that was asked: ORCID's Chinese declared name made the surname look wrong.
+	if !creditNameMatches("Wang, Yanglin", "Yanglin Wang") || declaredNameHasDifferentSurname("Wang, Yanglin", "") {
+		t.Error("without its declared name the credit-name still challenges")
+	}
+}

@@ -671,6 +671,15 @@ func (l *TBibTeXLibrary) resolveNamePair(key, field string, namePos, nameTotal, 
 	currentORCID := l.contributorORCID(currentName)
 	challengerORCID := l.contributorORCID(challengerName)
 
+	// A name in another script never replaces one in Latin letters, and is not asked about.
+	if challengerInOtherScript(currentName, challengerName) {
+		same := currentORCID != "" && currentORCID == challengerORCID
+		if same {
+			l.AddNameForm(currentName, challengerName)
+		}
+		return currentName, false, same
+	}
+
 	// When both ORCIDs are known, auto-resolve without prompting.
 	if currentORCID != "" && challengerORCID != "" {
 		if currentORCID == challengerORCID {

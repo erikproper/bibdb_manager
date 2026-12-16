@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.380"
+const AppVersion = "30.381"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4013,6 +4013,15 @@ func doEnrichOrcidProfilesCore() {
 			continue
 		}
 
+		// A name in another script is kept as a name form (below), but is no challenge to
+		// one in Latin letters, nor a sign that its surname is wrong.
+		if challengerInOtherScript(contrib.Name, person.DeclaredName) {
+			person.DeclaredName, passportNatural, inferredName = "", "", ""
+		}
+		if challengerInOtherScript(contrib.Name, person.CreditName) {
+			person.CreditName, swappedCredit, inferredName = "", "", ""
+		}
+
 		// Determine credit-name and declared-name status BEFORE registering new aliases
 		// so the "was it already explicitly mapped?" signal is not contaminated by this run.
 		//
@@ -4083,15 +4092,14 @@ func doEnrichOrcidProfilesCore() {
 		}
 
 		// Contributor has no DBLP key — fall through to challenge logic.
-		if matchedOnly {
-			skipped++
-			continue
-		}
-
 		if person.CreditName == "" {
 			// No credit-name to challenge with — mark as seen so this ORCID does not
 			// recur as homework.  We still registered any declared-name aliases above.
 			upsertORCIDSeen(p.id, p.orcid, currentSeen)
+			continue
+		}
+		if matchedOnly {
+			skipped++
 			continue
 		}
 		_, ambiguous := Library.AmbiguousNameToContributorIDs[person.CreditName]
