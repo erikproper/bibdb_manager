@@ -130,6 +130,27 @@ func (l *TBibTeXLibrary) getLineage(key, field string) TLineageRecord {
 	return rec
 }
 
+// fieldRemovedByHand reports whether field of entry key is empty because someone
+// removed its value by hand (doEditEntry): nothing fills it again but another edit.
+func (l *TBibTeXLibrary) fieldRemovedByHand(key, field string) bool {
+	rec, ok := l.LineageMap[key][field]
+	return ok && rec.Edited && rec.Value == "" && l.EntryFieldValueity(key, field) == ""
+}
+
+// recordEditByHand records that field of entry key, which source supplied before the
+// edit ("" when unknown), was changed or removed by hand: the source's next update
+// keeps the edit. A removal on an entry of DBLP is recorded also when the source of
+// the old value is unknown, as DBLP may give the field.
+func (l *TBibTeXLibrary) recordEditByHand(key, field, source string) {
+	value := l.EntryFieldValueity(key, field)
+	if source == "" && value == "" && l.EntryFieldValueity(key, DBLPField) != "" {
+		source = "dblp"
+	}
+	if source != "" {
+		l.setLineage(key, field, value, source, true)
+	}
+}
+
 // setLineage records that value is field's current content and attributes it to
 // source (edited = the user deliberately chose it over a competing offer from
 // source). Every resolution outcome should call this for the value it adopts —

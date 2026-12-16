@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.391"
+const AppVersion = "30.392"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2226,7 +2226,11 @@ func doSetField(args []string) {
 		if len(args) >= 3 {
 			value = args[2]
 		}
+		source := Library.LineageMap[key][args[1]].Source
 		setFieldByHand(key, args[1], value)
+		if args[1] != EntryTypeField {
+			Library.recordEditByHand(key, args[1], source)
+		}
 		bibEntriesModified = true
 	}
 }
@@ -2318,11 +2322,11 @@ func doEditEntry(args []string) {
 	if edit.Source == "" {
 		// A field a source supplied, changed or removed by hand, is a deliberate
 		// divergence from that source: its next update keeps the edit, unless the
-		// source itself changes the value (Erik, 2026-12-13: an editor DBLP gives a
-		// multi-author book, removed, would have come back).
+		// source itself changes the value; a removed field stays removed (Erik,
+		// 2026-12-13 and 16: the editor DBLP gives a multi-author book came back).
 		for _, f := range fields {
-			if src := sourceBefore[f]; src != "" && f != "entrytype" {
-				Library.setLineage(key, f, Library.EntryFieldValueity(key, f), src, true)
+			if f != "entrytype" {
+				Library.recordEditByHand(key, f, sourceBefore[f])
 			}
 		}
 	}

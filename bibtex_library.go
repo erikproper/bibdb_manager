@@ -863,6 +863,8 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 				currentRec := l.getLineage(target, regularField)
 				var merged string
 				switch {
+				case targetVal == "" && l.fieldRemovedByHand(target, regularField):
+					merged = targetVal // removed by hand: it stays removed
 				case targetVal == "" && sourceVal != "" &&
 					max(lineagePriorityOf(challengeSource), lineagePriorityOf(l.getLineage(source, regularField).Source)) < lineagePriorityOf(currentRec.Source):
 					// A higher-priority source (e.g. DBLP) already recorded this field as

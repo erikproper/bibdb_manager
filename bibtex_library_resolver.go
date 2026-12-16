@@ -954,6 +954,11 @@ func (l *TBibTeXLibrary) MaybeResolveFieldValue(key, challengeKey, field, challe
 		if challenge == "" {
 			return ""
 		}
+		// Removed by hand: it stays removed (Erik, 2026-12-16: the editor DBLP gives a
+		// multi-author book came back at each DBLP update).
+		if l.fieldRemovedByHand(key, field) {
+			return ""
+		}
 		challengeSource := sourceFromChallengeKey(challengeKey)
 		if challengeSource != "" {
 			// Known-authoritative external source filling an empty field: accept silently.
