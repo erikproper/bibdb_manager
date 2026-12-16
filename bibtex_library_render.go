@@ -18,7 +18,11 @@ package main
 import (
 	"fmt"
 	stdlib_html "html"
+	"regexp"
 	"strings"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // renderNonExportFields is the set of fields omitted from -render_as_bibtex output.
@@ -71,114 +75,52 @@ func applyTeXCommand(s, cmd, openTag, closeTag string) string {
 	return s
 }
 
-// texAccentPairs maps TeX accent sequences to Unicode characters.
-// Two-brace forms (e.g. {\'{e}}) are listed before one-brace forms ({\'e})
-// so the longer match is replaced first.
-var texAccentPairs [][2]string
-
-func init() {
-	// grave accent (\`) cannot appear in raw string literals; build via concatenation.
-	gr := func(l string) string { return "{\\" + "`" + l + "}" }
-	gr2 := func(l string) string { return "{\\" + "`{" + l + "}}" }
-
-	texAccentPairs = [][2]string{
-		// Acute (')
-		{`{\'{a}}`, "á"}, {`{\'a}`, "á"},
-		{`{\'{e}}`, "é"}, {`{\'e}`, "é"},
-		{`{\'{\i}}`, "í"}, {`{\'\i}`, "í"},
-		{`{\'{o}}`, "ó"}, {`{\'o}`, "ó"},
-		{`{\'{u}}`, "ú"}, {`{\'u}`, "ú"},
-		{`{\'{y}}`, "ý"}, {`{\'y}`, "ý"},
-		{`{\'{A}}`, "Á"}, {`{\'A}`, "Á"},
-		{`{\'{E}}`, "É"}, {`{\'E}`, "É"},
-		{`{\'{I}}`, "Í"}, {`{\'I}`, "Í"},
-		{`{\'{O}}`, "Ó"}, {`{\'O}`, "Ó"},
-		{`{\'{U}}`, "Ú"}, {`{\'U}`, "Ú"},
-		{`{\'{Y}}`, "Ý"}, {`{\'Y}`, "Ý"},
-		{`{\'{c}}`, "ć"}, {`{\'c}`, "ć"},
-		{`{\'{C}}`, "Ć"}, {`{\'C}`, "Ć"},
-		{`{\'{n}}`, "ń"}, {`{\'n}`, "ń"},
-		{`{\'{N}}`, "Ń"}, {`{\'N}`, "Ń"},
-		{`{\'{s}}`, "ś"}, {`{\'s}`, "ś"},
-		{`{\'{S}}`, "Ś"}, {`{\'S}`, "Ś"},
-		{`{\'{z}}`, "ź"}, {`{\'z}`, "ź"},
-		{`{\'{Z}}`, "Ź"}, {`{\'Z}`, "Ź"},
-		// Grave (`)
-		{gr2("a"), "à"}, {gr("a"), "à"},
-		{gr2("e"), "è"}, {gr("e"), "è"},
-		{gr2("\\i"), "ì"}, {gr("\\i"), "ì"},
-		{gr2("o"), "ò"}, {gr("o"), "ò"},
-		{gr2("u"), "ù"}, {gr("u"), "ù"},
-		{gr2("A"), "À"}, {gr("A"), "À"},
-		{gr2("E"), "È"}, {gr("E"), "È"},
-		{gr2("I"), "Ì"}, {gr("I"), "Ì"},
-		{gr2("O"), "Ò"}, {gr("O"), "Ò"},
-		{gr2("U"), "Ù"}, {gr("U"), "Ù"},
-		// Circumflex (^)
-		{`{\^{a}}`, "â"}, {`{\^a}`, "â"},
-		{`{\^{e}}`, "ê"}, {`{\^e}`, "ê"},
-		{`{\^{\i}}`, "î"}, {`{\^\i}`, "î"},
-		{`{\^{o}}`, "ô"}, {`{\^o}`, "ô"},
-		{`{\^{u}}`, "û"}, {`{\^u}`, "û"},
-		{`{\^{A}}`, "Â"}, {`{\^A}`, "Â"},
-		{`{\^{E}}`, "Ê"}, {`{\^E}`, "Ê"},
-		{`{\^{I}}`, "Î"}, {`{\^I}`, "Î"},
-		{`{\^{O}}`, "Ô"}, {`{\^O}`, "Ô"},
-		{`{\^{U}}`, "Û"}, {`{\^U}`, "Û"},
-		// Umlaut (")
-		{`{\"{a}}`, "ä"}, {`{\"a}`, "ä"},
-		{`{\"{e}}`, "ë"}, {`{\"e}`, "ë"},
-		{`{\"{\i}}`, "ï"}, {`{\"\i}`, "ï"},
-		{`{\"{o}}`, "ö"}, {`{\"o}`, "ö"},
-		{`{\"{u}}`, "ü"}, {`{\"u}`, "ü"},
-		{`{\"{y}}`, "ÿ"}, {`{\"y}`, "ÿ"},
-		{`{\"{A}}`, "Ä"}, {`{\"A}`, "Ä"},
-		{`{\"{E}}`, "Ë"}, {`{\"E}`, "Ë"},
-		{`{\"{I}}`, "Ï"}, {`{\"I}`, "Ï"},
-		{`{\"{O}}`, "Ö"}, {`{\"O}`, "Ö"},
-		{`{\"{U}}`, "Ü"}, {`{\"U}`, "Ü"},
-		{`{\"{Y}}`, "Ÿ"}, {`{\"Y}`, "Ÿ"},
-		// Tilde (~)
-		{`{\~{a}}`, "ã"}, {`{\~a}`, "ã"},
-		{`{\~{n}}`, "ñ"}, {`{\~n}`, "ñ"},
-		{`{\~{o}}`, "õ"}, {`{\~o}`, "õ"},
-		{`{\~{A}}`, "Ã"}, {`{\~A}`, "Ã"},
-		{`{\~{N}}`, "Ñ"}, {`{\~N}`, "Ñ"},
-		{`{\~{O}}`, "Õ"}, {`{\~O}`, "Õ"},
-		// Cedilla (\c)
-		{`{\c{c}}`, "ç"}, {`{\c c}`, "ç"},
-		{`{\c{C}}`, "Ç"}, {`{\c C}`, "Ç"},
-		{`{\c{s}}`, "ş"}, {`{\c s}`, "ş"},
-		{`{\c{S}}`, "Ş"}, {`{\c S}`, "Ş"},
-		// Ring (\r)
-		{`{\r{a}}`, "å"}, {`{\r a}`, "å"},
-		{`{\r{A}}`, "Å"}, {`{\r A}`, "Å"},
-		// Caron (\v)
-		{`{\v{c}}`, "č"}, {`{\v c}`, "č"},
-		{`{\v{C}}`, "Č"}, {`{\v C}`, "Č"},
-		{`{\v{s}}`, "š"}, {`{\v s}`, "š"},
-		{`{\v{S}}`, "Š"}, {`{\v S}`, "Š"},
-		{`{\v{z}}`, "ž"}, {`{\v z}`, "ž"},
-		{`{\v{Z}}`, "Ž"}, {`{\v Z}`, "Ž"},
-		{`{\v{n}}`, "ň"}, {`{\v n}`, "ň"},
-		{`{\v{N}}`, "Ň"}, {`{\v N}`, "Ň"},
-		// Macron (\=) — also matched bare (no enclosing braces), unlike the other
-		// accent categories above: \= is commonly written unbraced mid-word (e.g.
-		// "J\=anis"), and the bare form is a substring of the braced ones anyway
-		// (harmless either order — leftover braces are stripped unconditionally
-		// at the end of texToHTML).
-		{`{\={a}}`, "ā"}, {`{\=a}`, "ā"}, {`\=a`, "ā"},
-		{`{\={e}}`, "ē"}, {`{\=e}`, "ē"}, {`\=e`, "ē"},
-		{`{\={\i}}`, "ī"}, {`{\=\i}`, "ī"}, {`\=\i`, "ī"},
-		{`{\={o}}`, "ō"}, {`{\=o}`, "ō"}, {`\=o`, "ō"},
-		{`{\={u}}`, "ū"}, {`{\=u}`, "ū"}, {`\=u`, "ū"},
-		{`{\={A}}`, "Ā"}, {`{\=A}`, "Ā"}, {`\=A`, "Ā"},
-		{`{\={E}}`, "Ē"}, {`{\=E}`, "Ē"}, {`\=E`, "Ē"},
-		{`{\={I}}`, "Ī"}, {`{\=I}`, "Ī"}, {`\=I`, "Ī"},
-		{`{\={O}}`, "Ō"}, {`{\=O}`, "Ō"}, {`\=O`, "Ō"},
-		{`{\={U}}`, "Ū"}, {`{\=U}`, "Ū"}, {`\=U`, "Ū"},
-	}
+// texCombining are the Unicode combining marks of the TeX accent commands.
+var texCombining = map[string]string{
+	"`": "\u0300", "'": "\u0301", "^": "\u0302", "~": "\u0303", "=": "\u0304", ".": "\u0307", `"`: "\u0308",
+	"u": "\u0306", "r": "\u030A", "H": "\u030B", "v": "\u030C", "d": "\u0323", "c": "\u0327", "k": "\u0328", "b": "\u0331",
 }
+
+// The accent commands: those named by a sign (\'e, \'{e}, \'\i, \'{\i}), and those named by a
+// letter, which need a brace, a space or a command after them (\u{g}, \u g, \u\i). Braces
+// around the whole are taken off later, with the others.
+var (
+	texSignAccent   = regexp.MustCompile("\\\\([`'^~=.\"])" + `(?:\{\\?([A-Za-zıȷ])\}|\\([ij])|([A-Za-zıȷ]))`)
+	texLetterAccent = regexp.MustCompile(`\\([urHvdckb])(?:\s*\{\\?([A-Za-zıȷ])\}|\s*\\([ij])|\s+([A-Za-zıȷ]))`)
+)
+
+// texAccents replaces TeX's accented letters by the characters themselves.
+func texAccents(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	for _, re := range []*regexp.Regexp{texSignAccent, texLetterAccent} {
+		s = re.ReplaceAllStringFunc(s, func(m string) string {
+			p := re.FindStringSubmatch(m)
+			letter := p[2] + p[3] + p[4]
+			switch letter {
+			case "ı":
+				letter = "i"
+			case "ȷ":
+				letter = "j"
+			}
+			out := norm.NFC.String(letter + texCombining[p[1]])
+			if p[4] != "" && utf8.RuneCountInString(out) > 1 { // no such letter: a quote, as in \"Neo\"
+				return m
+			}
+			return out
+		})
+	}
+	return s
+}
+
+// texLetters are the TeX commands for letters of their own; texLetterCommand matches them,
+// with the {} or the space that ends them.
+var (
+	texLetters = map[string]string{"ss": "ß", "ae": "æ", "AE": "Æ", "oe": "œ", "OE": "Œ", "aa": "å", "AA": "Å", "o": "ø", "O": "Ø",
+		"i": "ı", "j": "ȷ", "l": "ł", "L": "Ł", "dh": "ð", "DH": "Ð", "th": "þ", "TH": "Þ", "dj": "đ", "DJ": "Đ", "ng": "ŋ", "NG": "Ŋ"}
+	texLetterCommand = regexp.MustCompile(`\\(ss|ae|AE|oe|OE|aa|AA|dh|DH|th|TH|dj|DJ|ng|NG|o|O|i|j|l|L)(?:\{\}|\b ?)`)
+)
 
 // htmlEncodeNonASCII replaces every non-ASCII rune with a decimal numeric
 // character reference (&#N;) so the output is safe regardless of the page
@@ -221,37 +163,21 @@ func texToHTML(s string) string {
 	s = applyTeXCommand(s, `\textbf`, "<strong>", "</strong>")
 	s = applyTeXCommand(s, `\texttt`, "<code>", "</code>")
 
-	// Accented characters (two-brace forms first, must run before ~ → &nbsp;)
-	for _, p := range texAccentPairs {
-		s = strings.ReplaceAll(s, p[0], p[1])
-	}
+	// Accented characters (before ~ → &nbsp;: \~a)
+	s = texAccents(s)
 
 	// Standalone ~ is a TeX non-breaking space tie; replace after accent pairs so
 	// {\~a}, {\~o} etc. are already consumed and can't be corrupted here.
 	s = strings.ReplaceAll(s, "~", "&nbsp;")
 
-	// Special letter sequences (handle before brace removal)
-	s = strings.ReplaceAll(s, `{\ss}`, "ß")
-	s = strings.ReplaceAll(s, `{\ae}`, "æ")
-	s = strings.ReplaceAll(s, `{\AE}`, "Æ")
-	s = strings.ReplaceAll(s, `{\oe}`, "œ")
-	s = strings.ReplaceAll(s, `{\OE}`, "Œ")
-	s = strings.ReplaceAll(s, `{\aa}`, "å")
-	s = strings.ReplaceAll(s, `{\AA}`, "Å")
-	s = strings.ReplaceAll(s, `{\o}`, "ø")
-	s = strings.ReplaceAll(s, `{\O}`, "Ø")
-	s = strings.ReplaceAll(s, `{\i}`, "ı")
-	s = strings.ReplaceAll(s, `{\l}`, "ł")
-	s = strings.ReplaceAll(s, `{\L}`, "Ł")
-	s = strings.ReplaceAll(s, `\ss`, "ß")
-	s = strings.ReplaceAll(s, `\ae`, "æ")
-	s = strings.ReplaceAll(s, `\AE`, "Æ")
-	s = strings.ReplaceAll(s, `\oe`, "œ")
-	s = strings.ReplaceAll(s, `\OE`, "Œ")
-	s = strings.ReplaceAll(s, `\aa`, "å")
-	s = strings.ReplaceAll(s, `\AA`, "Å")
-	s = strings.ReplaceAll(s, `\o`, "ø")
-	s = strings.ReplaceAll(s, `\O`, "Ø")
+	// Letters of their own (before brace removal, which would join them to what follows)
+	s = texLetterCommand.ReplaceAllStringFunc(s, func(m string) string {
+		return texLetters[texLetterCommand.FindStringSubmatch(m)[1]]
+	})
+	for _, c := range []string{"ss", "ae", "AE", "oe", "OE", "aa", "AA"} { // not ended, as in "Proze\ssbeherrschung"
+		s = strings.ReplaceAll(s, `\`+c, texLetters[c])
+	}
+	s = strings.ReplaceAll(s, `\relax `, "")
 
 	// Remove remaining TeX protection braces
 	s = strings.ReplaceAll(s, "{", "")
