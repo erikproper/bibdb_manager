@@ -46,9 +46,9 @@ import (
 	"strings"
 	"time"
 
-	"example.com/serverconfig"
 	"github.com/emersion/go-imap"
 	"github.com/emersion/go-imap/client"
+	"github.com/erikproper/serverconfig"
 )
 
 const (

@@ -3,9 +3,9 @@ module example/user/bibdb_manager
 go 1.25.0
 
 require (
-	example.com/serverconfig v0.0.0
 	github.com/emersion/go-imap v1.2.1
 	github.com/erikproper/lukani/go v0.0.0
+	github.com/erikproper/serverconfig v0.0.0
 	github.com/mattn/go-isatty v0.0.20
 	github.com/udhos/equalfile v0.3.0
 	golang.org/x/sys v0.42.0
@@ -32,4 +32,4 @@ require (
 
 replace github.com/erikproper/lukani/go => ../../lukani/go
 
-replace example.com/serverconfig => ../../serverconfig
+replace github.com/erikproper/serverconfig => ../../serverconfig
