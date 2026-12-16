@@ -815,6 +815,13 @@ async function loadProposals() {
   for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
 }
+function proposedPDFRow(p, r, i) { // a PDF that an agent contributes: to open, next to the one the entry has
+  const about = (size, pages) => (size >= 1e6 ? (size / 1e6).toFixed(1) + " MB" : Math.ceil(size / 1e3) + " KB") + (pages ? ", " + pages + (pages === 1 ? " page" : " pages") : "");
+  return '<tr><td><input type="checkbox" data-a="' + i + '"' + ((r.problems || []).length ? "" : " checked") + '></td><td><a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + '</a><br><span class="muted">' + esc(r.title || "") + '</span></td><td class="field">pdf</td><td class="pold">' +
+    (r.old ? '<a href="#" data-show="pdf/' + encodeURIComponent(r.key) + '">Open the present PDF</a><br><span class="muted">' + (p.pdf.old_size ? about(p.pdf.old_size, p.pdf.old_pages) + "; " : "") + 'it goes to the Trash</span>' : '<span class="muted">(none)</span>') +
+    '</td><td class="pnew"><input type="hidden" data-v="' + i + '" value="' + esc(r.new) + '"><a href="#" data-show="proposedpdf/' + encodeURIComponent(p.id) + '">Open the proposed PDF</a><br><span class="muted">' + esc(p.pdf.name) + ", " + about(p.pdf.size, p.pdf.pages) +
+    (p.pdf.checks || []).map((c) => "<br>" + esc(c)).join("") + "</span>" + ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
+}
 function proposalHTML(p) {
   const rows = p.rows.map((r, i) => {
     const long = r.field === "abstract" || (r.new || "").length > 80 || (r.old || "").length > 80;
@@ -822,6 +829,7 @@ function proposalHTML(p) {
     const lines = Math.min(24, Math.max(4, Math.ceil((r.new || "").length / 90) + 1));
     const input = long ? '<textarea rows="' + lines + '" data-v="' + i + '">' + esc(r.new) + "</textarea>" : '<input type="text" data-v="' + i + '" value="' + esc(r.new) + '">';
     const usable = r.key || p.new_entry || p.table;
+    if (p.pdf) return proposedPDFRow(p, r, i);
     return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (usable && !(r.problems || []).length ? " checked" : "") + (usable ? "" : " disabled") + "></td>" +
       "<td>" + (p.table ? esc(p.table.title) : r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry || p.table ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
       '<td class="field">' + esc(r.field) + '</td><td class="pold' + (long ? " long" : "") + '">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + '</td><td class="pnew' + (long ? " long" : "") + '">' + input +
@@ -830,12 +838,18 @@ function proposalHTML(p) {
   return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
     (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
-    '<table class="list"><tr><th></th><th>' + (p.table ? "table" : "entry") + '</th><th>' + (p.table ? "key" : "field") + '</th><th>now</th><th>proposed (you may adjust it)</th></tr>' + rows + "</table>" +
+    '<table class="list"><tr><th></th><th>' + (p.table ? "table" : "entry") + '</th><th>' + (p.table ? "key" : "field") + '</th><th>now</th><th>proposed' + (p.pdf ? "" : " (you may adjust it)") + '</th></tr>' + rows + "</table>" +
     '<div class="pbar"><button class="action" data-do="apply"' + (p.state !== "open" ? " disabled" : "") + '>Apply the ticked rows</button><button class="plain" data-do="reject">Reject all</button><span class="muted pmsg">' + (p.state === "applying" ? "Applying…" : "") + "</span></div></div>";
 }
 function wireProposal(el) {
   const id = el.dataset.id, say = (m) => { el.querySelector(".pmsg").textContent = m; };
   for (const a of el.querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
+  for (const a of el.querySelectorAll("[data-show]")) a.onclick = async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const url = BASE + "/" + a.dataset.show;
+    if (pdfInBrowser) { window.open(url, "_blank", "noopener"); return; }
+    try { const r = await fetch(url, { method: "POST" }); say(r.ok ? "Opened." : "Could not open it (" + r.status + ")."); } catch (err) { lost(err); }
+  };
   el.querySelector('[data-do="reject"]').onclick = () => proposalPost(id, "reject", null, say);
   el.querySelector('[data-do="apply"]').onclick = () => {
     const rows = [...el.querySelectorAll("[data-a]")].map((c) => ({ accept: c.checked, value: el.querySelector('[data-v="' + c.dataset.a + '"]').value }));

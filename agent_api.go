@@ -65,6 +65,7 @@ type TAgentArgs struct {
 	From      int    `json:"from,omitempty"` // pdf_text: first page (1-based)
 	To        int    `json:"to,omitempty"`   // pdf_text: last page
 	OCR       bool   `json:"ocr,omitempty"`  // pdf_text: OCR the pages without readable text
+	File      string `json:"file,omitempty"` // propose_pdf: the PDF, on this machine
 
 	ID       string            `json:"id,omitempty"` // proposal: which one
 	Reason   string            `json:"reason,omitempty"`
@@ -115,6 +116,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"pdf_text":           agentPDFText,
 	"pdf":                agentPDF,
 	"propose":            agentPropose,
+	"propose_pdf":        agentProposePDF,
 	"proposal":           agentProposal,
 	"report_suspect":     agentReportSuspect,
 	"suspects":           agentSuspects,

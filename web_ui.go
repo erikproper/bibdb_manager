@@ -156,6 +156,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/selstates", w.handleSelStates)
 	mux.HandleFunc(prefix+"/api/select/", w.handleSelect)
 	mux.HandleFunc(prefix+"/pdf/", w.handlePDF)
+	mux.HandleFunc(prefix+"/proposedpdf/{id}", w.handleProposedPDF)
 	mux.HandleFunc(prefix+"/api/pdfup/", w.handlePDFUpload)
 	mux.HandleFunc(prefix+"/api/pdfremove/", w.handlePDFRemove)
 	mux.HandleFunc(prefix+"/api/pdfundo/", w.handlePDFUndo)
@@ -785,10 +786,20 @@ func (w *TWebUI) handlePDF(rw http.ResponseWriter, r *http.Request) {
 		http.NotFound(rw, r)
 		return
 	}
-	if r.Method == http.MethodGet { // shown in the browser (pdfsInBrowser)
+	showPDF(rw, r, path)
+}
+
+// showPDF shows a PDF in the browser (GET), or opens it with the OS's viewer (POST).
+func showPDF(rw http.ResponseWriter, r *http.Request, path string) {
+	switch r.Method {
+	case http.MethodGet: // shown in the browser (pdfsInBrowser)
 		rw.Header().Set("Content-Type", "application/pdf")
-		rw.Header().Set("Content-Disposition", `inline; filename="`+key+`.pdf"`)
+		rw.Header().Set("Content-Disposition", `inline; filename="`+filepath.Base(path)+`"`)
 		http.ServeFile(rw, r, path)
+		return
+	case http.MethodPost:
+	default:
+		http.Error(rw, "not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	if err := openWithOS(path); err != nil {

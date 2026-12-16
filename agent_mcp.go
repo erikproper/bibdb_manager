@@ -94,7 +94,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -171,6 +171,13 @@ var mcpTools = []TMCPTool{
 					"value": map[string]any{"type": "string", "description": "the new value; empty removes the field"},
 				}}},
 		}}},
+	{"bib_propose_pdf", "Contribute the PDF of an entry that the library has, from a file. The person looks at it in the web UI's Dialogue tab, next to the PDF that the entry has, if any, and accepts or rejects it; nothing changes until then. Make sure that it is the entry's own version (not a preprint of a published paper, nor the whole volume of a paper), and that your user may have it. Whether the title and the DOI are in its text is checked, and shown. At most 300 MB. For a PDF that you only have the URL of, use bib_propose with the field pdf.",
+		mcpObject(map[string][2]string{
+			"key":      {"string", "global key, alias or old key"},
+			"file":     {"string", "the PDF file: its absolute path on this machine"},
+			"reason":   {"string", "where the PDF comes from (e.g. its URL, or that your user gave it), and why it is the entry's"},
+			"evidence": {"string", "URLs, quotes from its first page"},
+		}, "key", "file", "reason")},
 	{"bib_proposal", "A proposal's state and outcome per row (id), or the recent proposals (no id): open, applied (with what the library stored), rejected, failed or undone.",
 		mcpObject(map[string][2]string{"id": {"string", "the proposal's id (p…); none: the recent ones"}})},
 	{"bib_report_suspect", "File a suspected data error as homework for the owner (shown in the web UI with your evidence), instead of only mentioning it, when you cannot or need not settle it yourself. A fix you are sure of is proposed instead, which the owner can accept at once: two entries you checked are one publication (title, authors, venue, year, DOI) go to bib_propose_merge, a wrong value to bib_propose. Suspects are for e.g. a possible duplicate, a wrong entry type, venue or publisher, a missing field, a preprint superseded by a published version, an eprint that does not match the DOI, swapped given and family names. One the owner decided is not a problem is not filed again (the answer says so). If you know the fix, also propose it with bib_propose.",

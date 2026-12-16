@@ -116,6 +116,7 @@ type TProposal struct {
 	New      *TProposalNew   `json:"new_entry,omitempty"` // a new entry (agent_add_entry.go)
 	Merge    *TProposalMerge `json:"merge,omitempty"`     // a merge (agent_merge.go)
 	Table    *TProposalTable `json:"table,omitempty"`     // rows of a table (agent_table_rows.go)
+	PDF      *TProposalPDF   `json:"pdf,omitempty"`       // a PDF that an agent contributes (agent_propose_pdf.go)
 	Rows     []TProposalRow  `json:"rows"`
 }
 
@@ -141,9 +142,11 @@ func loadProposals() {
 	if json.Unmarshal(data, &proposals) != nil {
 		fmt.Fprintf(os.Stderr, "%s: not readable; proposals start afresh\n", proposalsPath())
 		proposals = nil
+		return
 	}
 	found := false
 	defer func() {
+		dropStrayPDFs()
 		if found {
 			saveProposals()
 		}
@@ -213,7 +216,7 @@ func proposalFoundApplied(p *TProposal) bool {
 	if len(rows) == 0 {
 		return false
 	}
-	stored := readStored(rows)
+	stored := readDone(rows)
 	for i, row := range rows {
 		if stored[i] != row.New {
 			return false
@@ -232,6 +235,7 @@ func proposalFoundApplied(p *TProposal) bool {
 
 // saveProposals writes them, dropping the oldest closed ones (proposalsMu held).
 func saveProposals() {
+	dropProposedPDFs()
 	closed := 0
 	for _, p := range proposals {
 		if p.State != proposalOpen {
@@ -518,6 +522,9 @@ func followMergedRow(ro *sql.DB, row *TProposalRow) bool {
 	if row.Field == "entrytype" {
 		now = st.Type
 	}
+	if row.Field == PDFFileField {
+		now = pdfStateLabel(to)
+	}
 	note := "Proposed for " + row.Key + ", which was merged into " + to + " meanwhile: now for " + to + ", its value there shown as the old one."
 	if now == row.New {
 		note += " It has this value already."
@@ -689,6 +696,22 @@ func readStored(rows []TProposalRow) []string {
 	return out
 }
 
+// readDone is readStored before an apply: for a PDF to store, whether the entry has that
+// very PDF. One with another PDF is not done, as that is replaced. Of a URL the content is
+// not known: done when the entry got a PDF since the proposal.
+func readDone(rows []TProposalRow) []string {
+	out := readStored(rows)
+	for i, row := range rows {
+		if row.Field != PDFFileField || out[i] == "" {
+			continue
+		}
+		if pdfSourceIsURL(out[i]) && row.Old != "" || !pdfSourceIsURL(out[i]) && !sameFileContent(out[i], entryPDFPath(row.Key)) {
+			out[i] = ""
+		}
+	}
+	return out
+}
+
 func (w *TWebUI) applyProposal(rw http.ResponseWriter, id string, accept []bool, values []string) {
 	v, err := proposalSave(id, accept, values)
 	if err != nil && err.status == http.StatusOK { // nothing to change: closed as applied
@@ -746,7 +769,7 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 		chosen, chosenAt = append(chosen, row), append(chosenAt, i)
 	}
 	if plain && len(chosen) > 0 { // a row whose entry holds its value already is done, not stale
-		stored := readStored(chosen)
+		stored := readDone(chosen)
 		var todo []TProposalRow
 		var todoAt, doneAt []int
 		for n, row := range chosen {
@@ -864,6 +887,9 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 				p.Message = "Not applied: see the task's report in the Activity tab."
 				if len(codes) == 0 {
 					p.Message = "Not applied: the entries changed before it could run."
+				}
+				if p.PDF != nil { // its file waits still: it can be tried again
+					p.State = proposalOpen
 				}
 			}
 			saveProposals()
