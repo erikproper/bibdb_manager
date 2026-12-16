@@ -36,11 +36,12 @@ header { position: relative; z-index: 11; /* above a pop-up's overlay: the tabs 
 header .logo { width: 32px; height: 32px; flex: none; align-self: center; margin-right: -12px; border-radius: 7px;
                box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 header .title { font-size: 20px; font-weight: 400; white-space: nowrap; }
-header .ver { font-size: 12px; opacity: .75; white-space: nowrap; }
+header .ver { font-size: 12px; line-height: 12px; opacity: .75; white-space: nowrap; align-self: center; height: 32px; /* as high as the logo: its top in line with it */
+              width: 0; margin-right: -24px; position: relative; top: -2px; } /* no room of its own: above the title, which starts at the same place */
 header .lukani { width: 32px; height: 32px; flex: none; align-self: center; margin-left: -8px; border-radius: 7px; /* a tile as .logo */
                  box-sizing: border-box; padding: 3px; background: #fff; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 header .lukani.off { filter: grayscale(1); opacity: .45; } /* not connected to Lukani */
-header .conn { margin-left: auto; font-size: 13px; } /* pushes the version to the far right */
+header .conn { margin-left: auto; font-size: 13px; } /* pushes Lukani's logo to the far right */
 header .led { display: inline-block; margin: 0 0 0 7px; vertical-align: 0; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok);
               box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
 header .led.busy { background: var(--busy); animation: ledpulse 1s ease-in-out infinite alternate; }
@@ -114,6 +115,10 @@ button.pdf { display: inline-flex; align-items: center; gap: 6px; background: tr
              border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
 
 /* Search */
+.searchtop { flex: none; display: flex; gap: 20px; }
+.searchtop .searchleft { flex: 1; min-width: 0; }
+.searchtop .ticks { flex: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; padding-bottom: 8px; }
+.searchtop .ticks label { white-space: nowrap; cursor: pointer; }
 .searchbar { flex: none; display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
 .searchbar input { flex: 1; }
 select.groupadd { font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px;
@@ -289,6 +294,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
 <body>
 <header>
   <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#03a9f4"/><path d="M5 9.5c3.5-1.8 7.5-1.6 10.4 1.2v14c-2.9-2.6-6.9-2.8-10.4-1.2z" fill="#fff"/><path d="M27 9.5c-3.5-1.8-7.5-1.6-10.4 1.2v14c2.9-2.6 6.9-2.8 10.4-1.2z" fill="#fff"/><path d="M8 13.5h4.5M8 16.5h4.5M8 19.5h4.5M19.5 13.5H24M19.5 16.5H24M19.5 19.5H24" stroke="#03a9f4" stroke-width="1.2" stroke-linecap="round"/></svg>
+  <span class="ver" title="bibdb_manager version">{{.Version}}</span>
   <span class="title">{{.Library}}</span>
   <nav class="tabs" id="tabs">
     <button data-tab="status">Status</button>
@@ -302,7 +308,6 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <button data-tab="stats">Statistics</button>
   </nav>
   <span class="conn" id="conn"></span>
-  <span class="ver" title="bibdb_manager version">{{.Version}}</span>
   <img class="lukani off" id="lukani" src="{{.LukaniLogo}}" alt="Lukani" title="Not connected to Lukani">
 </header>
 <div id="banner"></div>
@@ -417,11 +422,16 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
   <div class="selbar" hidden><b class="selname"></b><span class="selinfo muted"></span>
     <button class="action selsave">Save</button><button class="action selsync">Sync</button><button class="action selgit" hidden title="Commit the .bib and .keys files (only these two) and push them">Git Push</button><button class="action selmatch" hidden>Match DBLP candidates</button><button class="action seldup" hidden>Fix duplicates</button><button class="plain selclose">Close</button>
     <span class="selmsg"></span></div>
-  <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"><label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> include abstracts</label></div>
+  <div class="searchtop"><div class="searchleft">
+  <div class="searchbar"><input type="search" class="q" placeholder="Filter: words from the key, alias, title, authors, editors, year, venue, DOI (empty: all entries)" autocomplete="off"></div>
   <div class="searchinfo"><span class="count muted"></span><button class="toggle selonly" hidden title="Show only the selected entries (green and amber)">Selection</button>
     <select class="groupadd" title="Limit the list to the entries in a group"></select><span class="groupchips" style="display:inline-flex;gap:6px"></span>
     <button class="plain choosecols">Columns…</button><button class="plain resetcols">Default layout</button>
     <span class="muted hint">Click a header to sort, drag it to move, drag its edge to resize. Grey: taken from the crossref parent.</span></div>
+  </div><div class="ticks">
+    <label class="muted" title="Also find the words in the entries' abstracts"><input type="checkbox" class="inabs"> Include abstracts</label>
+    <label class="muted" title="Show a column to tick the entries to merge; those ticked gather in the tray at the bottom"><input type="checkbox" class="defmerge"> Define merge</label>
+  </div></div>
   <div class="gridbox"><table class="grid"><colgroup></colgroup><thead><tr></tr></thead><tbody></tbody></table><div class="loading muted gridmore"></div></div>
 </template>
 <div id="overlay"><div class="modal">
@@ -1504,16 +1514,19 @@ class SearchView {
     const q = (c) => panel.querySelector("." + c);
     this.el = { q: q("q"), count: q("count"), groupadd: q("groupadd"), groupchips: q("groupchips"), gridbox: q("gridbox"),
                 grid: q("grid"), gridmore: q("gridmore"), selbar: q("selbar"), selonly: q("selonly"),
-                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs") };
+                selinfo: q("selinfo"), selmsg: q("selmsg"), selname: q("selname"), inabs: q("inabs"), defmerge: q("defmerge") };
     this.rows = []; this.total = 0; this.gen = 0; this.busy = false; this.query = ""; this.groups = new Set();
     this.only = false; this.started = false; this.seenLayout = -1;
     // The fixed columns, before those of the layout: in a Select tab the selection (tick and
     // copy), and the PDF.
-    // In the Search tab, last (just before the layout's columns, the year first), a tick
-    // per entry for the merge tray (Erik, 2026-12-01).
-    this.fixed = sel ? [["sel", 56], ["pdf", 42]] : grp ? [["member", 56], ["pdf", 42]] : [["pdf", 42], ["merge", 50]];
-    this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
+    // With "Define merge" ticked, last (just before the layout's columns, the year first), a
+    // tick per entry for the merge tray (Erik, 2026-12-01; on request since 2026-12-16).
+    this.setFixed();
     const el = this.el;
+    el.defmerge.addEventListener("change", () => { // for all the search tabs, and kept
+      save("definemerge", el.defmerge.checked);
+      for (const v of Object.values(views)) if (v instanceof SearchView) { v.setFixed(); if (v.started) { v.header(); v.renderRows(0); } }
+    });
     el.gridbox.addEventListener("scroll", () => {
       if (this.rows.length < this.total && el.gridbox.scrollTop + el.gridbox.clientHeight > el.gridbox.scrollHeight - 600) this.fetchRows(false);
     });
@@ -1692,6 +1705,13 @@ class SearchView {
     });
     this.fitWidth();
   }
+  // setFixed sets the fixed columns, with the merge ticks when "Define merge" is ticked.
+  setFixed() {
+    this.merging = !!load("definemerge", false);
+    this.el.defmerge.checked = this.merging;
+    this.fixed = [...(this.sel ? [["sel", 56]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : [])];
+    this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
+  }
   fitWidth() { this.el.grid.style.width = this.opW + layout.cols.reduce((s, c) => s + width(c), 0) + "px"; }
   resizeStart(ev, c, i) {
     ev.preventDefault(); ev.stopPropagation();
@@ -1823,7 +1843,7 @@ class SearchView {
         (r.pdf ? '<button class="rowpdf" data-pdf="' + esc(r.k) + '" title="Open the PDF">' + PDFICON + "</button><span></span>"
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
                : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
-        (this.sel || this.grp ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>"));
+        (!this.merging ? "" : '<td class="op"><input type="checkbox" class="mergetick" title="To merge"' + (mergeTray.entries.includes(r.k) ? " checked" : "") + "></td>"));
       for (const c of layout.cols) {
         const v = r.cells[c] || "";
         html.push("<td" + (r.inh[c] ? ' class="inh"' : "") + ' title="' + esc(v) + '">' + esc(v) + "</td>");
