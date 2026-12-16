@@ -115,10 +115,16 @@ button.pdf { display: inline-flex; align-items: center; gap: 6px; background: tr
              border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
 
 /* Search */
-.searchtop { flex: none; display: flex; gap: 20px; }
+/* The tick boxes: the first level with the top of the highlighted search box, and between them
+   and that box a bar, in the middle, as high as they are (Erik, 2026-12-16). */
+input[type=search]:focus { outline: 2px solid var(--primary); }
+.searchtop { flex: none; display: flex; gap: 21px; }
 .searchtop .searchleft { flex: 1; min-width: 0; }
-.searchtop .ticks { flex: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; padding-bottom: 8px; }
-.searchtop .ticks label { white-space: nowrap; cursor: pointer; }
+.searchtop .ticks { flex: none; align-self: flex-start; position: relative; display: flex; flex-direction: column; gap: 10px;
+                    font-size: 13px; margin: -2px 0 8px; } /* -2px: the highlight */
+.searchtop .ticks::before { content: ""; position: absolute; left: -12px; top: 0; bottom: 0; width: 3px; border-radius: 1.5px; background: var(--border); }
+.searchtop .ticks label { display: flex; align-items: center; gap: 6px; height: 14px; line-height: 14px; white-space: nowrap; cursor: pointer; }
+.searchtop .ticks input { width: 14px; height: 14px; margin: 0; }
 .searchbar { flex: none; display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
 .searchbar input { flex: 1; }
 select.groupadd { font-size: 13px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px;
