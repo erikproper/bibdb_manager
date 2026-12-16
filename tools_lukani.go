@@ -57,7 +57,7 @@ const (
 // lukaniTools are the tools that are offered on Lukani.
 var lukaniTools = map[string]bool{
 	"bib_where": true, "bib_jobs": true, "bib_entry": true, "bib_search": true, "bib_resolve": true, "bib_paper": true,
-	"bib_author": true, "bib_pdf_text": true, "bib_proposal": true, "bib_suspects": true, "bib_other_abstracts": true,
+	"bib_author": true, "bib_pdf_text": true, "bib_pdf": true, "bib_proposal": true, "bib_suspects": true, "bib_other_abstracts": true,
 	"bib_abstract_sources": true, "bib_table": true, "bib_app_problems": true, "bib_dblp": true, "bib_wait": true,
 	"bib_select_keys": true, "bib_sync": true,
 }
@@ -288,7 +288,15 @@ func (s *TService) answerLukani(ctx context.Context, call tools.TCall) (string, 
 	}()
 	select {
 	case o := <-done:
-		return o.text, o.err
+		if o.err != nil || call.Tool != "bib_pdf" {
+			return o.text, o.err
+		}
+		file, text, err := pdfForLukani(o.text)
+		if err != nil {
+			return "", err
+		}
+		call.Attach(file)
+		return text, nil
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}

@@ -151,6 +151,8 @@ var mcpTools = []TMCPTool{
 		mcpObject(map[string][2]string{"folder": {"string", "the paper's folder"}}, "folder")},
 	{"bib_author", "Find authors by (part of) a name, or by contributor id: id, stored name, ORCID, DBLP key, other name forms, number of entries.",
 		mcpObject(map[string][2]string{"name": {"string", "(part of) a name, or a contributor id"}}, "name")},
+	{"bib_pdf", "The PDF of an entry, as a file: for its figures, tables or layout. When the text is enough, use bib_pdf_text, which is much lighter. Answers the file's name, size and title, and where it is. Only look at it: never change the file, and do not pass it on.",
+		mcpObject(map[string][2]string{"key": {"string", "global key, alias or old key"}}, "key")},
 	{"bib_pdf_text", "The text of an entry's PDF, per page (pdftotext; at most 30 pages per call): to check what a cited source says, or to find its abstract. Answers total_pdf_pages (the PDF's page count; a range past it gives fewer or no pages, and says so), and unreadable: the pages without readable text (a scan, or a font whose text cannot be extracted). Ask again for those pages with ocr: true to read them by OCR (slower: a few seconds a page).",
 		mcpObject(map[string][2]string{
 			"key":  {"string", "global key, alias or old key"},
