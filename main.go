@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.402"
+const AppVersion = "30.403"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4696,7 +4696,7 @@ func gracefulQuitWith(code int) {
 	if discardOnQuit {
 		discardOnQuit = false
 		rollbackBibTransaction()
-		messageln("Nothing written: the merge stopped before it was done.")
+		messageln("The merge stopped before it was done: nothing of it is written.")
 		if inServiceJob {
 			endRun(code) // the service closes the write session and loads afresh
 		}

@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -276,6 +277,46 @@ func (l *TBibTeXLibrary) harvestKeyMatch(e TBibTeXEntry) string {
 	return ""
 }
 
+// titlesClearlyDiffer tells whether two titles are not those of one publication: they share
+// less than half of the words of the shorter one. A subtitle left out, another spelling of a
+// word or other markup is no difference; nor is a title that is not there.
+func titlesClearlyDiffer(a, b string) bool {
+	x, y := titleKeywords(a), titleKeywords(b)
+	if len(x) == 0 || len(y) == 0 {
+		return false
+	}
+	joinedX, joinedY := strings.Join(x, ""), strings.Join(y, "")
+	if strings.Contains(joinedX, joinedY) || strings.Contains(joinedY, joinedX) {
+		return false
+	}
+	if len(x) > len(y) {
+		x, y = y, x
+	}
+	shared := 0
+	for _, word := range x {
+		if slices.Contains(y, word) {
+			shared++
+		}
+	}
+	return 2*shared < len(x)
+}
+
+// harvestKeyDoubtful tells whether e may be another publication than match, the library
+// entry its source key stands for: two sources can use one key for different publications
+// (Erik, 2026-12-17: a paper under review was merged into a master's thesis). The same DOI
+// or DBLP key settles it.
+func (l *TBibTeXLibrary) harvestKeyDoubtful(e TBibTeXEntry, match string) bool {
+	if !titlesClearlyDiffer(e.Fields[TitleField], l.EntryFieldValueity(match, TitleField)) {
+		return false
+	}
+	for _, field := range []string{"doi", DBLPField} {
+		if v := e.Fields[field]; v != "" && strings.EqualFold(l.NormaliseFieldValue(field, v), l.EntryFieldValueity(match, field)) {
+			return false
+		}
+	}
+	return true
+}
+
 // harvestTitleMatches returns all canonical library keys whose normalised title
 // matches e's title via TitleIndex. Returns nil when no match is found.
 func (l *TBibTeXLibrary) harvestTitleMatches(e TBibTeXEntry) []string {
@@ -302,7 +343,8 @@ func (l *TBibTeXLibrary) harvestTitleMatches(e TBibTeXEntry) []string {
 // askHarvestLibraryChoice asks the user to pick one of the library entries keys (numbered).
 // Returns the 1-based index of the match, or 0 for none; and the 1-based index of the
 // entry the source is a version of ("v<N>": not the same, but versions of one work), or 0.
-func (l *TBibTeXLibrary) askHarvestLibraryChoice(e TBibTeXEntry, keys []string) (int, int) {
+// warning, if any, says why it is asked.
+func (l *TBibTeXLibrary) askHarvestLibraryChoice(e TBibTeXEntry, keys []string, warning string) (int, int) {
 	options := TStringSetNew()
 	options.Add("0")
 	var offered []*TQuestionEntry
@@ -318,7 +360,7 @@ func (l *TBibTeXLibrary) askHarvestLibraryChoice(e TBibTeXEntry, keys []string) 
 	}
 	about := TQuestion{Topic: "library_candidate", Entries: []TQuestionEntry{questionEntryOfFields("Source entry", e.Key, e.Fields)},
 		Options: candidates}
-	answer := l.WarningQuestionAbout(about, QuestionHarvestLibraryChoice, options, "")
+	answer := l.WarningQuestionAbout(about, QuestionHarvestLibraryChoice, options, warning)
 	result, version := 0, 0
 	if strings.HasPrefix(answer, "v") {
 		fmt.Sscanf(answer[1:], "%d", &version)
@@ -737,8 +779,19 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 			}
 		}
 	}
-	mergeAndCheck := func(newKey, matchKey string) string {
-		l.MergeEntries(l.MapEntryKey(newKey), matchKey)
+	mergeAndCheck := func(matchKey string) string {
+		// All or nothing (discardOnQuit): stopped at a question, neither a half-changed
+		// library entry nor a copy of the harvested one stays behind (Erik, 2026-12-17).
+		allOrNothing := activeTx == nil
+		if allOrNothing {
+			beginBibTransaction()
+			discardOnQuit = true
+		}
+		l.MergeEntries(l.MapEntryKey(addHarvestEntry(l, e)), matchKey)
+		if allOrNothing {
+			discardOnQuit = false
+			commitBibTransaction()
+		}
 		finalKey := l.MapEntryKey(matchKey)
 		// A "q" mid-merge must not lead into doAllChecks/fixEntry's own questions
 		// (title-duplicate merges, DBLP candidate search, etc.) — stop immediately.
@@ -750,7 +803,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 		fixEntry(finalKey)
 		return l.MapEntryKey(finalKey)
 	}
-	// declinedTitleMatches holds Step 2 candidates the user explicitly said don't
+	// declinedTitleMatches holds Step 1 and 2 candidates the user explicitly said don't
 	// match ("0"). Recording them as non-doubles once the entry gets its final key
 	// (below, via finish) means MaybeMergeEntries's later double-entry check — which
 	// runs the same title-index lookup independently — won't ask about the exact
@@ -793,10 +846,26 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 	// lower-priority challenger. This step is usually still silent (identical
 	// content or plain field additions resolve without asking) but, unlike before,
 	// may occasionally prompt when the two sides genuinely conflict.
-	if keyMatch := l.harvestKeyMatch(e); keyMatch != "" {
+	// When the titles clearly differ, the key alone does not confirm it: it is asked, and
+	// unless it is the same publication, the entry goes on as one without a key match.
+	keyMatch := l.harvestKeyMatch(e)
+	if keyMatch != "" && l.harvestKeyDoubtful(e, keyMatch) {
+		pick, version := l.askHarvestLibraryChoice(e, []string{keyMatch}, fmt.Sprintf(WarningHarvestKeyOtherTitle, e.Key))
+		if l.QuitWasRequested() {
+			return "", true
+		}
+		if pick == 0 {
+			declinedTitleMatches = append(declinedTitleMatches, keyMatch)
+			if version > 0 {
+				versionOf = keyMatch
+			}
+			keyMatch = ""
+		}
+	}
+	if keyMatch != "" {
 		l.showLibraryEntry("Key match", keyMatch)
 		l.Progress("Already in library as %s", keyMatch)
-		finalKey := mergeAndCheck(addHarvestEntry(l, e), keyMatch)
+		finalKey := mergeAndCheck(keyMatch)
 		l.fixMiscJournalField(finalKey, e.Fields)
 		l.fixHowPublishedURLField(finalKey)
 		maybeCollectKeyAlias(l, e.Key, finalKey)
@@ -822,7 +891,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 		if canon := LookupDblpCanonical(dblpKey); canon != "" {
 			if matched := l.MapEntryKey(canon); l.EntryExists(matched) {
 				l.showLibraryEntry("DBLP key match in library", matched)
-				finalKey := mergeAndCheck(addHarvestEntry(l, e), matched)
+				finalKey := mergeAndCheck(matched)
 				maybeCollectKeyAlias(l, e.Key, finalKey)
 				l.maybeHarvestPDF(e, finalKey)
 				l.maybeHarvestGroups(e, finalKey, syncState)
@@ -832,14 +901,14 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 				// above may still have prompted for a conflicting field and been
 				// answered "q" — propagate that up.
 				done("merged into", finalKey, "DBLP key match")
-				return finalKey, l.QuitWasRequested()
+				return finish(finalKey)
 			}
 		}
 	}
 
 	// Step 2: title match in library (may find multiple).
 	if titleMatches := l.harvestTitleMatches(e); len(titleMatches) > 0 {
-		pick, version := l.askHarvestLibraryChoice(e, titleMatches) // the matches are in the question
+		pick, version := l.askHarvestLibraryChoice(e, titleMatches, "") // the matches are in the question
 		if l.QuitWasRequested() {
 			return "", true
 		}
@@ -847,16 +916,16 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 			versionOf = titleMatches[version-1]
 		}
 		if pick > 0 {
-			finalKey := mergeAndCheck(addHarvestEntry(l, e), titleMatches[pick-1])
+			finalKey := mergeAndCheck(titleMatches[pick-1])
 			maybeCollectKeyAlias(l, e.Key, finalKey)
 			l.maybeHarvestPDF(e, finalKey)
 			l.maybeHarvestGroups(e, finalKey, syncState)
 			transferHarvestKey(e.Key, finalKey)
 			recordStatus(finalKey)
 			done("merged into", finalKey, "title match")
-			return finalKey, l.QuitWasRequested()
+			return finish(finalKey)
 		}
-		declinedTitleMatches = titleMatches
+		declinedTitleMatches = append(declinedTitleMatches, titleMatches...)
 	}
 
 	// Step 3: DBLP title match (only when source has no dblp field yet).
@@ -939,7 +1008,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 				continue
 			}
 			l.showLibraryEntry("Merging into", canon)
-			finalKey := mergeAndCheck(addHarvestEntry(l, e), canon)
+			finalKey := mergeAndCheck(canon)
 			done("merged into", finalKey, "chosen")
 			maybeCollectKeyAlias(l, e.Key, finalKey)
 			l.maybeHarvestPDF(e, finalKey)
@@ -1033,7 +1102,7 @@ func (l *TBibTeXLibrary) runHarvestLoop(entries []TBibTeXEntry, syncState *TSync
 	var interactive []TBibTeXEntry
 	autoResolved := 0
 	for _, e := range pending {
-		if l.harvestKeyMatch(e) == "" {
+		if match := l.harvestKeyMatch(e); match == "" || l.harvestKeyDoubtful(e, match) {
 			interactive = append(interactive, e)
 			continue
 		}
@@ -1178,7 +1247,7 @@ func runHarvestSync(cfg TBibGetConfig, baseDir string) {
 			skipped++
 			continue
 		}
-		if Library.harvestKeyMatch(e) != "" {
+		if match := Library.harvestKeyMatch(e); match != "" && !Library.harvestKeyDoubtful(e, match) {
 			autoResolvable++
 		}
 	}
