@@ -5,23 +5,24 @@
  * - service
  *   - ai_lukani
  *
- * Asking an AI through Lukani (Erik, 2026-12-15): the Lukani AI Client of this machine
- * starts Claude Code and ChatGPT's codex, restricts them, queues what is asked of them,
- * and keeps a part of their limits for the person. The bib manager orders the work; the
+ * The two ways to ask an AI, with one interface (Lukani's package aiwork; Erik,
+ * 2026-12-17). Through Lukani: its AI Client on this machine queues what is asked of
+ * Claude Code and ChatGPT's codex, and keeps a part of their limits for the person. That
+ * is the normal way. Directly: this programme starts the AI, with the same code, the same
+ * specification (~/.config/lukani/ai-client.json) and the same reserve; only when the AI
+ * does not stand ready on Lukani, and never after it declined: there was a reason. The
  * prompts, and what happens with the outcome, are ai_suggest.go's.
  *
- * The AI gets its tools from a tool set of the AI Client, which is for one library: the
- * setting ai_tool_set names this library's. Without it (the test library), or while no AI
- * Client stands ready on this machine, ai_suggest.go starts the AIs itself, as before
- * (for some weeks, until the AI Client has proven itself). An order that is declined is
- * never asked again that way: that would pass by the limits.
+ * Either way the AI gets its tools from a tool set of that specification, which is for one
+ * library: the setting ai_tool_set names this library's. Without it (the test library) no
+ * AI is offered: it would have no tools, or those of another library.
  *
  * Only the service orders (runService starts followAIWorkers): not a command line, an
  * -mcp process, or a test.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
- * Version of: 15.12.2026
+ * Version of: 17.12.2026
  *
  */
 
@@ -36,17 +37,17 @@ import (
 	"time"
 
 	"github.com/erikproper/lukani/go/lukani"
+	"github.com/erikproper/lukani/go/lukani/aiwork"
 	"github.com/erikproper/lukani/go/lukani/usage"
 	"github.com/erikproper/lukani/go/lukani/work"
 )
 
 const (
-	aiWorkersEvery  = 10 * time.Second // how often to look which AIs stand ready, and whether Lukani is there
-	aiLukaniTimeout = time.Hour        // an order may wait its turn behind others
-	aiUsageWithin   = 300 * time.Millisecond
+	aiWorkersEvery = 10 * time.Second // how often to look which AIs stand ready, and whether Lukani is there
+	aiUsageWithin  = 300 * time.Millisecond
 )
 
-// aiToolSetSetting is the AI Client's tool set for this library (settings: ai_tool_set).
+// aiToolSetSetting is the tool set for this library (settings: ai_tool_set).
 var aiToolSetSetting string
 
 // TAICustomer orders work from the AIs on Lukani, over a connection of its own.
@@ -158,15 +159,86 @@ func aisOnLukani() []TAIAgent {
 	return out
 }
 
-// askThroughLukani orders the work from the AI of this machine, and waits for its last
-// words. The end of ctx ends only the waiting.
-func askThroughLukani(id, what, prompt string) tAIAsk {
-	return func(ctx context.Context) (string, error) {
-		ordered, err := aiCustomer.customer.Order(lukani.LocalName(id), what, prompt, aiToolSetSetting)
+// The direct way, kept as long as the specification stays the same: it counts how many
+// sessions of an AI run at once.
+var (
+	aiSpecificationFile = aiwork.SpecificationFile() // a test uses one of its own
+	aiDirectMu          sync.Mutex
+	aiDirect            *aiwork.TDirect
+	aiDirectOf          time.Time // when the specification that it follows was changed
+)
+
+// directAIs is the direct way; its error says why there is none.
+func directAIs() (*aiwork.TDirect, error) {
+	info, err := os.Stat(aiSpecificationFile)
+	if err != nil {
+		return nil, err
+	}
+	aiDirectMu.Lock()
+	defer aiDirectMu.Unlock()
+	if aiDirect == nil || !info.ModTime().Equal(aiDirectOf) {
+		specification, err := aiwork.ReadSpecification(aiSpecificationFile)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		result, err := ordered.Await(ctx)
-		return result.Text, err
+		aiDirect, aiDirectOf = aiwork.NewDirect(specification), info.ModTime()
+	}
+	return aiDirect, nil
+}
+
+// aisStartedHere are the AIs that this programme can start itself.
+func aisStartedHere() []TAIAgent {
+	if aiToolSetSetting == "" {
+		return nil
+	}
+	direct, err := directAIs()
+	if err != nil {
+		return nil
+	}
+	ids, _ := direct.AIs()
+	var out []TAIAgent
+	for _, id := range ids {
+		out = append(out, TAIAgent{ID: id, Name: aiName(id)})
+	}
+	return out
+}
+
+// whyNoAI says why an AI that was asked for cannot be asked.
+func whyNoAI() string {
+	if aiToolSetSetting == "" {
+		return "this library's settings name no ai_tool_set"
+	}
+	if _, err := directAIs(); err != nil {
+		return fmt.Sprintf("it does not stand ready on Lukani, and cannot be started here (%v)", err)
+	}
+	return "it does not stand ready on Lukani, and is not installed here or left out by ai_agents in the settings"
+}
+
+// viaLukani is the way through Lukani; nil when the last look did not reach it.
+func (c *TAICustomer) viaLukani() aiwork.TWay {
+	if !c.onLukani() {
+		return nil
+	}
+	c.connecting.Lock()
+	defer c.connecting.Unlock()
+	return aiwork.NewViaLukani(c.customer)
+}
+
+// askAI has the AI do the work, through Lukani or else directly, and returns its last
+// words. Through Lukani, the end of ctx ends only the waiting.
+func askAI(id, what, prompt string) tAIAsk {
+	return func(ctx context.Context) (string, error) {
+		request := aiwork.TRequest{AI: id, Title: what, Instruction: prompt, ToolSet: aiToolSetSetting}
+		way := aiCustomer.viaLukani()
+		direct, err := directAIs()
+		switch {
+		case way == nil && err != nil:
+			return "", err
+		case way == nil:
+			way = direct
+		case err == nil:
+			way = aiwork.OrElse(way, direct)
+		}
+		return way.Do(ctx, request)
 	}
 }

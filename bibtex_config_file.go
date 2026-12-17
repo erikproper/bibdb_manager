@@ -123,8 +123,8 @@ type TBibTeXFolders struct {
 	// every one there is. ai_agent (one) is the older form.
 	AIAgents []string `json:"ai_agents,omitempty"`
 	// AIToolSet is the Lukani AI Client's tool set with this library's tools, e.g.
-	// "bibliography" (ai_lukani.go): the AIs are then asked through Lukani. Absent: they
-	// are started here. Never that of another library: its proposals would go there.
+	// "bibliography" (ai_lukani.go), for both ways to ask them. Absent: no AI is
+	// offered. Never that of another library: its proposals would go there.
 	AIToolSet string `json:"ai_tool_set,omitempty"`
 	// MailDrafts is where "Prepare e-mail" puts its drafts (Erik, 2026-12-16; mail_draft.go):
 	// {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts",

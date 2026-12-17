@@ -68,8 +68,8 @@ func TestAIOnLukani(t *testing.T) {
 	aiCustomer = &TAICustomer{environment: environment}
 	aiToolSetSetting = ""
 	aiCustomer.look()
-	if len(aisOnLukani()) > 0 {
-		t.Error("without a tool set: asked through Lukani")
+	if len(aiAgents()) > 0 {
+		t.Error("without a tool set: an AI is offered")
 	}
 	aiToolSetSetting = "bibliography"
 	aiCustomer.look()
@@ -115,8 +115,8 @@ func TestAIOnLukani(t *testing.T) {
 				break
 			}
 		}
-		if got.State != c.state || !strings.Contains(got.Said, c.said) || got.postponed != c.postponed || got.here {
-			t.Errorf("%s: %s, %q, postponed %v, here %v", c.prompt, got.State, got.Said, got.postponed, got.here)
+		if got.State != c.state || !strings.Contains(got.Said, c.said) || got.postponed != c.postponed {
+			t.Errorf("%s: %s, %q, postponed %v", c.prompt, got.State, got.Said, got.postponed)
 		}
 	}
 	mu.Lock()
@@ -125,7 +125,7 @@ func TestAIOnLukani(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// No AI Client any more: the AIs are started here again.
+	// No AI Client any more: none on Lukani.
 	worker.Stop()
 	time.Sleep(200 * time.Millisecond)
 	aiCustomer.look()
@@ -138,6 +138,61 @@ func TestAIOnLukani(t *testing.T) {
 		bus.CoordinationInitiator(lukaniAgent, lukani.ActDecline, lukani.CoordinationModel),
 	} {
 		bus.Remove(topic) //nolint:errcheck
+	}
+}
+
+// Without Lukani, the AI is started here: with the tool set, and not beyond it. A shell
+// script stands in for ChatGPT's codex.
+func TestAIStartedHere(t *testing.T) {
+	savedCustomer, savedSet, savedFile, savedAgent, savedAgents := aiCustomer, aiToolSetSetting, aiSpecificationFile, aiAgentSetting, aiAgentsSetting
+	defer func() {
+		aiCustomer, aiToolSetSetting, aiSpecificationFile, aiAgentSetting, aiAgentsSetting = savedCustomer, savedSet, savedFile, savedAgent, savedAgents
+		aiDirect = nil
+	}()
+	aiCustomer, aiDirect, aiAgentSetting, aiAgentsSetting = nil, nil, "", nil
+	folder := t.TempDir()
+	program := folder + "/codex"
+	os.WriteFile(program, []byte(`#!/bin/sh
+case "$1" in
+features) for f in shell_tool unified_exec view_image apps browser_use computer_use plugins; do echo "$f stable true"; done ;;
+exec) echo "$@"; cat ;;
+esac
+`), 0o700) //nolint:errcheck
+	aiSpecificationFile = folder + "/ai-client.json"
+	aiToolSetSetting = "bibliography"
+	if len(aiAgents()) > 0 {
+		t.Error("offered without a specification")
+	}
+	os.WriteFile(aiSpecificationFile, []byte(`{"language": "AI Client Specification", "meta_model_version": "0.2", "model": "Test",
+"Tool Set": ["bibliography"], "AI": ["codex"], "Tool Server": ["bibdb"],
+"AI Location": [{"AI Location AI": "codex", "AI Location Program": "`+program+`"}],
+"AI Capacity": [{"AI Capacity AI": "codex", "AI Capacity Number": 1}],
+"AI Patience": [{"AI Patience AI": "codex", "AI Patience Duration": 20}],
+"AI Reserve": [{"AI Reserve AI": "codex", "AI Reserve Percentage": 20}],
+"Web Permission": [{"Web Permission Set": "bibliography", "Web Permission Access": true}],
+"Tool Set Composition": [{"Tool Set Composition Set": "bibliography", "Tool Set Composition Server": "bibdb"}],
+"Tool Server Location": [{"Tool Server Location Server": "bibdb", "Tool Server Location Program": "`+program+`"}],
+"Tool Server Argument": [{"Tool Server Argument Server": "bibdb", "Tool Server Argument Position": 1, "Tool Server Argument Text": "-mcp"}]}`), 0o600) //nolint:errcheck
+	if _, err := directAIs(); err != nil {
+		t.Fatal(err)
+	}
+	if agents := aiAgents(); len(agents) != 1 || agents[0].ID != "codex" || agents[0].Name != "ChatGPT" {
+		t.Errorf("offered: %+v", agents)
+	}
+	said, err := askAI("codex", "Test", "the instruction")(t.Context())
+	if err != nil || !strings.Contains(said, "mcp_servers.bibdb.command") || !strings.Contains(said, "the instruction") {
+		t.Errorf("%q (%v)", said, err)
+	}
+	aiToolSetSetting = "another"
+	if _, err := askAI("codex", "Test", "x")(t.Context()); !errors.Is(err, work.ErrDeclined) {
+		t.Errorf("an unknown tool set: %v", err)
+	}
+	aiToolSetSetting = ""
+	if len(aiAgents()) > 0 {
+		t.Error("offered without a tool set")
+	}
+	if _, err := startAI("codex", "EP-1", "test", "Test", "x", ""); err == nil || !strings.Contains(err.Error(), "ai_tool_set") {
+		t.Errorf("without a tool set: %v", err)
 	}
 }
 

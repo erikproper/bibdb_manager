@@ -132,7 +132,7 @@ func TestDraftThroughLukani(t *testing.T) {
 	var got maildraft.TDraft
 	var refuse error
 	direct := drafting.NewDirect(maildraft.TSettings{}).PuttingWith(func(d maildraft.TDraft) (string, error) { got = d; return "Drafts", refuse })
-	bus.Describe(lukani.LargestFile, "*/*")
+	bus.Describe(lukani.AnySize, "*/*")
 	promise, err := drafting.Serve(bus, direct, func(drafting.TEmail, string, error) {})
 	if err != nil {
 		t.Fatal(err)

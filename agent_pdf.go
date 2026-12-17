@@ -25,7 +25,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/erikproper/lukani/go/lukani"
 	"github.com/erikproper/lukani/go/lukani/files"
 )
 
@@ -76,10 +75,6 @@ func pdfForLukani(text string) (files.TFile, string, error) {
 	var pdf TAgentPDFFile
 	if err := json.Unmarshal([]byte(text), &pdf); err != nil {
 		return none, "", fmt.Errorf("bib_pdf: %w", err)
-	}
-	if pdf.Size > lukani.LargestFile {
-		return none, "", fmt.Errorf("the PDF of %s is %d MB, and Lukani takes at most %d MB: read its text with bib_pdf_text",
-			pdf.Key, pdf.Size>>20, lukani.LargestFile>>20)
 	}
 	file, err := files.FromDisk(pdf.Path)
 	if err != nil {

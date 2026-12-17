@@ -7,9 +7,9 @@
  *
  * Asking an AI for a suggestion (step 19.4, Erik, 2026-12-01: "two buttons for abstracts:
  * one to edit it, and one to ask an AI to suggest one"). The web UI's "Ask an AI" asks
- * the AI (Claude Code; "codex": ChatGPT's) in the background, through Lukani's AI Client
- * (ai_lukani.go), or, where there is none, by starting it here, with only the library's
- * agent tools (bib_entry, bib_pdf_text, bib_propose, …) and web search. Its task:
+ * the AI (Claude Code; "codex": ChatGPT's) in the background, through Lukani's AI Client,
+ * or, where there is none, directly (ai_lukani.go), with only the library's agent tools
+ * (bib_entry, bib_pdf_text, bib_propose, …) and web search. Its task:
  * read the entry, its PDF and its other abstracts, find the publication's own abstract (the
  * PDF's text, the DOI landing page, the publisher, arXiv), and propose it with bib_propose,
  * saying where it came from. The suggestion arrives in the Dialogue tab as any proposal:
@@ -28,15 +28,10 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -80,12 +75,7 @@ func aiName(id string) string {
 func aiAgents() []TAIAgent {
 	there := aisOnLukani()
 	if len(there) == 0 {
-		if claudeBinary() != "" {
-			there = append(there, TAIAgent{ID: "claude", Name: aiName("claude")})
-		}
-		if FileExists(codexBinary) {
-			there = append(there, TAIAgent{ID: "codex", Name: aiName("codex")})
-		}
+		there = aisStartedHere()
 	}
 	ids := aiAgentsSetting
 	if len(ids) == 0 && aiAgentSetting != "" {
@@ -119,96 +109,9 @@ func aiAgentByID(id string) (TAIAgent, bool) {
 }
 
 const (
-	aiTimeout         = 10 * time.Minute // for an AI started here (Lukani: aiLukaniTimeout)
-	aiRunsAtOnce      = 2                // AIs started here (Lukani queues by itself)
-	aiOutputKept      = 4000
-	aiMCPConfigSuffix = ".agent_mcp.json"
+	aiTimeout    = time.Hour // an AI may wait its turn behind other work; how long the work itself may take is in the AI Client's specification
+	aiOutputKept = 4000
 )
-
-// aiTools are the tools the AI may use: the library's (read, propose) and the web.
-// aiTools are the tools an AI run may use: all of the library's (they read, or propose:
-// nothing changes until the owner applies it; Erik, 2026-12-01: a new tool left out of a
-// fixed list was refused), and web search.
-var aiTools = func() []string {
-	out := []string{"WebSearch", "WebFetch"}
-	for _, t := range mcpTools {
-		out = append(out, "mcp__bibdb__"+t.Name)
-	}
-	return out
-}()
-
-// claudeBinary is Claude Code's command line: on the PATH, else the VS Code extension's
-// (the newest installed).
-func claudeBinary() string {
-	if p, err := exec.LookPath("claude"); err == nil {
-		return p
-	}
-	home, _ := os.UserHomeDir()
-	found, _ := filepath.Glob(filepath.Join(home, ".vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude"))
-	sort.Slice(found, func(i, j int) bool { return versionLess(found[i], found[j]) })
-	if len(found) > 0 {
-		return found[len(found)-1]
-	}
-	return ""
-}
-
-// versionLess orders the extension folders by their version (2.1.99 before 2.1.330).
-func versionLess(a, b string) bool {
-	num := func(s string) []int {
-		var out []int
-		for _, part := range strings.FieldsFunc(s, func(r rune) bool { return r < '0' || r > '9' }) {
-			var n int
-			fmt.Sscan(part, &n) //nolint:errcheck
-			out = append(out, n)
-		}
-		return out
-	}
-	x, y := num(a), num(b)
-	for i := 0; i < len(x) && i < len(y); i++ {
-		if x[i] != y[i] {
-			return x[i] < y[i]
-		}
-	}
-	return len(x) < len(y)
-}
-
-const codexBinary = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
-
-// aiMCPConfig writes the MCP configuration that gives the AI this library's tools (this
-// programme, -mcp, on this library), and returns its path.
-func aiMCPConfig() (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	config := map[string]any{"mcpServers": map[string]any{"bibdb": map[string]any{
-		"command": exe, "args": []string{"-base", libraryBase(), "-mcp", "-ordered"}}}}
-	data, _ := json.MarshalIndent(config, "", "  ")
-	path := localDBFolder + bibTeXBaseName + aiMCPConfigSuffix
-	return path, os.WriteFile(path, data, 0o600)
-}
-
-// aiCommandFor is the command line that gives the AI (id) its task.
-func aiCommandFor(id, prompt string) ([]string, error) {
-	mcp, err := aiMCPConfig()
-	if err != nil {
-		return nil, err
-	}
-	exe, _ := os.Executable()
-	switch id {
-	case "codex":
-		return []string{codexBinary, "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
-			"-c", `approval_policy="never"`, "-c", `web_search="live"`,
-			"-c", `mcp_servers.bibdb.default_tools_approval_mode="approve"`, // proposing changes nothing: no approval needed
-			"-c", fmt.Sprintf("mcp_servers.bibdb.command=%q", exe),
-			"-c", fmt.Sprintf("mcp_servers.bibdb.args=[\"-base\", %q, \"-mcp\", \"-ordered\"]", libraryBase()),
-			prompt}, nil
-	case "claude":
-		return []string{claudeBinary(), "-p", prompt, "--strict-mcp-config", "--mcp-config", mcp,
-			"--allowedTools", strings.Join(aiTools, ","), "--output-format", "text"}, nil
-	}
-	return nil, fmt.Errorf("unknown AI %q (claude, codex)", id)
-}
 
 // aiAbstractPrompt is the task: the abstract of key.
 func aiAbstractPrompt(key string) string {
@@ -244,10 +147,8 @@ type TAIRequest struct {
 	Keys     []string  `json:"keys,omitempty"` // the entries its proposal is about, when not Key (a volume's papers)
 	Said     string    `json:"said,omitempty"` // the AI's last words
 
-	here      bool          // the AI was started here, not through Lukani
-	ask       tAIAsk        // asks the AI
-	timeout   time.Duration // how long to wait for it
-	postponed bool          // declined: too little is left of the AI's limits
+	ask       tAIAsk // asks the AI
+	postponed bool   // declined: too little is left of the AI's limits
 
 	job *TJob // its entry in the Activity tab
 }
@@ -274,40 +175,23 @@ func startAIFor(agentID, key, kind, what, prompt, field string, keys []string) (
 	aiCustomer.look() // who stands ready now, not at the last look
 	ai, ok := aiAgentByID(agentID)
 	if !ok {
-		return nil, fmt.Errorf("the AI %q cannot be asked now: it does not stand ready on Lukani, and is not installed here or left out by ai_agents in the settings", agentID)
+		return nil, fmt.Errorf("the AI %q cannot be asked now: %s", agentID, whyNoAI())
 	}
 	agent := ai.Name
-	through := len(aisOnLukani()) > 0
-	via, timeout, ask := "through Lukani", aiLukaniTimeout, tAIAsk(nil)
-	if through {
-		ask = askThroughLukani(ai.ID, what, prompt)
-	} else {
-		cmdLine, err := aiCommandFor(ai.ID, prompt)
-		if err != nil {
-			return nil, err
-		}
-		via, timeout, ask = filepath.Base(cmdLine[0])+", started here", aiTimeout, askHere(cmdLine)
+	via := "through Lukani"
+	if len(aisOnLukani()) == 0 {
+		via = "started here"
 	}
 	aiMu.Lock()
-	running := 0
 	for _, r := range aiRequests {
-		if r.State == "running" {
-			if r.here {
-				running++
-			}
-			if r.Key == key && r.Kind == kind && r.Agent == agent {
-				aiMu.Unlock()
-				return nil, fmt.Errorf("%s is already asked about this (since %s)", r.Agent, r.Started.Format("15:04"))
-			}
+		if r.State == "running" && r.Key == key && r.Kind == kind && r.Agent == agent {
+			aiMu.Unlock()
+			return nil, fmt.Errorf("%s is already asked about this (since %s)", r.Agent, r.Started.Format("15:04"))
 		}
-	}
-	if !through && running >= aiRunsAtOnce {
-		aiMu.Unlock()
-		return nil, fmt.Errorf("%d requests to the AI run already; try again when one is done", running)
 	}
 	aiCount++
 	req := &TAIRequest{ID: fmt.Sprintf("a%d", aiCount), Key: key, Kind: kind, What: what, Field: field, Keys: keys, Agent: agent, Started: time.Now(), State: "running",
-		here: !through, ask: ask, timeout: timeout}
+		ask: askAI(ai.ID, what, prompt)}
 	aiRequests = append(aiRequests, req)
 	if len(aiRequests) > 50 {
 		aiRequests = aiRequests[len(aiRequests)-50:]
@@ -319,20 +203,9 @@ func startAIFor(agentID, key, kind, what, prompt, field string, keys []string) (
 	return req, nil
 }
 
-// askHere starts the AI's command line.
-func askHere(cmdLine []string) tAIAsk {
-	return func(ctx context.Context) (string, error) {
-		cmd := exec.CommandContext(ctx, cmdLine[0], cmdLine[1:]...)
-		cmd.Dir = localDBFolder
-		cmd.Stdin = nil
-		out, err := cmd.CombinedOutput()
-		return string(out), err
-	}
-}
-
 // runAIRequest asks the AI, waits, and notes the outcome.
 func runAIRequest(req *TAIRequest) {
-	ctx, cancel := context.WithTimeout(context.Background(), req.timeout)
+	ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
 	defer cancel()
 	out, err := req.ask(ctx)
 	said := strings.TrimSpace(out)
@@ -365,7 +238,7 @@ func runAIRequest(req *TAIRequest) {
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:
 		req.State = "failed"
-		req.Said = fmt.Sprintf("no answer within %s. %s", req.timeout, said)
+		req.Said = fmt.Sprintf("no answer within %s. %s", aiTimeout, said)
 	case err != nil && proposal == "":
 		req.State = "failed"
 	default:
