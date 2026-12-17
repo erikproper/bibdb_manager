@@ -40,10 +40,12 @@ const (
 	viaLukani   = "lukani"   // the tools offered on Lukani
 )
 
-// TAgentAccess are the two switches.
+// TAgentAccess are the switches: the two for AI sessions, and the one for e-mails.
 type TAgentAccess struct {
 	Direct bool `json:"direct"`
 	Lukani bool `json:"lukani"`
+
+	MailThroughLukani bool `json:"mail_through_lukani"` // "Prepare e-mail": the way its drafts go (mail_draft.go); off at first
 }
 
 var agentAccessMu sync.Mutex
@@ -59,7 +61,7 @@ func agentAccess() TAgentAccess {
 	return access
 }
 
-// setAgentAccess sets one switch ("direct" or "lukani").
+// setAgentAccess sets one switch ("direct", "lukani" or "mail").
 func setAgentAccess(way string, on bool) error {
 	agentAccessMu.Lock()
 	defer agentAccessMu.Unlock()
@@ -69,6 +71,8 @@ func setAgentAccess(way string, on bool) error {
 		access.Direct = on
 	case viaLukani:
 		access.Lukani = on
+	case "mail":
+		access.MailThroughLukani = on
 	default:
 		return fmt.Errorf("no switch %q", way)
 	}
@@ -107,7 +111,7 @@ func agentCallAllowed(via, call string) error {
 	return fmt.Errorf("%s is not on Lukani yet, and the library is not reached directly now; if you need it, ask your user to switch on Direct on the Status tab of the bib manager", tool)
 }
 
-// handleAgentAccess sets a switch (POST /api/agentaccess/<direct|lukani>/<on|off>).
+// handleAgentAccess sets a switch (POST /api/agentaccess/<direct|lukani|mail>/<on|off>).
 func (w *TWebUI) handleAgentAccess(rw http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(rw, "not allowed", http.StatusMethodNotAllowed)
@@ -122,7 +126,11 @@ func (w *TWebUI) handleAgentAccess(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, err.Error(), http.StatusConflict)
 		return
 	}
-	fmt.Fprintf(os.Stderr, "%s  AI sessions: %s switched %s in the web UI\n", time.Now().Format(time.DateTime), way, state)
+	if way == "mail" {
+		fmt.Fprintf(os.Stderr, "%s  e-mail: through Lukani switched %s in the web UI\n", time.Now().Format(time.DateTime), state)
+	} else {
+		fmt.Fprintf(os.Stderr, "%s  AI sessions: %s switched %s in the web UI\n", time.Now().Format(time.DateTime), way, state)
+	}
 	if way == viaLukani {
 		libraryOnLukani.keep()
 	}

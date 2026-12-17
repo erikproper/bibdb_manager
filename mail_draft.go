@@ -13,13 +13,16 @@
  *
  * Entries and PDF files go by their preferred alias (an entry without one: its key).
  *
- * The settings (mail_drafts) say which server, which folder, and which file has the
- * servers' logins. That file is in the grammar of the shared package serverconfig
- * (Servers.fil, as mailfilters and organise_files use): never parse it here.
+ * This file chooses what goes into the e-mail. Making it and logging in to the server is
+ * Lukani's package drafting, with two ways (a switch on the Status tab; Erik, 2026-12-17):
+ * directly, from this program, to the server of the setting mail_drafts; or through Lukani,
+ * whose agent for e-mails has settings of its own. When that agent cannot be asked, the
+ * draft goes directly. Not when it declined, nor when it did not answer: then there can be
+ * a draft already.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
- * Version of: 16.12.2026
+ * Version of: 17.12.2026
  *
  */
 
@@ -28,51 +31,36 @@ package main
 import (
 	"archive/zip"
 	"bytes"
-	"crypto/rand"
-	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"mime"
-	"mime/multipart"
-	"mime/quotedprintable"
-	"net"
 	"net/http"
 	"net/mail"
-	"net/textproto"
 	"os"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/emersion/go-imap"
-	"github.com/emersion/go-imap/client"
-	"github.com/erikproper/serverconfig"
+	"github.com/erikproper/lukani/go/lukani"
+	"github.com/erikproper/lukani/go/lukani/drafting"
+	"github.com/erikproper/lukani/go/lukani/files"
+	"github.com/erikproper/lukani/go/maildraft"
 )
 
 const (
-	maxLoosePDFs     = 3        // more PDFs than this go in one zip
-	largeMail        = 20 << 20 // many mail servers refuse a larger mail: the form warns
-	mailDialTimeout  = 20 * time.Second
-	mailStoreTimeout = 5 * time.Minute // a command, so also the upload of a large draft
-	mailLibraryWait  = 15 * time.Second
-	mailLibraryPoll  = 200 * time.Millisecond
-	mailBibFile      = "references.bib"
-	mailZipFile      = "papers.zip"
-	defaultDrafts    = "Drafts"
+	maxLoosePDFs    = 3               // more PDFs than this go in one zip
+	largeMail       = 20 << 20        // many mail servers refuse a larger mail: the form warns
+	mailAgent       = "mail"          // the agent for e-mails on Lukani
+	mailAgentTakes  = 6 * time.Minute // it gives the mail server 5 for a large draft
+	mailLibraryWait = 15 * time.Second
+	mailLibraryPoll = 200 * time.Millisecond
+	mailBibFile     = "references.bib"
+	mailZipFile     = "papers.zip"
 )
 
-// TMailDrafts is the setting mail_drafts: where "Prepare e-mail" puts its drafts.
-type TMailDrafts struct {
-	ServersFile string `json:"servers_file"`     // the file with the servers' logins (serverconfig), e.g. ~/Filters/Servers.fil
-	Server      string `json:"server"`           // which of its servers, e.g. fastmail
-	Folder      string `json:"folder,omitempty"` // absent: the folder the server marks as the one for drafts
-	From        string `json:"from,omitempty"`   // the sender; absent: the server's user name, when it is an address
-}
-
-// mailDrafts is the setting mail_drafts; set by loadBibTeXFolders. nil: no e-mails.
-var mailDrafts *TMailDrafts
+// mailDrafts is the setting mail_drafts: where "Prepare e-mail" puts its drafts when it does
+// that directly, and the signature either way; set by loadBibTeXFolders. nil: not given.
+var mailDrafts *maildraft.TSettings
 
 // TMailRequest is an e-mail to make, as the form sends it.
 type TMailRequest struct {
@@ -83,13 +71,7 @@ type TMailRequest struct {
 	BibInText bool     `json:"bib_in_text"`
 	BibFile   bool     `json:"bib_file"`
 	PDFs      bool     `json:"pdfs"`
-}
-
-// TMailFile is an attachment.
-type TMailFile struct {
-	Name string
-	Type string
-	Data []byte
+	Signature string   `json:"signature"` // its name; empty: none
 }
 
 // TMailEntry is an entry as the form shows it.
@@ -99,32 +81,6 @@ type TMailEntry struct {
 	Title string `json:"title"`
 	PDF   int64  `json:"pdf"` // the size of its PDF; 0: it has none
 	Found bool   `json:"found"`
-}
-
-// mailServer is the server for the drafts, with its login, and the sender's address.
-func mailServer() (*serverconfig.TServer, *mail.Address, error) {
-	d := mailDrafts
-	if d == nil || d.ServersFile == "" || d.Server == "" {
-		return nil, nil, fmt.Errorf(`no mail server set: give "mail_drafts" in %s%s, e.g. {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts"}`,
-			bibTeXBaseName, SettingsFileExtension)
-	}
-	servers, err := serverconfig.ParseFile(expandHome(d.ServersFile))
-	if err != nil {
-		return nil, nil, err
-	}
-	srv := servers[d.Server]
-	if srv == nil {
-		return nil, nil, fmt.Errorf("%s defines no server %s", d.ServersFile, d.Server)
-	}
-	from := d.From
-	if from == "" {
-		from = srv.Username
-	}
-	address, err := mail.ParseAddress(from)
-	if err != nil {
-		return nil, nil, fmt.Errorf(`the user name on %s is no e-mail address: give "from" in the setting mail_drafts`, d.Server)
-	}
-	return srv, address, nil
 }
 
 // --- the BibTeX extract ---
@@ -224,24 +180,29 @@ func mailFileName(name string) string {
 
 // mailPDFs are the PDFs (name without extension → path) as attachments: loose, or more
 // than maxLoosePDFs in one zip.
-func mailPDFs(names, paths []string) ([]TMailFile, error) {
-	var files []TMailFile
+func mailPDFs(names, paths []string) ([]files.TFile, error) {
+	var pdfs []files.TFile
 	for i, path := range paths {
-		data, err := os.ReadFile(path)
+		pdf, err := files.FromDisk(path)
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, TMailFile{mailFileName(names[i]) + ".pdf", "application/pdf", data})
+		pdf.Name = mailFileName(names[i]) + ".pdf"
+		pdfs = append(pdfs, pdf)
 	}
-	if len(files) <= maxLoosePDFs {
-		return files, nil
+	if len(pdfs) <= maxLoosePDFs {
+		return pdfs, nil
 	}
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	for _, f := range files {
-		w, err := z.CreateHeader(&zip.FileHeader{Name: f.Name, Method: zip.Deflate, Modified: time.Now()})
+	for _, pdf := range pdfs {
+		content, err := pdf.Content()
+		if err != nil {
+			return nil, err
+		}
+		w, err := z.CreateHeader(&zip.FileHeader{Name: pdf.Name, Method: zip.Deflate, Modified: time.Now()})
 		if err == nil {
-			_, err = w.Write(f.Data)
+			_, err = w.Write(content)
 		}
 		if err != nil {
 			return nil, err
@@ -250,135 +211,66 @@ func mailPDFs(names, paths []string) ([]TMailFile, error) {
 	if err := z.Close(); err != nil {
 		return nil, err
 	}
-	return []TMailFile{{mailZipFile, "application/zip", buf.Bytes()}}, nil
+	return []files.TFile{files.NewFile(mailZipFile, buf.Bytes())}, nil
 }
 
-// mailMessage makes the message: the text, and the attachments.
-func mailMessage(from *mail.Address, to []*mail.Address, subject, text string, files []TMailFile) ([]byte, error) {
-	var buf bytes.Buffer
-	header := func(name, value string) { fmt.Fprintf(&buf, "%s: %s\r\n", name, value) }
-	header("From", from.String())
-	if len(to) > 0 {
-		var list []string
-		for _, a := range to {
-			list = append(list, a.String())
-		}
-		header("To", strings.Join(list, ",\r\n "))
-	}
-	// One line, its encoded words (at most 75 characters each) on lines of their own.
-	subject = mime.QEncoding.Encode("utf-8", strings.Join(strings.Fields(subject), " "))
-	header("Subject", strings.ReplaceAll(subject, "?= =?", "?=\r\n =?"))
-	header("Date", time.Now().Format(time.RFC1123Z))
-	_, domain, _ := strings.Cut(from.Address, "@")
-	header("Message-ID", "<"+strings.ToLower(rand.Text())+"@"+domain+">")
-	header("MIME-Version", "1.0")
+// --- the two ways ---
 
-	textHeader := textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"}, "Content-Transfer-Encoding": {"quoted-printable"}}
-	writeText := func(w io.Writer) error {
-		q := quotedprintable.NewWriter(w)
-		if _, err := io.WriteString(q, strings.ReplaceAll(text, "\r\n", "\n")); err != nil {
-			return err
-		}
-		return q.Close()
+// mailDirectProblem says why a draft cannot go directly, as far as the settings tell.
+func mailDirectProblem() error {
+	if mailDrafts == nil {
+		return fmt.Errorf(`no mail server set: give "mail_drafts" in %s%s, e.g. {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts", "signature": "Work"}`,
+			bibTeXBaseName, SettingsFileExtension)
 	}
-	if len(files) == 0 {
-		for name, v := range textHeader {
-			header(name, v[0])
-		}
-		buf.WriteString("\r\n")
-		err := writeText(&buf)
-		return buf.Bytes(), err
-	}
+	return mailDrafts.Check()
+}
 
-	m := multipart.NewWriter(&buf)
-	header("Content-Type", "multipart/mixed; boundary="+m.Boundary())
-	buf.WriteString("\r\n")
-	part, err := m.CreatePart(textHeader)
-	if err == nil {
-		err = writeText(part)
+// draftDirectly puts the draft on the server of the settings, and says where it is.
+func draftDirectly(m drafting.TEmail) (string, error) {
+	if err := mailDirectProblem(); err != nil {
+		return "", err
 	}
+	folder, err := drafting.NewDirect(*mailDrafts).Put(m)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	for _, f := range files {
-		part, err := m.CreatePart(textproto.MIMEHeader{
-			"Content-Type":              {f.Type},
-			"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": f.Name})},
-			"Content-Transfer-Encoding": {"base64"}})
-		if err != nil {
-			return nil, err
-		}
-		const lineBytes = 57 // 76 characters in base64
-		line := make([]byte, base64.StdEncoding.EncodedLen(lineBytes))
-		for data := f.Data; len(data) > 0; {
-			n := min(lineBytes, len(data))
-			base64.StdEncoding.Encode(line, data[:n])
-			part.Write(line[:base64.StdEncoding.EncodedLen(n)]) //nolint:errcheck // a buffer
-			io.WriteString(part, "\r\n")                        //nolint:errcheck
-			data = data[n:]
-		}
-	}
-	err = m.Close()
-	return buf.Bytes(), err
+	return fmt.Sprintf("The draft is in %s on %s.", folder, mailDrafts.Server), nil
 }
 
-// --- the IMAP server ---
+// mailEnvironment is where on Lukani the agent for e-mails is; a test uses one of its own.
+var mailEnvironment = "desktop"
 
-// putMailDraft puts message in the server's drafts folder, and says which folder that is.
-func putMailDraft(srv *serverconfig.TServer, folder string, message []byte) (string, error) {
-	port := srv.Port
-	useTLS := srv.SSL != "" // as mailfilters and organise_files read it
-	if port == 0 {
-		port = 143
-		if useTLS {
-			port = 993
-		}
-	}
-	addr := net.JoinHostPort(srv.Hostname, strconv.Itoa(port))
-	dialer := &net.Dialer{Timeout: mailDialTimeout}
-	var c *client.Client
-	var err error
-	if useTLS {
-		c, err = client.DialWithDialerTLS(dialer, addr, &tls.Config{ServerName: srv.Hostname})
-	} else {
-		c, err = client.DialWithDialer(dialer, addr)
-	}
+// draftThroughLukani has the agent for e-mails make the draft.
+func draftThroughLukani(m drafting.TEmail) error {
+	bus, err := lukani.ConnectAs(lukaniAgent+"-mail-"+lukani.NewID()[:8], lukaniAgent, mailEnvironment)
 	if err != nil {
-		return "", fmt.Errorf("cannot reach %s: %w", addr, err)
+		return err
 	}
-	defer c.Logout() //nolint:errcheck
-	c.Timeout = mailStoreTimeout
-	if err := c.Login(srv.Username, srv.Password); err != nil {
-		return "", fmt.Errorf("cannot log in to %s: %w", srv.Hostname, err)
+	defer bus.Close()
+	answers, err := bus.ListenForAnswers()
+	if err != nil {
+		return err
 	}
-	if folder == "" {
-		folder = markedDraftsFolder(c)
-	}
-	if err := c.Append(folder, []string{imap.DraftFlag, imap.SeenFlag}, time.Now(), bytes.NewBuffer(message)); err != nil {
-		return "", fmt.Errorf("%s did not take the draft in %s: %w", srv.Hostname, folder, err)
-	}
-	return folder, nil
+	return drafting.NewViaLukani(bus, answers, mailAgent, mailAgentTakes).Draft(m)
 }
 
-// markedDraftsFolder is the folder that the server marks as the one for drafts (RFC 6154),
-// or the usual name.
-func markedDraftsFolder(c *client.Client) string {
-	boxes := make(chan *imap.MailboxInfo, 50)
-	done := make(chan error, 1)
-	go func() { done <- c.List("", "*", boxes) }()
-	folder := ""
-	for box := range boxes {
-		for _, a := range box.Attributes {
-			if strings.EqualFold(a, imap.DraftsAttr) && folder == "" {
-				folder = box.Name
-			}
-		}
+// draftEither makes the draft through Lukani, and directly when that made none because the
+// agent could not be asked.
+func draftEither(m drafting.TEmail, throughLukani func(drafting.TEmail) error, directly func(drafting.TEmail) (string, error)) (string, error) {
+	err := throughLukani(m)
+	switch {
+	case err == nil:
+		return "The draft is in your mailbox (through Lukani).", nil
+	case errors.Is(err, drafting.ErrDeclined):
+		return "", fmt.Errorf("Lukani's e-mail service made no draft: %w", err)
+	case errors.Is(err, drafting.ErrNoAnswer):
+		return "", fmt.Errorf("Lukani's e-mail service did not answer in time: the draft may be in your mailbox already, or still come. Look there before you try again")
 	}
-	<-done
-	if folder == "" {
-		return defaultDrafts
+	said, directErr := directly(m)
+	if directErr != nil {
+		return "", fmt.Errorf("no draft made. Through Lukani: %v. Directly: %v", err, directErr)
 	}
-	return folder
+	return said + fmt.Sprintf(" It went directly, as Lukani's e-mail service could not be asked (%v).", err), nil
 }
 
 // --- the web UI ---
@@ -391,19 +283,25 @@ func draftMail(req TMailRequest) (string, error) {
 	if len(req.Keys) == 0 {
 		return "", fmt.Errorf("no entries chosen")
 	}
-	srv, from, err := mailServer()
-	if err != nil {
-		return "", err
+	throughLukani := agentAccess().MailThroughLukani
+	if !throughLukani {
+		if err := mailDirectProblem(); err != nil {
+			return "", err
+		}
 	}
-	var to []*mail.Address
+	m := drafting.TEmail{Subject: req.Subject, Signature: req.Signature, Unsigned: req.Signature == ""}
 	if strings.TrimSpace(req.To) != "" {
-		if to, err = mail.ParseAddressList(req.To); err != nil {
+		to, err := mail.ParseAddressList(req.To)
+		if err != nil {
 			return "", fmt.Errorf("To is not a list of e-mail addresses, with commas between them (%v)", err)
+		}
+		for _, address := range to {
+			m.To = append(m.To, address.String())
 		}
 	}
 	var gone, names, paths []string
 	bib := ""
-	err = withLibraryForMail(func() {
+	err := withLibraryForMail(func() {
 		for _, key := range req.Keys {
 			if !loadEntryFromDb(key).Exists() { // also keeps a path out of entryPDFPath
 				gone = append(gone, key)
@@ -424,30 +322,26 @@ func draftMail(req TMailRequest) (string, error) {
 	case req.PDFs && len(paths) == 0 && !req.BibInText && !req.BibFile:
 		return "", fmt.Errorf("none of these entries has a PDF")
 	}
-	text := strings.TrimRight(req.Text, " \t\r\n") + "\n"
+	m.Text = strings.TrimRight(req.Text, " \t\r\n") + "\n"
 	if req.BibInText {
-		text = strings.TrimLeft(text+"\n"+bib, "\n")
+		m.Text = strings.TrimLeft(m.Text+"\n"+bib, "\n")
 	}
-	var files []TMailFile
 	if req.BibFile {
-		files = append(files, TMailFile{mailBibFile, "text/plain; charset=utf-8", []byte(bib)})
+		file := files.NewFile(mailBibFile, []byte(bib))
+		file.MediaType = "text/plain; charset=utf-8"
+		m.Files = append(m.Files, file)
 	}
 	if req.PDFs {
 		pdfs, err := mailPDFs(names, paths)
 		if err != nil {
 			return "", err
 		}
-		files = append(files, pdfs...)
+		m.Files = append(m.Files, pdfs...)
 	}
-	message, err := mailMessage(from, to, req.Subject, text, files)
-	if err != nil {
-		return "", err
+	if throughLukani {
+		return draftEither(m, draftThroughLukani, draftDirectly)
 	}
-	folder, err := putMailDraft(srv, mailDrafts.Folder, message)
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("The draft is in %s on %s.", folder, mailDrafts.Server), nil
+	return draftDirectly(m)
 }
 
 // handleMail serves the form's facts (GET /api/mail?keys=…) and makes the draft (POST).
@@ -469,17 +363,28 @@ func (w *TWebUI) handleMail(rw http.ResponseWriter, r *http.Request) {
 	}
 	out := struct {
 		Problem string       `json:"problem"`
+		Lukani  bool         `json:"lukani"` // through Lukani; else directly, to:
 		From    string       `json:"from"`
 		Server  string       `json:"server"`
 		Folder  string       `json:"folder"`
 		Large   int64        `json:"large"`
 		Loose   int          `json:"loose"`
 		Entries []TMailEntry `json:"entries"`
-	}{Large: largeMail, Loose: maxLoosePDFs, Entries: []TMailEntry{}}
-	if _, from, err := mailServer(); err != nil {
-		out.Problem = err.Error()
-	} else {
-		out.From, out.Server, out.Folder = from.Address, mailDrafts.Server, mailDrafts.Folder
+
+		Signatures []string `json:"signatures"`
+		Signature  string   `json:"signature"` // the one of the settings
+	}{Large: largeMail, Loose: maxLoosePDFs, Entries: []TMailEntry{}, Signatures: []string{}, Lukani: agentAccess().MailThroughLukani}
+	if !out.Lukani {
+		if err := mailDirectProblem(); err != nil {
+			out.Problem = err.Error()
+		}
+	}
+	if mailDrafts != nil {
+		out.From, out.Server, out.Folder, out.Signature = mailDrafts.From, mailDrafts.Server, mailDrafts.Folder, mailDrafts.Signature
+		out.Signatures, _ = mailDrafts.Signatures()
+		if out.Signature != "" && !slices.Contains(out.Signatures, out.Signature) { // shown, so that its absence is told when it is used
+			out.Signatures = append(out.Signatures, out.Signature)
+		}
 	}
 	ro, err := openReadOnly()
 	if err != nil {

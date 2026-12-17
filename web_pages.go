@@ -1499,8 +1499,9 @@ $("status").addEventListener("change", async (e) => { // how AI sessions reach t
   const way = e.target.dataset.access;
   if (!way) return;
   try {
-    const r = await fetch(BASE + "/api/agentaccess/" + way + "/" + (e.target.checked ? "on" : "off"), { method: "POST" });
+    const r = await fetch(BASE + "/api/agentaccess/" + way + "/" + (e.target.type === "radio" ? e.target.value : e.target.checked ? "on" : "off"), { method: "POST" });
     if (!r.ok) toast(await r.text());
+    else if (way === "mail" && views["mail-entries"]) views["mail-entries"].load();
   } catch (err) { lost(err); }
   loadStatus();
 });
@@ -2399,6 +2400,7 @@ class MailView {
       '<tr><td class="field">to</td><td><textarea rows="1" class="mto" placeholder="Addresses, with commas between them (may stay empty)"></textarea></td></tr>' +
       '<tr><td class="field">subject</td><td><textarea rows="1" class="msubject"></textarea></td></tr>' +
       '<tr><td class="field">text</td><td><textarea rows="6" class="mtext"></textarea></td></tr>' +
+      '<tr><td class="field">signature</td><td><select class="msignature"></select></td></tr>' +
       '<tr><td class="field">include</td><td><div class="mopts">' +
       '<label><input type="checkbox" class="mbibtext"> BibTeX in the text</label><br>' +
       '<label><input type="checkbox" class="mbibfile"> BibTeX as an attachment (references.bib)</label><br>' +
@@ -2427,7 +2429,10 @@ class MailView {
     if (my !== this.gen) return;
     this.facts = d;
     this.q("mwhere").textContent = d.problem ? "Not possible yet: " + d.problem
-      : "Goes as a draft to " + (d.folder || "the drafts folder") + " on " + d.server + ", from " + d.from + ". Finish and send it in your mail program.";
+      : d.lukani ? "Goes as a draft to your mailbox, through Lukani. Finish and send it in your mail program."
+      : "Goes as a draft to " + (d.folder || "the drafts folder") + " on " + d.server + (d.from ? ", from " + d.from : "") + ". Finish and send it in your mail program.";
+    const signature = this.q("msignature"), chosen = signature.options.length ? signature.value : d.signature;
+    signature.innerHTML = '<option value="">(none)</option>' + d.signatures.map((s) => '<option' + (s === chosen ? " selected" : "") + ">" + esc(s) + "</option>").join("");
     this.q("mentries").innerHTML = d.entries.length ? '<table class="list">' + d.entries.map((x) => '<tr><td><a href="#" data-mailentry="' + esc(x.key) + '">' + esc(x.name) + "</a></td><td>" +
       (x.found ? esc(x.title) : '<span class="muted">(gone)</span>') + '</td><td class="muted" style="white-space:nowrap">' + (x.pdf ? "PDF, " + megabytes(x.pdf) : "no PDF") +
       '</td><td><button class="plain" data-mailoff="' + esc(x.key) + '" title="Take it out of the e-mail">×</button></td></tr>').join("") + "</table>"
@@ -2452,7 +2457,7 @@ class MailView {
     say.style.color = ""; say.textContent = "Saving the draft…";
     try {
       const r = await fetch(BASE + "/api/mail", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray,
+        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray, signature: q("msignature").value,
           bib_in_text: q("mbibtext").checked, bib_file: q("mbibfile").checked, pdfs: q("mpdfs").checked }) });
       say.textContent = await r.text();
       if (!r.ok) say.style.color = "var(--danger)";
@@ -3230,7 +3235,15 @@ else showTab(location.hash.slice(1) || "search");
     <p><label><input type="checkbox" data-access="direct"{{if .Access.Direct}} checked{{end}}> <b>Direct</b></label><br>
       <span class="muted">this app's own MCP server, with all tools</span></p>
     <p><label><input type="checkbox" data-access="lukani"{{if .Access.Lukani}} checked{{end}}> <b>Through Lukani</b></label><br>
-      <span class="muted">for reading, and for a paper's references{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
+      <span class="muted">for reading, for a paper's references, and to propose PDFs{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
+  </div>
+  <div class="card">
+    <h2>E-mail</h2>
+    <p class="muted">How "Prepare e-mail" puts its drafts in your mailbox.</p>
+    <p><label><input type="radio" name="mailway" value="off" data-access="mail"{{if not .Access.MailThroughLukani}} checked{{end}}> <b>Direct</b></label><br>
+      <span class="muted">from this app to the mail server of the setting mail_drafts</span></p>
+    <p><label><input type="radio" name="mailway" value="on" data-access="mail"{{if .Access.MailThroughLukani}} checked{{end}}> <b>Through Lukani</b></label><br>
+      <span class="muted">by Lukani's e-mail service, with its own settings; directly when that is not running</span></p>
   </div>
   <div class="card">
     <h2>Stop</h2>

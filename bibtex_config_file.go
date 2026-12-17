@@ -28,6 +28,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/erikproper/lukani/go/maildraft"
 )
 
 // TBibTeXFolders is the structure of the <basename>.settings bootstrap file.
@@ -127,7 +129,7 @@ type TBibTeXFolders struct {
 	// MailDrafts is where "Prepare e-mail" puts its drafts (Erik, 2026-12-16; mail_draft.go):
 	// {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts",
 	// "from": "…"}. No login here: that is in servers_file. Absent: no e-mails.
-	MailDrafts *TMailDrafts `json:"mail_drafts,omitempty"`
+	MailDrafts *maildraft.TSettings `json:"mail_drafts,omitempty"`
 }
 
 var (
