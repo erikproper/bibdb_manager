@@ -94,7 +94,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -178,6 +178,19 @@ var mcpTools = []TMCPTool{
 			"reason":   {"string", "where the PDF comes from (e.g. its URL, or that your user gave it), and why it is the entry's"},
 			"evidence": {"string", "URLs, quotes from its first page"},
 		}, "key", "file", "reason")},
+	{"bib_propose_email", "Propose an e-mail about entries of the library, e.g. with citations of them, or with their BibTeX or PDFs. Use this when your user asks for such an e-mail. The person looks at it in the web UI's Dialogue tab, can change everything in it, and saves it as a draft in the own mailbox, or rejects it; nothing is sent from here. Write the whole text, as plain text, with the citations and their links (https://doi.org/…) where the e-mail needs them, but no closing lines: the person's signature goes below it, greeting included. Mark what you are not sure of in the text itself, e.g. [CHECK]. Leave the recipients out when your user named none: never guess an address.",
+		map[string]any{"type": "object", "required": []string{"keys", "subject", "text", "reason"}, "properties": map[string]any{
+			"keys":            map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "the entries that it is about (global keys or aliases)"},
+			"subject":         map[string]any{"type": "string", "description": "the subject"},
+			"text":            map[string]any{"type": "string", "description": "the text, as plain text, without closing lines"},
+			"recipients":      map[string]any{"type": "string", "description": "e-mail addresses, with commas between them; leave out when not known"},
+			"identity":        map[string]any{"type": "string", "description": "the label of the identity that it is from, when your user named one; else the usual one"},
+			"bibtex_in_text":  map[string]any{"type": "boolean", "description": "also put the BibTeX of the entries below the text"},
+			"bibtex_attached": map[string]any{"type": "boolean", "description": "attach the BibTeX of the entries"},
+			"pdfs_attached":   map[string]any{"type": "boolean", "description": "attach the PDFs of the entries; only when your user asked for that"},
+			"reason":          map[string]any{"type": "string", "description": "what the e-mail is for, and how you chose the entries"},
+			"evidence":        map[string]any{"type": "string", "description": "what the person should check, e.g. the sources of what the text says"},
+		}}},
 	{"bib_proposal", "A proposal's state and outcome per row (id), or the recent proposals (no id): open, applied (with what the library stored), rejected, failed or undone.",
 		mcpObject(map[string][2]string{"id": {"string", "the proposal's id (p…); none: the recent ones"}})},
 	{"bib_report_suspect", "File a suspected data error as homework for the owner (shown in the web UI with your evidence), instead of only mentioning it, when you cannot or need not settle it yourself. A fix you are sure of is proposed instead, which the owner can accept at once: two entries you checked are one publication (title, authors, venue, year, DOI) go to bib_propose_merge, a wrong value to bib_propose. Suspects are for e.g. a possible duplicate, a wrong entry type, venue or publisher, a missing field, a preprint superseded by a published version, an eprint that does not match the DOI, swapped given and family names. One the owner decided is not a problem is not filed again (the answer says so). If you know the fix, also propose it with bib_propose.",

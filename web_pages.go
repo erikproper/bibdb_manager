@@ -818,12 +818,21 @@ async function loadProposals() {
   if (sig === propSig) return; // re-rendering would lose what is being decided
   propSig = sig;
   $("propcard").hidden = !d.open.length;
+  const mails = new Map([...$("props").querySelectorAll(".prop[data-mail]")].map((el) => [el.dataset.mail, el])); // an e-mail keeps what is typed
   $("props").innerHTML = d.open.map(proposalHTML).join("");
-  for (const el of $("props").querySelectorAll(".prop")) wireProposal(el);
+  for (const el of $("props").querySelectorAll(".prop")) {
+    const same = el.dataset.mail && mails.get(el.dataset.mail);
+    if (same) {
+      el.replaceWith(same);
+      const b = same.querySelector('[data-do="draft"]'); if (b.onclick) b.disabled = d.open.find((p) => p.id === el.dataset.id).state !== "open";
+    }
+    else if (el.dataset.mail) wireProposedMail(el, d.open.find((p) => p.id === el.dataset.id));
+    else wireProposal(el);
+  }
   $("proprecentcard").hidden = !d.recent.length;
   $("proprecent").innerHTML = d.recent.map((p) => '<tr><td class="year">' + esc(new Date(p.decided || p.created).toLocaleString()) + "</td><td><b>" + esc(p.id) + "</b> " + esc(p.reason) +
     '<br><span class="muted">' + esc(p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
-    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" && !p.merge && !p.table ? '<button class="plain" data-undo="'  + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
+    (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" && !p.merge && !p.table && !p.email ? '<button class="plain" data-undo="'  + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
   for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
 }
@@ -834,7 +843,48 @@ function proposedPDFRow(p, r, i) { // a PDF that an agent contributes: to open, 
     '</td><td class="pnew"><input type="hidden" data-v="' + i + '" value="' + esc(r.new) + '"><a href="#" data-show="proposedpdf/' + encodeURIComponent(p.id) + '">Open the proposed PDF</a><br><span class="muted">' + esc(p.pdf.name) + ", " + about(p.pdf.size, p.pdf.pages) +
     (p.pdf.checks || []).map((c) => "<br>" + esc(c)).join("") + "</span>" + ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
 }
+// An e-mail that an agent proposes (agent_propose_email.go): changed here, and saved as a draft.
+function proposedMailHTML(p) {
+  const m = p.email, box = (c, on, label) => '<label><input type="checkbox" class="' + c + '"' + (on ? " checked" : "") + "> " + label + "</label>";
+  const lines = Math.min(30, Math.max(6, m.text.split("\n").reduce((n, l) => n + 1 + Math.floor(l.length / 110), 1)));
+  return '<div class="prop" data-id="' + esc(p.id) + '" data-mail="' + esc(p.id + " " + m.keys.join(",")) + '"><div><b>' + esc(p.id) + "</b> <b>e-mail</b> from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
+    (p.evidence ? '<details><summary>Evidence</summary><div style="white-space:pre-wrap">' + esc(p.evidence) + "</div></details>" : "") +
+    (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
+    '<table class="edit"><tr><td class="field">to</td><td><input type="text" class="mto" placeholder="Addresses, with commas between them (may stay empty)" value="' + esc(m.to) + '"></td></tr>' +
+    '<tr><td class="field">subject</td><td><input type="text" class="msubject" value="' + esc(m.subject) + '"></td></tr>' +
+    '<tr><td class="field">text</td><td><textarea class="mtext" rows="' + lines + '">' + esc(m.text) + '</textarea><pre class="muted msigtext" style="white-space:pre-wrap;font:inherit;margin:4px 0 0 8px"></pre></td></tr>' +
+    '<tr><td class="field">from</td><td><select class="mfrom"></select> ' + box("msigned", m.signed, "with its signature") + "</td></tr>" +
+    '<tr><td class="field">include</td><td>' + box("mbibtext", m.bib_in_text, "BibTeX in the text") + "<br>" + box("mbibfile", m.bib_file, "BibTeX as an attachment") + "<br>" + box("mpdfs", m.pdfs, "PDFs as attachments") + ' <span class="muted mpdfinfo"></span></td></tr>' +
+    '<tr><td class="field">entries</td><td class="mentries"></td></tr></table>' +
+    '<div class="pbar"><button class="action" data-do="draft" disabled>Save as draft</button><button class="plain" data-do="reject">Reject</button><span class="muted pmsg">' + (p.state === "applying" ? "Saving the draft…" : "") + "</span></div></div>";
+}
+async function wireProposedMail(el, p) {
+  const q = (c) => el.querySelector("." + c), say = (m) => { q("pmsg").textContent = m; }, save = el.querySelector('[data-do="draft"]');
+  el.querySelector('[data-do="reject"]').onclick = () => proposalPost(p.id, "reject", null, say);
+  let d; try { d = await get("/api/mail?keys=" + encodeURIComponent(p.email.keys.join(",")), "json"); } catch (e) { lost(e); say("The mail settings could not be read: reload the page."); return; }
+  const chosen = d.identities.find((x) => x.label === p.email.identity) || d.identities.find((x) => x.usual);
+  q("mfrom").innerHTML = (chosen ? "" : '<option value="">(the usual one)</option>') + d.identities.map((x) => '<option value="' + esc(x.label) + '"' + (x === chosen ? " selected" : "") + ">" + esc(x.label ? x.label + ": " + x.from : x.from) + "</option>").join("");
+  q("mentries").innerHTML = d.entries.map((x) => '<label><input type="checkbox" data-mkey="' + esc(x.key) + '"' + (x.found ? " checked" : " disabled") + '></label> <a href="#" data-entry="' + esc(x.key) + '">' + esc(x.name) + "</a> " +
+    (x.found ? esc(x.title) : "(gone)") + ' <span class="muted">' + (x.pdf ? "PDF, " + megabytes(x.pdf) : "no PDF") + "</span>").join("<br>");
+  for (const a of el.querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
+  const keys = () => [...el.querySelectorAll("[data-mkey]")].filter((c) => c.checked).map((c) => c.dataset.mkey);
+  const state = () => {
+    const of = d.identities.find((x) => x.label === q("mfrom").value), on = keys(), pdfs = d.entries.filter((x) => x.pdf && on.includes(x.key)), size = pdfs.reduce((s, x) => s + x.pdf, 0);
+    q("msigtext").textContent = q("msigned").checked && of ? of.signature || "(no signature to show)" : "";
+    q("mpdfinfo").textContent = "(" + pdfs.length + (pdfs.length === 1 ? " PDF, " : " PDFs, ") + megabytes(size) + ")" + (q("mpdfs").checked && size > d.large ? " Large: many mail servers refuse this." : "");
+  };
+  el.addEventListener("change", state); state();
+  if (d.problem) { say("No draft possible yet: " + d.problem); return; }
+  save.disabled = p.state !== "open"; // loadProposals sets it later on
+  save.onclick = async () => {
+    save.disabled = true;
+    await proposalPost(p.id, "draft", { to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: keys(), identity: q("mfrom").value, signed: q("msigned").checked,
+      bib_in_text: q("mbibtext").checked, bib_file: q("mbibfile").checked, pdfs: q("mpdfs").checked }, say);
+    save.disabled = false;
+  };
+}
 function proposalHTML(p) {
+  if (p.email) return proposedMailHTML(p);
   const rows = p.rows.map((r, i) => {
     const long = r.field === "abstract" || (r.new || "").length > 80 || (r.old || "").length > 80;
     // A long value (an abstract) gets a wide, tall box: about 90 characters a line, at most 24 lines.
@@ -869,7 +919,7 @@ function wireProposal(el) {
   };
 }
 async function proposalPost(id, action, body, say) {
-  say(action === "apply" ? "Applying…" : action === "undo" ? "Undoing…" : "Rejecting…");
+  say(action === "draft" ? "Saving the draft…" : action === "apply" ? "Applying…" : action === "undo" ? "Undoing…" : "Rejecting…");
   try {
     const r = await fetch(BASE + "/api/proposal/" + encodeURIComponent(id) + "/" + action, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
     if (!r.ok) { say(await r.text()); return; }

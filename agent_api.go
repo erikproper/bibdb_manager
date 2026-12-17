@@ -101,6 +101,14 @@ type TAgentArgs struct {
 	Table string              `json:"table,omitempty"` // table, propose_table_rows
 	Rows  []map[string]string `json:"rows,omitempty"`  // propose_table_rows: column → value
 
+	Recipients string `json:"recipients,omitempty"` // propose_email, as the next ones: addresses, with commas
+	Subject    string `json:"subject,omitempty"`
+	Text       string `json:"text,omitempty"`
+	Identity   string `json:"identity,omitempty"` // the label of who it is from
+	BibInText  bool   `json:"bibtex_in_text,omitempty"`
+	BibFile    bool   `json:"bibtex_attached,omitempty"`
+	AttachPDFs bool   `json:"pdfs_attached,omitempty"`
+
 	client string // the agent making the call (set by the service, not by the agent)
 	yes    bool   // the agent runs with -yes: its proposals are applied at once
 }
@@ -118,6 +126,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"pdf":                agentPDF,
 	"propose":            agentPropose,
 	"propose_pdf":        agentProposePDF,
+	"propose_email":      agentProposeEmail,
 	"proposal":           agentProposal,
 	"report_suspect":     agentReportSuspect,
 	"suspects":           agentSuspects,

@@ -6,8 +6,8 @@
  *   - tools_lukani
  *
  * The library's tools on Lukani (Erik, 2026-12-16): the service offers those of its MCP
- * tools that only read the library, and bib_propose_pdf, which makes a proposal, as the agent
- * bib-manager; Lukani's MCP server gives them to the AI sessions, and passes on their
+ * tools that only read the library, and bib_propose_pdf and bib_propose_email, which make a
+ * proposal, as the agent bib-manager; Lukani's MCP server gives them to the AI sessions, and passes on their
  * calls. Each is an agent call (agent_api.go), as one of the own MCP server is.
  *
  * All agents on the bus share a login, so who calls is what the session says it is, and no
@@ -52,6 +52,7 @@ const (
 		"A paper's references are its .keys file: change it with bib_select_keys, and write its bib file with bib_sync (or with sync: true in bib_select_keys). Give a folder with its full path. " +
 		"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
 		"You can contribute the PDF of an entry with bib_propose_pdf: the person accepts or rejects it. " +
+		"An e-mail about entries goes through bib_propose_email: the person changes it as needed, and saves it as a draft. " +
 		"The other tools that propose changes or report problems (bib_propose, bib_add_entry, bib_propose_merge, bib_report_suspect, bib_report_app_problem, …) are not on Lukani yet. " +
 		"If you need one, ask your user to switch on Direct on the Status tab of the bib manager; without it, tell your user what you would propose."
 )
@@ -61,7 +62,7 @@ var lukaniTools = map[string]bool{
 	"bib_where": true, "bib_jobs": true, "bib_entry": true, "bib_search": true, "bib_resolve": true, "bib_paper": true,
 	"bib_author": true, "bib_pdf_text": true, "bib_pdf": true, "bib_proposal": true, "bib_suspects": true, "bib_other_abstracts": true,
 	"bib_abstract_sources": true, "bib_table": true, "bib_app_problems": true, "bib_dblp": true, "bib_wait": true,
-	"bib_select_keys": true, "bib_sync": true, "bib_propose_pdf": true,
+	"bib_select_keys": true, "bib_sync": true, "bib_propose_pdf": true, "bib_propose_email": true,
 }
 
 // lukaniFileFields are the fields that hold a file on Lukani, instead of its path, with the

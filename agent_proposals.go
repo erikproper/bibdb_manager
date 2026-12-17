@@ -117,6 +117,7 @@ type TProposal struct {
 	Merge    *TProposalMerge `json:"merge,omitempty"`     // a merge (agent_merge.go)
 	Table    *TProposalTable `json:"table,omitempty"`     // rows of a table (agent_table_rows.go)
 	PDF      *TProposalPDF   `json:"pdf,omitempty"`       // a PDF that an agent contributes (agent_propose_pdf.go)
+	Email    *TProposalEmail `json:"email,omitempty"`     // an e-mail, without rows (agent_propose_email.go)
 	Rows     []TProposalRow  `json:"rows"`
 }
 
@@ -162,6 +163,9 @@ func loadProposals() {
 				found = true
 			} else {
 				p.State, p.Message = proposalOpen, proposalInterrupted
+				if p.Email != nil {
+					p.Message = emailInterrupted
+				}
 			}
 		}
 	}
@@ -487,6 +491,9 @@ func followMergedRows() (moved map[string]bool) {
 		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil {
 			continue
 		}
+		if p.Email != nil && followMergedEmail(ro, p) {
+			moved[p.ID] = true
+		}
 		for i := range p.Rows {
 			if followMergedRow(ro, &p.Rows[i]) {
 				moved[p.ID] = true
@@ -555,7 +562,7 @@ func (w *TWebUI) handleProposals(rw http.ResponseWriter, _ *http.Request) {
 }
 
 // handleProposal decides on a proposal: POST /api/proposal/<id>/apply (the rows: accept
-// and value each), /reject, /undo.
+// and value each), /draft (an e-mail, as the person made it), /reject, /undo.
 func (w *TWebUI) handleProposal(rw http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(rw, "not allowed", http.StatusMethodNotAllowed)
@@ -596,6 +603,8 @@ func (w *TWebUI) handleProposal(rw http.ResponseWriter, r *http.Request) {
 		saveProposals()
 		proposalsMu.Unlock()
 		writeJSON(rw, map[string]any{"ok": true, "message": "Proposal " + id + " rejected."})
+	case "draft":
+		w.draftProposedEmail(rw, r, id)
 	case "undo":
 		w.undoProposal(rw, id)
 	default:
@@ -905,6 +914,11 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 	if p == nil || p.State != proposalApplied {
 		proposalsMu.Unlock()
 		http.Error(rw, "no applied proposal "+id, http.StatusNotFound)
+		return
+	}
+	if p.Email != nil {
+		proposalsMu.Unlock()
+		http.Error(rw, "A draft is not undone here: delete it in your mail program.", http.StatusConflict)
 		return
 	}
 	if p.Merge != nil {

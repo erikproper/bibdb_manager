@@ -77,6 +77,8 @@ type TMailRequest struct {
 	Identity  string   `json:"identity"` // the label of who it is from; empty: the usual one
 	Signed    *bool    `json:"signed"`   // with that identity's signature; nil: a page of before v30.404
 	Draft     string   `json:"draft"`    // the form's name for this e-mail: a draft saved before with it is replaced; empty: always a new one
+
+	textOnly bool // the text can do without any of these three, and without entries: a proposed one (agent_propose_email.go)
 }
 
 // draftReplaced tells what saving the same e-mail again does.
@@ -343,10 +345,11 @@ func draftEither(m drafting.TEmail, throughLukani func(drafting.TEmail) error, d
 
 // draftMail makes the e-mail asked for and puts it in the drafts folder; it says what it did.
 func draftMail(req TMailRequest) (string, error) {
-	if !req.BibInText && !req.BibFile && !req.PDFs {
+	includes := req.BibInText || req.BibFile || req.PDFs
+	if !includes && !req.textOnly {
 		return "", fmt.Errorf("choose at least one: BibTeX in the text, BibTeX attached, or the PDFs")
 	}
-	if len(req.Keys) == 0 {
+	if len(req.Keys) == 0 && (includes || !req.textOnly) {
 		return "", fmt.Errorf("no entries chosen")
 	}
 	if req.Signed == nil { // not left out silently (Erik, 2026-12-17)
@@ -371,7 +374,11 @@ func draftMail(req TMailRequest) (string, error) {
 	}
 	var gone, names, paths []string
 	bib := ""
-	err := withLibraryForMail(func() {
+	fromLibrary := withLibraryForMail
+	if !includes { // the library is not needed
+		fromLibrary = func(func()) error { return nil }
+	}
+	err := fromLibrary(func() {
 		for _, key := range req.Keys {
 			if !loadEntryFromDb(key).Exists() { // also keeps a path out of entryPDFPath
 				gone = append(gone, key)
@@ -408,16 +415,10 @@ func draftMail(req TMailRequest) (string, error) {
 		}
 		m.Files = append(m.Files, pdfs...)
 	}
-	said := ""
 	if throughLukani {
-		said, err = draftEither(m, draftThroughLukani, draftDirectly)
-	} else {
-		said, err = draftDirectly(m)
+		return draftEither(m, draftThroughLukani, draftDirectly)
 	}
-	if err == nil && m.DraftName != "" {
-		said += draftReplaced
-	}
-	return said, err
+	return draftDirectly(m)
 }
 
 // handleMail serves the form's facts (GET /api/mail?keys=…) and makes the draft (POST).
@@ -433,6 +434,9 @@ func (w *TWebUI) handleMail(rw http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(os.Stderr, "%s  e-mail: no draft made: %s\n", time.Now().Format(time.DateTime), err)
 			http.Error(rw, err.Error(), http.StatusConflict)
 			return
+		}
+		if req.Draft != "" {
+			said += draftReplaced
 		}
 		fmt.Fprint(rw, said)
 		return
