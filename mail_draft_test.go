@@ -172,6 +172,14 @@ func TestDraftThroughLukani(t *testing.T) {
 	if got.Subject != "Papers" || got.Text != "Hello\n" || len(got.To) != 1 || got.To[0].Name != "Zoë" || len(got.Files) != 1 || string(got.Files[0].Data) != "%PDF-1.4 x" {
 		t.Errorf("%+v", got)
 	}
+	m.DraftName, m.Producer = "a1", lukaniAgent // both ways give a draft the same name
+	if err := draftThroughLukani(m); err != nil || got.Name == "" {
+		t.Errorf("no name: %v %q", err, got.Name)
+	}
+	named := got.Name
+	if err := direct.Draft(m); err != nil || got.Name != named {
+		t.Errorf("directly %v %q, through Lukani %q", err, got.Name, named)
+	}
 	refuse = errors.New("too large")
 	if err := draftThroughLukani(m); !errors.Is(err, drafting.ErrDeclined) {
 		t.Errorf("refused: %v", err)

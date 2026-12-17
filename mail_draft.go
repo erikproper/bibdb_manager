@@ -20,6 +20,10 @@
  * draft goes directly. Not when it declined, nor when it did not answer: then there can be
  * a draft already.
  *
+ * The form names each e-mail, so saving it again replaces its earlier draft, whichever way
+ * that went (Erik, 2026-12-17); one changed in the mail program stays. Lukani's maildraft
+ * does that.
+ *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
  * Version of: 17.12.2026
@@ -72,7 +76,11 @@ type TMailRequest struct {
 	PDFs      bool     `json:"pdfs"`
 	Identity  string   `json:"identity"` // the label of who it is from; empty: the usual one
 	Signed    *bool    `json:"signed"`   // with that identity's signature; nil: a page of before v30.404
+	Draft     string   `json:"draft"`    // the form's name for this e-mail: a draft saved before with it is replaced; empty: always a new one
 }
+
+// draftReplaced tells what saving the same e-mail again does.
+const draftReplaced = " Saving again replaces it, unless you changed it in your mail program: then that one stays next to the new one."
 
 // TMailIdentity is who an e-mail can be from, as the form shows it.
 type TMailIdentity struct {
@@ -350,7 +358,8 @@ func draftMail(req TMailRequest) (string, error) {
 			return "", err
 		}
 	}
-	m := drafting.TEmail{Subject: req.Subject, Identity: req.Identity, Unsigned: !*req.Signed}
+	m := drafting.TEmail{Subject: req.Subject, Identity: req.Identity, Unsigned: !*req.Signed,
+		DraftName: req.Draft, Producer: lukaniAgent} // the producer as on Lukani: both ways find each other's drafts
 	if strings.TrimSpace(req.To) != "" {
 		to, err := mail.ParseAddressList(req.To)
 		if err != nil {
@@ -399,10 +408,16 @@ func draftMail(req TMailRequest) (string, error) {
 		}
 		m.Files = append(m.Files, pdfs...)
 	}
+	said := ""
 	if throughLukani {
-		return draftEither(m, draftThroughLukani, draftDirectly)
+		said, err = draftEither(m, draftThroughLukani, draftDirectly)
+	} else {
+		said, err = draftDirectly(m)
 	}
-	return draftDirectly(m)
+	if err == nil && m.DraftName != "" {
+		said += draftReplaced
+	}
+	return said, err
 }
 
 // handleMail serves the form's facts (GET /api/mail?keys=…) and makes the draft (POST).

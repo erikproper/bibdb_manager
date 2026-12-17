@@ -2407,7 +2407,7 @@ function openMail() {
 const megabytes = (n) => (n / 1048576).toFixed(1) + " MB";
 class MailView {
   constructor(panel) {
-    this.panel = panel; this.gen = 0; this.facts = null; this.saving = false;
+    this.panel = panel; this.gen = 0; this.facts = null; this.saving = false; this.nameDraft();
     panel.innerHTML = '<div class="narrow"><div class="card"><h2>E-mail</h2><p class="muted mwhere"></p><table class="edit">' +
       '<tr><td class="field">to</td><td><textarea rows="1" class="mto" placeholder="Addresses, with commas between them (may stay empty)"></textarea></td></tr>' +
       '<tr><td class="field">subject</td><td><textarea rows="1" class="msubject"></textarea></td></tr>' +
@@ -2417,7 +2417,7 @@ class MailView {
       '<label><input type="checkbox" class="mbibtext"> BibTeX in the text</label><br>' +
       '<label><input type="checkbox" class="mbibfile"> BibTeX as an attachment (references.bib)</label><br>' +
       '<label><input type="checkbox" class="mpdfs"> PDFs as attachments</label> <span class="muted mpdfinfo"></span></div></td></tr></table>' +
-      '<p><button class="action msave">Save as draft</button> <button class="plain mclosetab">Close</button> <span class="msay"></span></p></div>' +
+      '<p><button class="action msave">Save as draft</button> <button class="plain mnew" disabled title="Empties to, subject and text, and keeps the entries. The draft you saved stays.">New e-mail</button> <button class="plain mclosetab">Close</button> <span class="msay"></span></p></div>' +
       '<div class="card"><h2>Entries</h2><div class="mentries"></div></div></div>';
     const q = (c) => panel.querySelector("." + c);
     this.q = q;
@@ -2428,6 +2428,10 @@ class MailView {
     }
     q("mfrom").onchange = q("msigned").onchange = () => this.showSignature();
     q("msave").onclick = () => this.save();
+    q("mnew").onclick = () => {
+      for (const c of ["mto", "msubject", "mtext"]) q(c).value = "";
+      q("msay").textContent = ""; this.nameDraft(); this.state();
+    };
     q("mclosetab").onclick = () => this.close();
     q("mentries").addEventListener("click", (e) => {
       const x = e.target.closest("button[data-mailoff]"), a = e.target.closest("a[data-mailentry]");
@@ -2436,8 +2440,14 @@ class MailView {
     });
     this.load();
   }
+  // nameDraft starts another e-mail: saving the same one again replaces its draft.
+  nameDraft() {
+    this.draft = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    this.saved = false;
+  }
   async load() {
     const my = ++this.gen;
+    if (!mailTray.length) this.nameDraft();
     let d; try { d = await get("/api/mail?keys=" + encodeURIComponent(mailTray.join(",")), "json"); } catch (e) { lost(e); return; }
     if (my !== this.gen) return;
     this.facts = d;
@@ -2466,6 +2476,7 @@ class MailView {
     info.textContent = "(" + pdfs.length + (pdfs.length === 1 ? " PDF, " : " PDFs, ") + megabytes(size) + (pdfs.length > d.loose ? ", in papers.zip" : "") +
       (without ? "; " + without + " without a PDF" : "") + ")" + (this.q("mpdfs").checked && size > d.large ? " Large: many mail servers refuse this." : "");
     info.style.color = this.q("mpdfs").checked && size > d.large ? "var(--danger)" : "";
+    this.q("mnew").disabled = this.saving || !this.saved;
     const any = this.q("mbibtext").checked || this.q("mbibfile").checked || (this.q("mpdfs").checked && pdfs.length > 0);
     this.q("msave").disabled = this.saving || !!d.problem || !d.entries.length || !any;
     this.q("msave").title = any ? "" : "Choose at least one to include";
@@ -2476,10 +2487,10 @@ class MailView {
     say.style.color = ""; say.textContent = "Saving the draft…";
     try {
       const r = await fetch(BASE + "/api/mail", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray, identity: q("mfrom").value, signed: q("msigned").checked,
+        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray, identity: q("mfrom").value, signed: q("msigned").checked, draft: this.draft,
           bib_in_text: q("mbibtext").checked, bib_file: q("mbibfile").checked, pdfs: q("mpdfs").checked }) });
       say.textContent = await r.text();
-      if (!r.ok) say.style.color = "var(--danger)";
+      if (r.ok) this.saved = true; else say.style.color = "var(--danger)";
     } catch (e) { say.textContent = ""; lost(e); }
     this.saving = false; this.state();
   }
