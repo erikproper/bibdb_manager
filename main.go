@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.401"
+const AppVersion = "30.402"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2259,6 +2259,11 @@ func setFieldByHand(key, field, value string) {
 		return
 	}
 	Library.setEntryField(entry, field, value)
+	if field == PreferredAliasField { // the entry is found by it at once; in a merge it can still be the other entry's
+		if other := Library.AliasToKey.GetValue(value); other == "" || Library.MapEntryKey(other) == key {
+			Library.AddKeyAlias(value, key)
+		}
+	}
 	// A value set by hand wins (Erik, 2026-11-23): a superseded value recorded
 	// for this field (e.g. by a merge) whose winner differs would otherwise map
 	// the new value back on output.

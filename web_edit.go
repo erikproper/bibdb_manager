@@ -192,7 +192,7 @@ func typesWithField(field string) []string {
 
 // editAddableFields are the fields an entry of entryType can be given in its edit
 // tab: those allowed for the type (Erik, 2026-11-26), but for the ones a tool keeps
-// itself (BibDesk, JabRef: dates, file links, owner), the preferred alias, the
+// itself (BibDesk, JabRef: dates, file links, owner), the
 // groups (edited apart) and the entry type.
 func editAddableFields(entryType string) []string {
 	allowed, ok := BibTeXAllowedEntryFields[entryType]
@@ -203,7 +203,7 @@ func editAddableFields(entryType string) []string {
 	for _, f := range allowed.Set().ElementsSorted() {
 		switch {
 		case strings.HasPrefix(f, "bdsk-"):
-		case f == LocalURLField, f == JabrefFileField, f == PreferredAliasField, f == EntryTypeField,
+		case f == LocalURLField, f == JabrefFileField, f == EntryTypeField,
 			f == "date-added", f == "date-modified", f == "owner", f == "creationdate", f == "modificationdate", f == "groups":
 		default:
 			out = append(out, f)
@@ -219,6 +219,26 @@ func editPDFSource(ro *sql.DB, key string) string {
 		return ""
 	}
 	return webPDFSource(ro, key)
+}
+
+// preferredAliasProblem says why key cannot get alias as its preferred alias: it breaks the
+// rules, or stands for another entry already; "" when it can. One of its own former aliases
+// is fine.
+func preferredAliasProblem(ro *sql.DB, key, alias string) string {
+	if !validPreferredKeyAlias.MatchString(alias) {
+		return fmt.Sprintf("%q is not a preferred alias: it is a name, a year and a word, in lower case without accents or spaces, e.g. proper2018enterprise.", alias)
+	}
+	for _, query := range []string{
+		`SELECT entry_key FROM bib_entries WHERE field = '` + PreferredAliasField + `' AND value = ? AND entry_key != ?`,
+		`SELECT COALESCE((SELECT o.key FROM old_keys o WHERE o.alias = a.key), a.key) AS now FROM key_aliases a WHERE a.alias = ? AND now != ?`,
+		`SELECT key FROM old_keys WHERE alias = ? AND key != ?`,
+	} {
+		var other string
+		if ro.QueryRow(query, alias, key).Scan(&other) == nil && other != "" {
+			return fmt.Sprintf("%s is already in use for entry %s.", alias, other)
+		}
+	}
+	return ""
 }
 
 // handleEditSave saves an edit tab (POST /api/edit/<key>, JSON {orig, new}):
@@ -245,6 +265,10 @@ func (w *TWebUI) handleEditSave(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, ok := readEditState(ro, key)
+	aliasProblem := ""
+	if alias := strings.TrimSpace(req.New.Fields[PreferredAliasField]); alias != "" && alias != req.Orig.Fields[PreferredAliasField] {
+		aliasProblem = preferredAliasProblem(ro, key, alias)
+	}
 	ro.Close()
 	if !ok {
 		http.NotFound(rw, r)
@@ -252,6 +276,10 @@ func (w *TWebUI) handleEditSave(rw http.ResponseWriter, r *http.Request) {
 	}
 	if !sameEditState(current, req.Orig) {
 		http.Error(rw, "The entry changed since this form was read (another job or tab). Reload the form; your changes are not saved.", http.StatusConflict)
+		return
+	}
+	if aliasProblem != "" {
+		http.Error(rw, "Not saved: "+aliasProblem, http.StatusConflict)
 		return
 	}
 	cmds := editCommands(key, req.Orig, req.New)
