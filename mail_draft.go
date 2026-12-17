@@ -364,7 +364,7 @@ func (w *TWebUI) handleMail(rw http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Problem string       `json:"problem"`
 		Lukani  bool         `json:"lukani"` // through Lukani; else directly, to:
-		From    string       `json:"from"`
+		From    string       `json:"from"` // the sender, when directly
 		Server  string       `json:"server"`
 		Folder  string       `json:"folder"`
 		Large   int64        `json:"large"`
@@ -377,10 +377,12 @@ func (w *TWebUI) handleMail(rw http.ResponseWriter, r *http.Request) {
 	if !out.Lukani {
 		if err := mailDirectProblem(); err != nil {
 			out.Problem = err.Error()
+		} else if sender, err := mailDrafts.Sender(); err == nil {
+			out.From = sender.Address
 		}
 	}
 	if mailDrafts != nil {
-		out.From, out.Server, out.Folder, out.Signature = mailDrafts.From, mailDrafts.Server, mailDrafts.Folder, mailDrafts.Signature
+		out.Server, out.Folder, out.Signature = mailDrafts.Server, mailDrafts.Folder, mailDrafts.Signature
 		out.Signatures, _ = mailDrafts.Signatures()
 		if out.Signature != "" && !slices.Contains(out.Signatures, out.Signature) { // shown, so that its absence is told when it is used
 			out.Signatures = append(out.Signatures, out.Signature)
