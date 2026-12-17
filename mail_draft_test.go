@@ -97,17 +97,17 @@ func TestMailDirectProblem(t *testing.T) {
 	saved := mailDrafts
 	defer func() { mailDrafts = saved }()
 	mailDrafts = nil
-	if _, err := draftMail(TMailRequest{Keys: []string{"EP-1"}, BibFile: true}); err == nil || !strings.Contains(err.Error(), "mail_drafts") {
+	if _, err := draftMail(TMailRequest{Keys: []string{"EP-1"}, BibFile: true, Signed: new(bool)}); err == nil || !strings.Contains(err.Error(), "mail_drafts") {
 		t.Errorf("no setting: %v", err)
 	}
 	folder := t.TempDir()
 	file := filepath.Join(folder, "Servers.fil")
 	os.WriteFile(file, []byte("server here:\n hostname \"127.0.0.1\";\n username \"me@example.org\";\n password \"x\";\nend;\n"), 0o600) //nolint:errcheck
-	mailDrafts = &maildraft.TSettings{ServersFile: file, Server: "here", Signature: "Work"}
+	mailDrafts = &maildraft.TSettings{ServersFile: file, Server: "here", Signature: "work"}
 	if mailDirectProblem() == nil {
 		t.Error("a signature that is not there")
 	}
-	os.WriteFile(filepath.Join(folder, "Work.sig"), []byte("Regards\n"), 0o600) //nolint:errcheck
+	os.WriteFile(filepath.Join(folder, "work.sig"), []byte("Regards\n"), 0o600) //nolint:errcheck
 	if err := mailDirectProblem(); err != nil {
 		t.Error(err)
 	}
@@ -115,13 +115,19 @@ func TestMailDirectProblem(t *testing.T) {
 		t.Errorf("without identities: %+v", found)
 	}
 	identities := filepath.Join(folder, "identities.config")
-	os.WriteFile(identities, []byte("identity ACM:\n from \"a@example.org\";\n signature \"Work.sig\";\n server \"here\";\n drafts \"Drafts\";\nend;\n"), 0o600) //nolint:errcheck
+	os.WriteFile(identities, []byte("identity ACM:\n from \"a@example.org\";\n signature \"work.sig\";\n server \"here\";\n drafts \"Drafts\";\nend;\n"), 0o600) //nolint:errcheck
 	mailDrafts = &maildraft.TSettings{ServersFile: file, IdentitiesFile: identities, Identity: "ACM"}
 	if err := mailDirectProblem(); err != nil {
 		t.Error(err)
 	}
 	if found := mailIdentities(false); len(found) != 1 || found[0] != (maildraft.TIdentity{Label: "ACM", From: "a@example.org", Usual: true}) {
 		t.Errorf("identities: %+v", found)
+	}
+	if got := mailSignature("ACM"); got != "Regards" {
+		t.Errorf("signature: %q", got)
+	}
+	if _, err := draftMail(TMailRequest{Keys: []string{"EP-1"}, BibFile: true}); err == nil || !strings.Contains(err.Error(), "reload") {
+		t.Errorf("a page that says nothing of the signature: %v", err)
 	}
 }
 

@@ -267,6 +267,7 @@ func (w *TWebUI) handleState(rw http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	question, notice := questionNotice()
 	writeJSON(rw, map[string]any{
+		"version":      AppVersion, // the page tells when it is of another one
 		"busy":         busy,
 		"job":          strings.TrimPrefix(strings.TrimPrefix(job, "-base "+libraryBase()), " "),
 		"indexing":     webIndexBuilding.Load() || (!busy && webIndexStale()),

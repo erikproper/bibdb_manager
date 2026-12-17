@@ -292,6 +292,7 @@ table.compare td.kept { box-shadow: inset 2px 0 0 var(--ok); }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 40px); opacity: 0; transition: all .2s;
          background: #323232; color: #fff; padding: 10px 16px; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,.3);
          display: flex; gap: 12px; align-items: center; z-index: 20; font-size: 14px; pointer-events: none; }
+#newversion { padding: 8px 16px; text-align: center; background: var(--danger); color: #fff; }
 #toast.show { transform: translate(-50%, 0); opacity: 1; pointer-events: auto; }
 pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
 #dblpresults .tick { cursor: pointer; }
@@ -729,12 +730,23 @@ function showLukani(on) { // its logo: in colour when the service is connected t
   $("lukani").classList.toggle("off", !on);
   $("lukani").title = on ? "Connected to Lukani" : "Not connected to Lukani";
 }
+// tellNewVersion shows, until the page is reloaded, that the service runs another version than
+// the page is of (Erik, 2026-12-17: an old page showed no entries, and lost a signature).
+function tellNewVersion(version) {
+  if (!version || version === "{{.Version}}" || $("newversion")) return;
+  const b = document.createElement("div");
+  b.id = "newversion";
+  b.innerHTML = "Version " + esc(version) + " is running; this page is of {{.Version}}. Copy what you typed and did not save, then <button class=\"action\">Reload</button>";
+  b.querySelector("button").onclick = () => location.reload();
+  document.body.prepend(b);
+}
 let pdfInBrowser = false; // "Open the PDF" shows it in a browser tab (the service's pdf_viewer setting)
 async function pollState() {
   let st;
   try { st = await get("/api/state", "json"); } catch (e) { lost(e); showLukani(false); $("led").className = "led"; $("led").style.background = "var(--muted)"; $("led").title = "no connection"; return; }
   $("led").style.background = "";
   showLukani(!!st.lukani);
+  tellNewVersion(st.version);
   const tabBtn = document.querySelector('.tabs button[data-tab="dialogue"]');
   // The Dialogue tab's light (red, blinking): the current job waits for an answer,
   // wherever it was started; or the library could not load without one.
@@ -2399,7 +2411,7 @@ class MailView {
     panel.innerHTML = '<div class="narrow"><div class="card"><h2>E-mail</h2><p class="muted mwhere"></p><table class="edit">' +
       '<tr><td class="field">to</td><td><textarea rows="1" class="mto" placeholder="Addresses, with commas between them (may stay empty)"></textarea></td></tr>' +
       '<tr><td class="field">subject</td><td><textarea rows="1" class="msubject"></textarea></td></tr>' +
-      '<tr><td class="field">text</td><td><textarea rows="6" class="mtext"></textarea></td></tr>' +
+      '<tr><td class="field">text</td><td><textarea rows="6" class="mtext"></textarea><pre class="muted msigtext" style="white-space:pre-wrap;font:inherit;margin:4px 0 0 8px"></pre></td></tr>' +
       '<tr><td class="field">from</td><td><select class="mfrom"></select> <label><input type="checkbox" class="msigned" checked> with its signature</label></td></tr>' +
       '<tr><td class="field">include</td><td><div class="mopts">' +
       '<label><input type="checkbox" class="mbibtext"> BibTeX in the text</label><br>' +
@@ -2414,6 +2426,7 @@ class MailView {
       q("m" + o).checked = !!opts[o];
       q("m" + o).onchange = () => { save("mailoptions", { bibtext: q("mbibtext").checked, bibfile: q("mbibfile").checked, pdfs: q("mpdfs").checked }); this.state(); };
     }
+    q("mfrom").onchange = q("msigned").onchange = () => this.showSignature();
     q("msave").onclick = () => this.save();
     q("mclosetab").onclick = () => this.close();
     q("mentries").addEventListener("click", (e) => {
@@ -2433,11 +2446,17 @@ class MailView {
       : "Goes as a draft to your mailbox. Finish and send it in your mail program.";
     const from = this.q("mfrom"), usual = d.identities.find((x) => x.usual), chosen = from.options.length ? from.value : usual ? usual.label : "";
     from.innerHTML = (usual ? "" : '<option value="">(the usual one)</option>') + d.identities.map((x) => '<option value="' + esc(x.label) + '"' + (x.label === chosen ? " selected" : "") + ">" + esc(x.label ? x.label + ": " + x.from : x.from) + "</option>").join("");
+    this.showSignature();
     this.q("mentries").innerHTML = d.entries.length ? '<table class="list">' + d.entries.map((x) => '<tr><td><a href="#" data-mailentry="' + esc(x.key) + '">' + esc(x.name) + "</a></td><td>" +
       (x.found ? esc(x.title) : '<span class="muted">(gone)</span>') + '</td><td class="muted" style="white-space:nowrap">' + (x.pdf ? "PDF, " + megabytes(x.pdf) : "no PDF") +
       '</td><td><button class="plain" data-mailoff="' + esc(x.key) + '" title="Take it out of the e-mail">×</button></td></tr>').join("") + "</table>"
       : '<p class="muted">No entries. Tick "Prepare e-mail" in a search tab, and then the entries.</p>';
     this.state();
+  }
+  // showSignature shows the signature that goes below the text.
+  showSignature() {
+    const of = this.facts && this.facts.identities.find((x) => x.label === this.q("mfrom").value);
+    this.q("msigtext").textContent = this.q("msigned").checked && of ? of.signature || "(no signature to show)" : "";
   }
   // state shows what the PDFs come to, and whether the draft can be made.
   state() {

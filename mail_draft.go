@@ -71,7 +71,7 @@ type TMailRequest struct {
 	BibFile   bool     `json:"bib_file"`
 	PDFs      bool     `json:"pdfs"`
 	Identity  string   `json:"identity"` // the label of who it is from; empty: the usual one
-	Signed    bool     `json:"signed"`   // with that identity's signature
+	Signed    *bool    `json:"signed"`   // with that identity's signature; nil: a page of before v30.404
 }
 
 // TMailIdentity is who an e-mail can be from, as the form shows it.
@@ -79,6 +79,8 @@ type TMailIdentity struct {
 	Label string `json:"label"`
 	From  string `json:"from"`
 	Usual bool   `json:"usual"`
+
+	Signature string `json:"signature"` // its text, to be shown
 }
 
 // TMailEntry is an entry as the form shows it.
@@ -270,6 +272,20 @@ func draftThroughLukani(m drafting.TEmail) error {
 	return withMailAgent(func(via *drafting.TViaLukani) error { return via.Draft(m) })
 }
 
+// mailSignature is the text of the signature of the identity with this label, read afresh;
+// "" when it has none, or it cannot be read here.
+func mailSignature(label string) string {
+	if mailDrafts == nil {
+		return ""
+	}
+	of, err := mailDrafts.For(label)
+	if err != nil {
+		return ""
+	}
+	text, _ := of.Signed("", "")
+	return strings.Trim(text, "\r\n")
+}
+
 // mailIdentities are who an e-mail can be from: those of the agent for e-mails, or, when it
 // is not asked or not there, those of the settings. Without any, a direct e-mail is from the
 // sender of the settings, as an identity without a label.
@@ -325,13 +341,16 @@ func draftMail(req TMailRequest) (string, error) {
 	if len(req.Keys) == 0 {
 		return "", fmt.Errorf("no entries chosen")
 	}
+	if req.Signed == nil { // not left out silently (Erik, 2026-12-17)
+		return "", fmt.Errorf("no draft made: this page is of an older version, and does not say whether you want a signature. Copy what you typed, and reload the page")
+	}
 	throughLukani := agentAccess().MailThroughLukani
 	if !throughLukani {
 		if err := mailDirectProblem(); err != nil {
 			return "", err
 		}
 	}
-	m := drafting.TEmail{Subject: req.Subject, Identity: req.Identity, Unsigned: !req.Signed}
+	m := drafting.TEmail{Subject: req.Subject, Identity: req.Identity, Unsigned: !*req.Signed}
 	if strings.TrimSpace(req.To) != "" {
 		to, err := mail.ParseAddressList(req.To)
 		if err != nil {
@@ -418,7 +437,7 @@ func (w *TWebUI) handleMail(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, identity := range mailIdentities(out.Lukani) {
-		out.Identities = append(out.Identities, TMailIdentity(identity))
+		out.Identities = append(out.Identities, TMailIdentity{Label: identity.Label, From: identity.From, Usual: identity.Usual, Signature: mailSignature(identity.Label)})
 	}
 	ro, err := openReadOnly()
 	if err != nil {
