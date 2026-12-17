@@ -111,6 +111,18 @@ func TestMailDirectProblem(t *testing.T) {
 	if err := mailDirectProblem(); err != nil {
 		t.Error(err)
 	}
+	if found := mailIdentities(false); len(found) != 1 || found[0].From != "me@example.org" || found[0].Label != "" {
+		t.Errorf("without identities: %+v", found)
+	}
+	identities := filepath.Join(folder, "identities.config")
+	os.WriteFile(identities, []byte("identity ACM:\n from \"a@example.org\";\n signature \"Work.sig\";\n server \"here\";\n drafts \"Drafts\";\nend;\n"), 0o600) //nolint:errcheck
+	mailDrafts = &maildraft.TSettings{ServersFile: file, IdentitiesFile: identities, Identity: "ACM"}
+	if err := mailDirectProblem(); err != nil {
+		t.Error(err)
+	}
+	if found := mailIdentities(false); len(found) != 1 || found[0] != (maildraft.TIdentity{Label: "ACM", From: "a@example.org", Usual: true}) {
+		t.Errorf("identities: %+v", found)
+	}
 }
 
 // TestDraftThroughLukani asks a stand-in for the agent for e-mails, in an environment of the
@@ -143,6 +155,13 @@ func TestDraftThroughLukani(t *testing.T) {
 	defer bus.StopStandingReady() //nolint:errcheck
 	if err := draftThroughLukani(m); err != nil {
 		t.Fatal(err)
+	}
+	if err := drafting.PostIdentities(bus, []maildraft.TIdentity{{Label: "ACM", From: "a@example.org", Usual: true}, {Label: "TU", From: "t@example.org"}}); err != nil {
+		t.Fatal(err)
+	}
+	defer drafting.RemoveIdentities(bus) //nolint:errcheck
+	if found := mailIdentities(true); len(found) != 2 || found[0] != (maildraft.TIdentity{Label: "ACM", From: "a@example.org", Usual: true}) {
+		t.Errorf("identities of the agent: %+v", found)
 	}
 	if got.Subject != "Papers" || got.Text != "Hello\n" || len(got.To) != 1 || got.To[0].Name != "Zoë" || len(got.Files) != 1 || string(got.Files[0].Data) != "%PDF-1.4 x" {
 		t.Errorf("%+v", got)

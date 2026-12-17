@@ -2400,7 +2400,7 @@ class MailView {
       '<tr><td class="field">to</td><td><textarea rows="1" class="mto" placeholder="Addresses, with commas between them (may stay empty)"></textarea></td></tr>' +
       '<tr><td class="field">subject</td><td><textarea rows="1" class="msubject"></textarea></td></tr>' +
       '<tr><td class="field">text</td><td><textarea rows="6" class="mtext"></textarea></td></tr>' +
-      '<tr><td class="field">signature</td><td><select class="msignature"></select></td></tr>' +
+      '<tr><td class="field">from</td><td><select class="mfrom"></select> <label><input type="checkbox" class="msigned" checked> with its signature</label></td></tr>' +
       '<tr><td class="field">include</td><td><div class="mopts">' +
       '<label><input type="checkbox" class="mbibtext"> BibTeX in the text</label><br>' +
       '<label><input type="checkbox" class="mbibfile"> BibTeX as an attachment (references.bib)</label><br>' +
@@ -2430,9 +2430,9 @@ class MailView {
     this.facts = d;
     this.q("mwhere").textContent = d.problem ? "Not possible yet: " + d.problem
       : d.lukani ? "Goes as a draft to your mailbox, through Lukani. Finish and send it in your mail program."
-      : "Goes as a draft to " + (d.folder || "the drafts folder") + " on " + d.server + (d.from ? ", from " + d.from : "") + ". Finish and send it in your mail program.";
-    const signature = this.q("msignature"), chosen = signature.options.length ? signature.value : d.signature;
-    signature.innerHTML = '<option value="">(none)</option>' + d.signatures.map((s) => '<option' + (s === chosen ? " selected" : "") + ">" + esc(s) + "</option>").join("");
+      : "Goes as a draft to your mailbox. Finish and send it in your mail program.";
+    const from = this.q("mfrom"), usual = d.identities.find((x) => x.usual), chosen = from.options.length ? from.value : usual ? usual.label : "";
+    from.innerHTML = (usual ? "" : '<option value="">(the usual one)</option>') + d.identities.map((x) => '<option value="' + esc(x.label) + '"' + (x.label === chosen ? " selected" : "") + ">" + esc(x.label ? x.label + ": " + x.from : x.from) + "</option>").join("");
     this.q("mentries").innerHTML = d.entries.length ? '<table class="list">' + d.entries.map((x) => '<tr><td><a href="#" data-mailentry="' + esc(x.key) + '">' + esc(x.name) + "</a></td><td>" +
       (x.found ? esc(x.title) : '<span class="muted">(gone)</span>') + '</td><td class="muted" style="white-space:nowrap">' + (x.pdf ? "PDF, " + megabytes(x.pdf) : "no PDF") +
       '</td><td><button class="plain" data-mailoff="' + esc(x.key) + '" title="Take it out of the e-mail">×</button></td></tr>').join("") + "</table>"
@@ -2457,7 +2457,7 @@ class MailView {
     say.style.color = ""; say.textContent = "Saving the draft…";
     try {
       const r = await fetch(BASE + "/api/mail", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray, signature: q("msignature").value,
+        body: JSON.stringify({ to: q("mto").value, subject: q("msubject").value, text: q("mtext").value, keys: mailTray, identity: q("mfrom").value, signed: q("msigned").checked,
           bib_in_text: q("mbibtext").checked, bib_file: q("mbibfile").checked, pdfs: q("mpdfs").checked }) });
       say.textContent = await r.text();
       if (!r.ok) say.style.color = "var(--danger)";

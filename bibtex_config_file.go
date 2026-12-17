@@ -127,8 +127,8 @@ type TBibTeXFolders struct {
 	// offered. Never that of another library: its proposals would go there.
 	AIToolSet string `json:"ai_tool_set,omitempty"`
 	// MailDrafts is where "Prepare e-mail" puts its drafts (Erik, 2026-12-16; mail_draft.go):
-	// {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts",
-	// "from": "…"}. No login here: that is in servers_file. Absent: no e-mails.
+	// {"servers_file": "~/Filters/Servers.fil", "identities_file": "~/…/identities.config",
+	// "identity": "ACM"}. No login here: that is in servers_file. Absent: no e-mails.
 	MailDrafts *maildraft.TSettings `json:"mail_drafts,omitempty"`
 }
 

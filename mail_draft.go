@@ -37,7 +37,6 @@ import (
 	"net/http"
 	"net/mail"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -59,7 +58,7 @@ const (
 )
 
 // mailDrafts is the setting mail_drafts: where "Prepare e-mail" puts its drafts when it does
-// that directly, and the signature either way; set by loadBibTeXFolders. nil: not given.
+// that directly, and who they are from (the identities); set by loadBibTeXFolders. nil: not given.
 var mailDrafts *maildraft.TSettings
 
 // TMailRequest is an e-mail to make, as the form sends it.
@@ -71,7 +70,15 @@ type TMailRequest struct {
 	BibInText bool     `json:"bib_in_text"`
 	BibFile   bool     `json:"bib_file"`
 	PDFs      bool     `json:"pdfs"`
-	Signature string   `json:"signature"` // its name; empty: none
+	Identity  string   `json:"identity"` // the label of who it is from; empty: the usual one
+	Signed    bool     `json:"signed"`   // with that identity's signature
+}
+
+// TMailIdentity is who an e-mail can be from, as the form shows it.
+type TMailIdentity struct {
+	Label string `json:"label"`
+	From  string `json:"from"`
+	Usual bool   `json:"usual"`
 }
 
 // TMailEntry is an entry as the form shows it.
@@ -219,7 +226,7 @@ func mailPDFs(names, paths []string) ([]files.TFile, error) {
 // mailDirectProblem says why a draft cannot go directly, as far as the settings tell.
 func mailDirectProblem() error {
 	if mailDrafts == nil {
-		return fmt.Errorf(`no mail server set: give "mail_drafts" in %s%s, e.g. {"servers_file": "~/Filters/Servers.fil", "server": "fastmail", "folder": "Drafts", "signature": "Work"}`,
+		return fmt.Errorf(`no mail server set: give "mail_drafts" in %s%s, e.g. {"servers_file": "~/Filters/Servers.fil", "identities_file": "~/Nextcloud/Systems/Config/identities.config", "identity": "ACM"}`,
 			bibTeXBaseName, SettingsFileExtension)
 	}
 	return mailDrafts.Check()
@@ -234,14 +241,18 @@ func draftDirectly(m drafting.TEmail) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("The draft is in %s on %s.", folder, mailDrafts.Server), nil
+	server := mailDrafts.Server
+	if of, err := mailDrafts.For(m.Identity); err == nil {
+		server = of.Server
+	}
+	return fmt.Sprintf("The draft is in %s on %s.", folder, server), nil
 }
 
 // mailEnvironment is where on Lukani the agent for e-mails is; a test uses one of its own.
 var mailEnvironment = "desktop"
 
-// draftThroughLukani has the agent for e-mails make the draft.
-func draftThroughLukani(m drafting.TEmail) error {
+// withMailAgent runs f with the way through Lukani.
+func withMailAgent(f func(*drafting.TViaLukani) error) error {
 	bus, err := lukani.ConnectAs(lukaniAgent+"-mail-"+lukani.NewID()[:8], lukaniAgent, mailEnvironment)
 	if err != nil {
 		return err
@@ -251,7 +262,38 @@ func draftThroughLukani(m drafting.TEmail) error {
 	if err != nil {
 		return err
 	}
-	return drafting.NewViaLukani(bus, answers, mailAgent, mailAgentTakes).Draft(m)
+	return f(drafting.NewViaLukani(bus, answers, mailAgent, mailAgentTakes))
+}
+
+// draftThroughLukani has the agent for e-mails make the draft.
+func draftThroughLukani(m drafting.TEmail) error {
+	return withMailAgent(func(via *drafting.TViaLukani) error { return via.Draft(m) })
+}
+
+// mailIdentities are who an e-mail can be from: those of the agent for e-mails, or, when it
+// is not asked or not there, those of the settings. Without any, a direct e-mail is from the
+// sender of the settings, as an identity without a label.
+func mailIdentities(throughLukani bool) []maildraft.TIdentity {
+	var identities []maildraft.TIdentity
+	if throughLukani {
+		err := withMailAgent(func(via *drafting.TViaLukani) (err error) {
+			identities, err = via.Identities()
+			return err
+		})
+		if err == nil {
+			return identities
+		}
+	}
+	if mailDrafts == nil {
+		return nil
+	}
+	identities, _ = mailDrafts.Identities()
+	if len(identities) == 0 {
+		if sender, err := mailDrafts.Sender(); err == nil {
+			return []maildraft.TIdentity{{From: sender.Address, Usual: true}}
+		}
+	}
+	return identities
 }
 
 // draftEither makes the draft through Lukani, and directly when that made none because the
@@ -289,7 +331,7 @@ func draftMail(req TMailRequest) (string, error) {
 			return "", err
 		}
 	}
-	m := drafting.TEmail{Subject: req.Subject, Signature: req.Signature, Unsigned: req.Signature == ""}
+	m := drafting.TEmail{Subject: req.Subject, Identity: req.Identity, Unsigned: !req.Signed}
 	if strings.TrimSpace(req.To) != "" {
 		to, err := mail.ParseAddressList(req.To)
 		if err != nil {
@@ -364,29 +406,19 @@ func (w *TWebUI) handleMail(rw http.ResponseWriter, r *http.Request) {
 	out := struct {
 		Problem string       `json:"problem"`
 		Lukani  bool         `json:"lukani"` // through Lukani; else directly, to:
-		From    string       `json:"from"` // the sender, when directly
-		Server  string       `json:"server"`
-		Folder  string       `json:"folder"`
 		Large   int64        `json:"large"`
 		Loose   int          `json:"loose"`
 		Entries []TMailEntry `json:"entries"`
 
-		Signatures []string `json:"signatures"`
-		Signature  string   `json:"signature"` // the one of the settings
-	}{Large: largeMail, Loose: maxLoosePDFs, Entries: []TMailEntry{}, Signatures: []string{}, Lukani: agentAccess().MailThroughLukani}
+		Identities []TMailIdentity `json:"identities"`
+	}{Large: largeMail, Loose: maxLoosePDFs, Entries: []TMailEntry{}, Identities: []TMailIdentity{}, Lukani: agentAccess().MailThroughLukani}
 	if !out.Lukani {
 		if err := mailDirectProblem(); err != nil {
 			out.Problem = err.Error()
-		} else if sender, err := mailDrafts.Sender(); err == nil {
-			out.From = sender.Address
 		}
 	}
-	if mailDrafts != nil {
-		out.Server, out.Folder, out.Signature = mailDrafts.Server, mailDrafts.Folder, mailDrafts.Signature
-		out.Signatures, _ = mailDrafts.Signatures()
-		if out.Signature != "" && !slices.Contains(out.Signatures, out.Signature) { // shown, so that its absence is told when it is used
-			out.Signatures = append(out.Signatures, out.Signature)
-		}
+	for _, identity := range mailIdentities(out.Lukani) {
+		out.Identities = append(out.Identities, TMailIdentity(identity))
 	}
 	ro, err := openReadOnly()
 	if err != nil {
