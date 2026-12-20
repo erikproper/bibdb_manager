@@ -28,7 +28,7 @@ func TestAgentAccess(t *testing.T) {
 	if !allowed(viaDirect, "propose") || !allowed("", "entry") || !allowed(viaLukani, "entry") {
 		t.Error("not all on at first")
 	}
-	for _, call := range []string{"propose", "add_entry", "field_overrides", "app_problem", "nonsense"} {
+	for _, call := range []string{"field_overrides", "app_problem", "report_app_problem", "nonsense"} {
 		if allowed(viaLukani, call) {
 			t.Errorf("%s allowed through Lukani", call)
 		}
@@ -42,7 +42,7 @@ func TestAgentAccess(t *testing.T) {
 	if err := agentCallAllowed(viaDirect, "entry"); !strings.Contains(err.Error(), "its tool bib_entry") {
 		t.Error(err)
 	}
-	if err := agentCallAllowed(viaDirect, "propose"); !strings.Contains(err.Error(), "bib_propose is not on Lukani yet") {
+	if err := agentCallAllowed(viaDirect, "field_overrides"); !strings.Contains(err.Error(), "bib_field_overrides is not on Lukani yet") {
 		t.Error(err)
 	}
 	if len(mcpToolList()) != 0 {
@@ -126,8 +126,24 @@ func TestLukaniTools(t *testing.T) {
 			if got != `{"folder":"/p","keys":["a","b"],"sync":true}` {
 				t.Error(got)
 			}
-			if !strings.Contains(tool.Description, "(Not on Lukani: bib_add_entry.)") {
+			if strings.Contains(tool.Description, "(Not on Lukani") {
 				t.Error(tool.Description)
+			}
+		case "bib_propose":
+			got := string(lukaniArguments(tool, tools.TValues{"reason": {"r"}, "change_keys": {"a", "b"}, "change_fields": {"title", "doi"}, "change_values": {"T", ""}}))
+			var args TAgentArgs
+			if json.Unmarshal([]byte(got), &args) != nil || args.joinSideBySide() != nil || len(args.Changes) != 2 || args.Changes[1] != (TProposalChange{"b", "doi", ""}) {
+				t.Errorf("%s: %+v", got, args.Changes)
+			}
+			args.ChangeValues = args.ChangeValues[:1]
+			if args.joinSideBySide() == nil {
+				t.Error("lists of other lengths")
+			}
+		case "bib_add_entry":
+			got := string(lukaniArguments(tool, tools.TValues{"reason": {"r"}, "type": {"book"}, "field_names": {"title", "year"}, "field_values": {"T", "2003"}}))
+			var args TAgentArgs
+			if json.Unmarshal([]byte(got), &args) != nil || args.joinSideBySide() != nil || args.Fields["year"] != "2003" || args.Type != "book" {
+				t.Errorf("%s: %+v", got, args.Fields)
 			}
 		case "bib_propose_pdf":
 			i := slices.IndexFunc(tool.Fields, func(f tools.TField) bool { return f.Name == "file" })

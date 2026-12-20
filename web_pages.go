@@ -894,14 +894,14 @@ function proposalHTML(p) {
     const usable = r.key || p.new_entry || p.table;
     if (p.pdf) return proposedPDFRow(p, r, i);
     return "<tr><td><input type=\"checkbox\" data-a=\"" + i + "\"" + (usable && !(r.problems || []).length ? " checked" : "") + (usable ? "" : " disabled") + "></td>" +
-      "<td>" + (p.table ? esc(p.table.title) : r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry || p.table ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
+      "<td>" + (p.contributor ? '<a href="#" data-author="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.table ? esc(p.table.title) : r.key ? '<a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + "</a>" : p.new_entry ? "new" + (r.asked_key ? " (" + esc(r.asked_key) + ")" : "") : esc(r.asked_key)) + (p.new_entry || p.table ? "" : '<br><span class="muted">' + esc(r.title || "") + "</span>") + "</td>" +
       '<td class="field">' + esc(r.field) + '</td><td class="pold' + (long ? " long" : "") + '">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + '</td><td class="pnew' + (long ? " long" : "") + '">' + input +
       ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
   }).join("");
-  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
+  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + (p.contributor ? " <b>contributors</b>" : "") + (p.relation ? " <b>relation</b> (a kind, or none)" : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + esc(p.reason) + "</div>" +
     (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
-    '<table class="list"><tr><th></th><th>' + (p.table ? "table" : "entry") + '</th><th>' + (p.table ? "key" : "field") + '</th><th>now</th><th>proposed' + (p.pdf ? "" : " (you may adjust it)") + '</th></tr>' + rows + "</table>" +
+    '<table class="list"><tr><th></th><th>' + (p.table ? "table" : p.contributor ? "contributor" : "entry") + '</th><th>' + (p.table ? "key" : "field") + '</th><th>now</th><th>proposed' + (p.pdf ? "" : " (you may adjust it)") + '</th></tr>' + rows + "</table>" +
     '<div class="pbar"><button class="action" data-do="apply"' + (p.state !== "open" ? " disabled" : "") + '>Apply the ticked rows</button><button class="plain" data-do="reject">Reject all</button><span class="muted pmsg">' + (p.state === "applying" ? "Applying…" : "") + "</span></div></div>";
 }
 function wireProposal(el) {

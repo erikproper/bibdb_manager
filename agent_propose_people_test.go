@@ -1,0 +1,90 @@
+package main
+
+import (
+	"database/sql"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestProposePeople: contributors are found by id, merged id or a name form only one has;
+// a relation needs a known kind; both make proposals with the rows the person decides on.
+func TestProposePeople(t *testing.T) {
+	accessForTest(t)
+	savedProposals, savedLoaded, savedCount, savedNotify := proposals, proposalsLoaded, proposalCount, proposalNotify
+	proposals, proposalsLoaded, proposalCount, proposalNotify = nil, true, 0, nil
+	defer func() {
+		proposals, proposalsLoaded, proposalCount, proposalNotify = savedProposals, savedLoaded, savedCount, savedNotify
+	}()
+	ro, err := sql.Open(sqliteDatabaseDriver, sqliteDSN(filepath.Join(t.TempDir(), "p.sqlite3")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ro.Close()
+	for _, q := range []string{
+		`CREATE TABLE contributors (id TEXT PRIMARY KEY, name TEXT, orcid TEXT)`,
+		`CREATE TABLE contributor_names (id TEXT, name TEXT)`,
+		`CREATE TABLE contributor_id_oldies (absorbed_id TEXT PRIMARY KEY, canonical_id TEXT)`,
+		`INSERT INTO contributors VALUES ('C1', 'Boehm, Barry W.', ''), ('C2', 'Boehm, B.', ''), ('C3', 'Boehm, Barry W', '')`,
+		`INSERT INTO contributor_names VALUES ('C1', 'Boehm, B. W.'), ('C3', 'Boehm, B. W.')`,
+		`INSERT INTO contributor_id_oldies VALUES ('C9', 'C2')`,
+		`CREATE TABLE bib_entry_keys (entry_key TEXT PRIMARY KEY)`,
+		`CREATE TABLE bib_entries (entry_key TEXT, field TEXT, value TEXT)`,
+		`CREATE TABLE key_aliases (alias TEXT PRIMARY KEY, key TEXT)`,
+		`CREATE TABLE old_keys (alias TEXT PRIMARY KEY, key TEXT)`,
+		`CREATE TABLE relation_kinds (kind TEXT PRIMARY KEY, family TEXT, first TEXT, second TEXT)`,
+		`INSERT INTO relation_kinds VALUES ('version', 'version', 'other version', 'other version')`,
+		`CREATE TABLE entry_relations (key1 TEXT, key2 TEXT, kind TEXT, source TEXT)`,
+		`INSERT INTO bib_entry_keys VALUES ('EP-1'), ('EP-2')`,
+	} {
+		if _, err := ro.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	for given, want := range map[string]string{"C1": "C1", "C9": "C2", "Boehm, B.": "C2", "Boehm, B. W.": "more than one", "Nobody": "no contributor"} {
+		id, _, err := agentResolveContributor(ro, given)
+		got := id
+		if err != nil {
+			got = err.Error()
+		}
+		if !strings.Contains(got, want) {
+			t.Errorf("%q: %q %v", given, id, err)
+		}
+	}
+	if _, err := agentProposeContributor(nil, ro, TAgentArgs{Contributors: []string{"C1"}, Reason: "r"}); err == nil {
+		t.Error("one contributor and no name")
+	}
+	if _, err := agentProposeContributor(nil, ro, TAgentArgs{Contributors: []string{"C1", "C9", "C3"}, Name: "Boehm, Barry William", Reason: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	p := proposals[0]
+	if p.Contributor.Keep != "C1" || len(p.Rows) != 3 || p.Rows[0].Key != "C2" || p.Rows[1].Key != "C3" || p.Rows[2].Field != proposalContributorName || p.Rows[2].New != "Boehm, Barry William" {
+		t.Errorf("%+v", p.Rows)
+	}
+	for i := range p.Rows {
+		p.Rows[i].Value = p.Rows[i].New // as proposalSave does, from the page
+	}
+	v := contributorSave(p, p.Rows, []int{0, 1, 2})
+	if len(v.cmds) != 2 || strings.Join(v.cmds[0], " ") != "-merge_contributors C2 C3 C1" || strings.Join(v.cmds[1], " ") != "-rename_contributor C1 Boehm, Barry William" || !v.asks {
+		t.Errorf("%q", v.cmds)
+	}
+
+	if _, err := agentProposeRelation(nil, ro, TAgentArgs{Keys: []string{"EP-1", "EP-2"}, Kind: "reprint", Reason: "r"}); err == nil || !strings.Contains(err.Error(), "version (") {
+		t.Errorf("unknown kind: %v", err)
+	}
+	if _, err := agentProposeRelation(nil, ro, TAgentArgs{Keys: []string{"EP-1", "EP-2"}, Kind: "version", Reason: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	r := proposals[1]
+	if r.Relation.Key1 != "EP-1" || r.Rows[0].New != "version" || r.Rows[0].Old != "" {
+		t.Errorf("%+v", r.Rows)
+	}
+	r.Rows[0].Value = r.Rows[0].New
+	if v := relationSave(r, r.Rows, []int{0}); strings.Join(v.cmds[0], " ") != "-relate EP-1 EP-2 version" {
+		t.Errorf("%q", v.cmds)
+	}
+	ro.Exec(`INSERT INTO entry_relations VALUES ('EP-2', 'EP-1', 'version', '')`) //nolint:errcheck
+	if got := relationBetween(ro, "EP-1", "EP-2"); got != "version (the other way round)" {
+		t.Error(got)
+	}
+}

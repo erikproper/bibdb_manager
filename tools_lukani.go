@@ -6,13 +6,13 @@
  *   - tools_lukani
  *
  * The library's tools on Lukani (Erik, 2026-12-16): the service offers those of its MCP
- * tools that only read the library, and bib_propose_pdf and bib_propose_email, which make a
- * proposal, as the agent bib-manager; Lukani's MCP server gives them to the AI sessions, and passes on their
+ * tools that read the library, and those that propose (since 2026-12-20 all of them: a
+ * session working on a paper proposes the fixes it finds), as the agent bib-manager; Lukani's MCP server gives them to the AI sessions, and passes on their
  * calls. Each is an agent call (agent_api.go), as one of the own MCP server is.
  *
- * All agents on the bus share a login, so who calls is what the session says it is, and no
- * proof: nothing that changes the library is offered, and -yes does not exist here. A
- * proposal changes nothing until the person accepts it.
+ * Who calls is the session's Lukani name (since 2026-12-20 vouched for by Lukani's Loom); it
+ * is recorded as the source. Nothing that changes the library itself is offered, and -yes
+ * does not exist here: a proposal changes nothing until the person accepts it.
  *
  * One service at a time can offer them, and only the library that Lukani is set up for:
  * the one with the setting ai_tool_set (not the test library). Only the service offers: not
@@ -51,10 +51,10 @@ const (
 		"aliases are labels. Abstracts and PDFs are available per entry. Do not rely on a PDF's metadata: use its text. " +
 		"A paper's references are its .keys file: change it with bib_select_keys, and write its bib file with bib_sync (or with sync: true in bib_select_keys). Give a folder with its full path. " +
 		"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
-		"You can contribute the PDF of an entry with bib_propose_pdf: the person accepts or rejects it. " +
-		"An e-mail about entries goes through bib_propose_email: the person changes it as needed, and saves it as a draft. " +
-		"The other tools that propose changes or report problems (bib_propose, bib_add_entry, bib_propose_merge, bib_report_suspect, bib_report_app_problem, …) are not on Lukani yet. " +
-		"If you need one, ask your user to switch on Direct on the Status tab of the bib manager; without it, tell your user what you would propose."
+		"What you find wrong or missing, you propose, with evidence: a value with bib_propose, a duplicate with bib_propose_merge (or bib_report_suspect when unsure), " +
+		"one person under two names with bib_propose_contributor, versions of one work with bib_propose_relation, a missing publication with bib_add_entry, a PDF with bib_propose_pdf. " +
+		"The person reviews each in the bib manager, and nothing changes until then: bib_proposal (or bib_wait) gives the outcome, e.g. a new entry's key. " +
+		"An e-mail about entries goes through bib_propose_email: the person changes it as needed, and saves it as a draft."
 )
 
 // lukaniTools are the tools that are offered on Lukani.
@@ -63,6 +63,23 @@ var lukaniTools = map[string]bool{
 	"bib_author": true, "bib_pdf_text": true, "bib_pdf": true, "bib_proposal": true, "bib_suspects": true, "bib_other_abstracts": true,
 	"bib_abstract_sources": true, "bib_table": true, "bib_app_problems": true, "bib_dblp": true, "bib_wait": true,
 	"bib_select_keys": true, "bib_sync": true, "bib_propose_pdf": true, "bib_propose_email": true,
+	// Proposals and reports (Erik, 2026-12-20): what a session finds while working on a paper
+	"bib_propose": true, "bib_propose_merge": true, "bib_add_entry": true, "bib_report_suspect": true,
+	"bib_propose_contributor": true, "bib_propose_relation": true,
+}
+
+// lukaniSideBySide are the fields of an object, or of a list of objects, which a tool on
+// Lukani cannot have: there they are lists side by side (TAgentArgs.joinSideBySide).
+var lukaniSideBySide = map[string]map[string][]tools.TField{
+	"bib_propose": {"changes": {
+		{Name: "change_keys", Kind: tools.Text, List: true, Description: "per change: the entry (global key or alias)"},
+		{Name: "change_fields", Kind: tools.Text, List: true, Description: "per change, in the same order: the field (lower case)"},
+		{Name: "change_values", Kind: tools.Text, List: true, Description: "per change, in the same order: the new value; empty removes the field"},
+	}},
+	"bib_add_entry": {"fields": {
+		{Name: "field_names", Kind: tools.Text, List: true, Description: "without dblp: the fields' names (title, author, year, journal or booktitle, …)"},
+		{Name: "field_values", Kind: tools.Text, List: true, Description: "their values, in the same order"},
+	}},
 }
 
 // lukaniFileFields are the fields that hold a file on Lukani, instead of its path, with the
@@ -228,6 +245,13 @@ func toolsForLukani() []tools.TTool {
 		required, _ := t.InputSchema["required"].([]string)
 		properties, _ := t.InputSchema["properties"].(map[string]any)
 		for _, name := range slices.Sorted(maps.Keys(properties)) {
+			if side := lukaniSideBySide[t.Name][name]; side != nil {
+				for _, field := range side {
+					field.Needed = slices.Contains(required, name)
+					tool.Fields = append(tool.Fields, field)
+				}
+				continue
+			}
 			p := properties[name].(map[string]any)
 			field := tools.TField{Name: name, Needed: slices.Contains(required, name)}
 			field.Description, _ = p["description"].(string)

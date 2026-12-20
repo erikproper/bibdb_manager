@@ -94,7 +94,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_propose_contributor": true, "bib_propose_relation": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -190,6 +190,20 @@ var mcpTools = []TMCPTool{
 			"pdfs_attached":   map[string]any{"type": "boolean", "description": "attach the PDFs of the entries; only when your user asked for that"},
 			"reason":          map[string]any{"type": "string", "description": "what the e-mail is for, and how you chose the entries"},
 			"evidence":        map[string]any{"type": "string", "description": "what the person should check, e.g. the sources of what the text says"},
+		}}},
+	{"bib_propose_contributor", "Propose that contributors (authors, editors) are one person, merged into the first, and/or a better name for the first. E.g. \"Boehm, B. W.\" and \"Boehm, Barry W.\", which the library keeps as two, so a paper prints two names for him. Look them up with bib_author first (ids, name forms, ORCIDs, entries), and check that they are one person, e.g. by the publications or the ORCID. The person reviews it in the web UI's Dialogue tab; a merge may ask there. A name is \"Last, First\", with the full first names where known.",
+		map[string]any{"type": "object", "required": []string{"contributors", "reason"}, "properties": map[string]any{
+			"contributors": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "contributor ids (or name forms that only one has), as bib_author gives them; the one to keep first"},
+			"name":         map[string]any{"type": "string", "description": "a better name for the first, \"Last, First\"; leave out to keep its name"},
+			"reason":       map[string]any{"type": "string", "description": "why they are one person, or why this name"},
+			"evidence":     map[string]any{"type": "string", "description": "URLs, ORCIDs, publications"},
+		}}},
+	{"bib_propose_relation", "Propose that two entries are versions of one work, e.g. a reprint and its original, a preprint and the published paper, a conference paper and its journal version. They stay two entries; the relation keeps them from being taken for doubles, and shows on their pages. keys: [the entry that the kind names first, the other]; e.g. kind version for a reprint and its original. A wrong kind is refused with the list of kinds. The person reviews it in the web UI's Dialogue tab.",
+		map[string]any{"type": "object", "required": []string{"keys", "kind", "reason"}, "properties": map[string]any{
+			"keys":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "[first, second] (global keys or aliases)"},
+			"kind":     map[string]any{"type": "string", "description": "preprint, report, extended, journal_version, presentation, thesis, version, or another kind of the library's"},
+			"reason":   map[string]any{"type": "string", "description": "why they are versions of one work"},
+			"evidence": map[string]any{"type": "string", "description": "URLs, DOIs, pages"},
 		}}},
 	{"bib_proposal", "A proposal's state and outcome per row (id), or the recent proposals (no id): open, applied (with what the library stored), rejected, failed or undone.",
 		mcpObject(map[string][2]string{"id": {"string", "the proposal's id (p…); none: the recent ones"}})},

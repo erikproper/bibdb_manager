@@ -75,7 +75,7 @@ func agentDisplayName(client string) string {
 var agentCallTitles = map[string]string{
 	"where": "Looked up the service", "jobs": "Looked up the tasks", "entry": "Read entry", "search": "Searched",
 	"resolve": "Resolved a citation key", "paper": "Audited a paper", "author": "Looked up an author",
-	"pdf_text": "Read the PDF text", "pdf": "Got the PDF", "propose": "Proposed changes", "propose_pdf": "Proposed a PDF", "propose_email": "Proposed an e-mail", "proposal": "Looked up a proposal",
+	"pdf_text": "Read the PDF text", "pdf": "Got the PDF", "propose": "Proposed changes", "propose_pdf": "Proposed a PDF", "propose_email": "Proposed an e-mail", "propose_contributor": "Proposed a change of contributors", "propose_relation": "Proposed a relation", "proposal": "Looked up a proposal",
 	"report_suspect": "Reported a suspected error", "suspects": "Looked up suspected errors",
 	"other_abstracts": "Listed entries with other abstracts", "abstract_sources": "Looked up abstract sources",
 	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer", "propose_merge": "Proposed a merge", "table": "Read a table", "propose_table_rows": "Proposed table rows", "report_app_problem": "Reported a problem with the app", "app_problems": "Read the problems with the app", "app_problem": "Settled a problem with the app", "select_keys": "Changed a paper's .keys file", "field_overrides": "Field overrides of a paper", "sync": "Synced a paper's bib file",
@@ -114,6 +114,11 @@ func agentWhat(a TAgentArgs) string {
 	switch {
 	case a.Kind != "" && a.Evidence != "":
 		what = a.Kind + ": " + strings.TrimSpace(strings.Join(a.Keys, " ")+" "+a.Key)
+	case len(a.Contributors) > 0:
+		what = strings.Join(a.Contributors, " = ")
+		if a.Name != "" {
+			what += " → " + a.Name
+		}
 	case a.Subject != "":
 		what = fmt.Sprintf("%q, %d entries", a.Subject, len(a.Keys))
 	case a.Type != "" && a.Fields != nil:

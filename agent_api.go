@@ -109,41 +109,53 @@ type TAgentArgs struct {
 	BibFile    bool   `json:"bibtex_attached,omitempty"`
 	AttachPDFs bool   `json:"pdfs_attached,omitempty"`
 
+	Contributors []string `json:"contributors,omitempty"` // propose_contributor: ids or name forms, the one to keep first
+
+	// On Lukani, a tool's field is a text, a number, a truth or a list of one of these: the
+	// changes of propose and the fields of add_entry come as lists side by side there.
+	ChangeKeys   []string `json:"change_keys,omitempty"`
+	ChangeFields []string `json:"change_fields,omitempty"`
+	ChangeValues []string `json:"change_values,omitempty"`
+	FieldNames   []string `json:"field_names,omitempty"`
+	FieldValues  []string `json:"field_values,omitempty"`
+
 	client string // the agent making the call (set by the service, not by the agent)
 	yes    bool   // the agent runs with -yes: its proposals are applied at once
 }
 
 // agentCalls are the calls by name.
 var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, error){
-	"where":              agentWhere,
-	"jobs":               agentJobs,
-	"entry":              agentEntry,
-	"search":             agentSearch,
-	"resolve":            agentResolve,
-	"paper":              agentPaper,
-	"author":             agentAuthor,
-	"pdf_text":           agentPDFText,
-	"pdf":                agentPDF,
-	"propose":            agentPropose,
-	"propose_pdf":        agentProposePDF,
-	"propose_email":      agentProposeEmail,
-	"proposal":           agentProposal,
-	"report_suspect":     agentReportSuspect,
-	"suspects":           agentSuspects,
-	"other_abstracts":    agentOtherAbstracts,
-	"abstract_sources":   agentAbstractSources,
-	"add_entry":          agentAddEntry,
-	"dblp":               agentDblp,
-	"wait":               agentWait,
-	"propose_merge":      agentProposeMerge,
-	"table":              agentTableRows,
-	"propose_table_rows": agentProposeTableRows,
-	"report_app_problem": agentReportAppProblem,
-	"app_problems":       agentAppProblems,
-	"app_problem":        agentAppProblem,
-	"select_keys":        agentSelectKeys,
-	"field_overrides":    agentFieldOverrides,
-	"sync":               agentSyncTool,
+	"where":               agentWhere,
+	"jobs":                agentJobs,
+	"entry":               agentEntry,
+	"search":              agentSearch,
+	"resolve":             agentResolve,
+	"paper":               agentPaper,
+	"author":              agentAuthor,
+	"pdf_text":            agentPDFText,
+	"pdf":                 agentPDF,
+	"propose":             agentPropose,
+	"propose_pdf":         agentProposePDF,
+	"propose_email":       agentProposeEmail,
+	"propose_contributor": agentProposeContributor,
+	"propose_relation":    agentProposeRelation,
+	"proposal":            agentProposal,
+	"report_suspect":      agentReportSuspect,
+	"suspects":            agentSuspects,
+	"other_abstracts":     agentOtherAbstracts,
+	"abstract_sources":    agentAbstractSources,
+	"add_entry":           agentAddEntry,
+	"dblp":                agentDblp,
+	"wait":                agentWait,
+	"propose_merge":       agentProposeMerge,
+	"table":               agentTableRows,
+	"propose_table_rows":  agentProposeTableRows,
+	"report_app_problem":  agentReportAppProblem,
+	"app_problems":        agentAppProblems,
+	"app_problem":         agentAppProblem,
+	"select_keys":         agentSelectKeys,
+	"field_overrides":     agentFieldOverrides,
+	"sync":                agentSyncTool,
 }
 
 // answerAgent runs one call (the D of an "agent" frame) and returns its JSON answer:
@@ -172,6 +184,9 @@ func (s *TService) runAgentCall(request string) (any, error) {
 		}
 	}
 	args.client, args.yes = req.Client, req.Yes && req.Via != viaLukani
+	if err := args.joinSideBySide(); err != nil {
+		return nil, fmt.Errorf("%s: %w", req.Call, err)
+	}
 	if args.client == "" {
 		args.client = agentClientUnnamed
 	}

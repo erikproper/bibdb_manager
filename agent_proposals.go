@@ -105,20 +105,22 @@ func openProposalCount() int {
 
 // TProposal is a change set from an agent.
 type TProposal struct {
-	ID       string          `json:"id"`
-	Client   string          `json:"client"`
-	Created  time.Time       `json:"created"`
-	Reason   string          `json:"reason"`
-	Evidence string          `json:"evidence,omitempty"`
-	State    string          `json:"state"`
-	Decided  time.Time       `json:"decided,omitzero"`
-	Message  string          `json:"message,omitempty"`
-	New      *TProposalNew   `json:"new_entry,omitempty"` // a new entry (agent_add_entry.go)
-	Merge    *TProposalMerge `json:"merge,omitempty"`     // a merge (agent_merge.go)
-	Table    *TProposalTable `json:"table,omitempty"`     // rows of a table (agent_table_rows.go)
-	PDF      *TProposalPDF   `json:"pdf,omitempty"`       // a PDF that an agent contributes (agent_propose_pdf.go)
-	Email    *TProposalEmail `json:"email,omitempty"`     // an e-mail, without rows (agent_propose_email.go)
-	Rows     []TProposalRow  `json:"rows"`
+	ID          string                `json:"id"`
+	Client      string                `json:"client"`
+	Created     time.Time             `json:"created"`
+	Reason      string                `json:"reason"`
+	Evidence    string                `json:"evidence,omitempty"`
+	State       string                `json:"state"`
+	Decided     time.Time             `json:"decided,omitzero"`
+	Message     string                `json:"message,omitempty"`
+	New         *TProposalNew         `json:"new_entry,omitempty"`   // a new entry (agent_add_entry.go)
+	Merge       *TProposalMerge       `json:"merge,omitempty"`       // a merge (agent_merge.go)
+	Table       *TProposalTable       `json:"table,omitempty"`       // rows of a table (agent_table_rows.go)
+	PDF         *TProposalPDF         `json:"pdf,omitempty"`         // a PDF that an agent contributes (agent_propose_pdf.go)
+	Email       *TProposalEmail       `json:"email,omitempty"`       // an e-mail, without rows (agent_propose_email.go)
+	Contributor *TProposalContributor `json:"contributor,omitempty"` // contributors that are one person, a name (agent_propose_people.go)
+	Relation    *TProposalRelation    `json:"relation,omitempty"`    // two entries that are versions of one work (agent_propose_people.go)
+	Rows        []TProposalRow        `json:"rows"`
 }
 
 var (
@@ -185,6 +187,12 @@ func proposalFoundApplied(p *TProposal) bool {
 	defer ro.Close()
 	if p.Table != nil {
 		return tableProposalFoundApplied(p)
+	}
+	if p.Contributor != nil || p.Relation != nil {
+		return peopleProposalFoundApplied(ro, p)
+	}
+	if p.Email != nil {
+		return false
 	}
 	if p.Merge != nil {
 		into := agentResolveKey(ro, p.Merge.Other)
@@ -488,7 +496,7 @@ func followMergedRows() (moved map[string]bool) {
 	}
 	defer ro.Close()
 	for _, p := range proposals {
-		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil {
+		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil || p.Contributor != nil || p.Relation != nil {
 			continue
 		}
 		if p.Email != nil && followMergedEmail(ro, p) {
@@ -765,7 +773,7 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	}
 	var chosen []TProposalRow
 	var chosenAt []int
-	plain := p.Table == nil && p.Merge == nil && p.New == nil
+	plain := p.Table == nil && p.Merge == nil && p.New == nil && p.Contributor == nil && p.Relation == nil
 	for i := range p.Rows {
 		row := p.Rows[i]
 		if !accept[i] || (row.Key == "" && p.New == nil && p.Table == nil) {
@@ -826,6 +834,15 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 		saveProposals()
 		proposalsMu.Unlock()
 		return tableSave(p, chosen, chosenAt), nil
+	}
+	if p.Contributor != nil || p.Relation != nil { // contributors, a relation (agent_propose_people.go)
+		p.State = proposalApplying
+		saveProposals()
+		proposalsMu.Unlock()
+		if p.Relation != nil {
+			return relationSave(p, chosen, chosenAt), nil
+		}
+		return contributorSave(p, chosen, chosenAt), nil
 	}
 	if p.Merge != nil { // a merge: the Dialogue tab's job, which may ask
 		p.State = proposalApplying
@@ -914,6 +931,11 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 	if p == nil || p.State != proposalApplied {
 		proposalsMu.Unlock()
 		http.Error(rw, "no applied proposal "+id, http.StatusNotFound)
+		return
+	}
+	if p.Contributor != nil || p.Relation != nil {
+		proposalsMu.Unlock()
+		http.Error(rw, "Not undone here: change the contributor on its page, or the relation with -relate.", http.StatusConflict)
 		return
 	}
 	if p.Email != nil {
