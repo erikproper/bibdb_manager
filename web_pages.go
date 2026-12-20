@@ -38,8 +38,8 @@ header .logo { width: 32px; height: 32px; flex: none; align-self: center; margin
 header .title { font-size: 20px; font-weight: 400; white-space: nowrap; }
 header .ver { font-size: 12px; line-height: 12px; opacity: .75; white-space: nowrap; align-self: center; height: 32px; /* as high as the logo: its top in line with it */
               width: 0; margin-right: -24px; position: relative; top: -2px; } /* no room of its own: above the title, which starts at the same place */
-header .lukani { width: 32px; height: 32px; flex: none; align-self: center; margin-left: -8px; border-radius: 7px; /* a tile as .logo */
-                 box-sizing: border-box; padding: 3px; background: #fff; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
+header .lukani { width: 32px; height: 32px; flex: none; align-self: center; margin-left: -8px; border-radius: 7px; /* a tile as .logo, also its blue */
+                 box-sizing: border-box; padding: 3px; background: #03a9f4; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 header .lukani.off { filter: grayscale(1); opacity: .45; } /* not connected to Lukani */
 header .conn { margin-left: auto; font-size: 13px; } /* pushes Lukani's logo to the far right */
 header .led { display: inline-block; margin: 0 0 0 7px; vertical-align: 0; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok);
@@ -217,6 +217,7 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 .qopts input[type=radio] { margin-top: 3px; }
 .qopts .qlabel { font-weight: 500; }
 .qbib { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; margin-top: 4px; }
+.dblpinline .card { margin: 0 0 8px 2ch; padding: 8px 10px; }
 .qbib table { border-collapse: collapse; } .qbib td { padding: 0 6px 0 0; vertical-align: top; } .qbib td.f { color: var(--muted); white-space: nowrap; }
 .qsub { color: var(--muted); margin-top: 6px; font-size: 13px; }
 .qactions { display: flex; flex-wrap: wrap; gap: 10px 12px; margin-top: 14px; align-items: center; } /* too many buttons for one line: the rest go on the next */
@@ -1037,8 +1038,9 @@ const linkVal = (text, link) => link ? '<a href="' + esc(link) + '" target="_bla
 // under it, its crossref parent likewise under "Crossref parent:".
 function entryHTML(e, framed) {
   if (!e) return "";
-  const rows = (e.fields || []).map((f) => '<tr><td class="f">' + esc(f.name) + "</td><td>= {" + linkVal(f.value, f.link) + "},</td></tr>").join("");
-  let html = '<div class="qbib">' + (e.key ? "<div>@" + esc(e.type || "misc") + "{" + esc(e.key) + ",</div>" : "") +
+  const rows = (e.fields || []).map((f) => '<tr><td class="f">' + esc(f.name) + "</td><td>= {" +
+    (f.dblp ? '<a href="#" data-dblpshow="' + esc(f.dblp) + '" title="The record in the local DBLP store">' + esc(f.value) + "</a>" : linkVal(f.value, f.link)) + "},</td></tr>").join("");
+  let html = '<div class="qbib">' + (e.key ? "<div>@" + esc(e.type || "misc") + "{" + (e.key_url ? '<a href="' + esc(e.key_url) + '" target="_blank" rel="noopener" title="At dblp.org">' + esc(e.key) + "</a>" : esc(e.key)) + ",</div>" : "") +
     '<table style="margin-left:2ch">' + rows + "</table>" + (e.key ? "<div>}</div>" : "") + "</div>" +
     (e.notes || []).map((n) => '<div class="muted" style="font-size:12.5px">' + esc(n) + "</div>").join("");
   if (e.parent) html += '<div class="qsub" style="font-weight:600;color:var(--text);margin-top:8px">Crossref parent:</div>' + entryHTML(e.parent, false);
@@ -3143,6 +3145,22 @@ $("overlay").addEventListener("mousedown", (e) => { if (e.target === $("overlay"
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("overlay").classList.contains("open")) closePopup(); });
 
 // ---- clicks inside fragments ----
+// A DBLP key in a question: its record in the local store, shown under it (another pop-up
+// would take the question's place); a second click hides it.
+document.addEventListener("click", async (e) => {
+  const a = e.target.closest("[data-dblpshow]");
+  if (!a) return;
+  e.preventDefault();
+  const at = a.closest(".qbib"), next = at.nextElementSibling;
+  if (next && next.classList.contains("dblpinline") && next.dataset.key === a.dataset.dblpshow) { next.remove(); return; }
+  if (next && next.classList.contains("dblpinline")) next.remove();
+  const box = document.createElement("div");
+  box.className = "dblpinline"; box.dataset.key = a.dataset.dblpshow; box.textContent = "Reading the local DBLP store…";
+  at.after(box);
+  try { box.innerHTML = await get("/frag/dblp?key=" + encodeURIComponent(a.dataset.dblpshow)); } catch (err) { box.textContent = String(err.message || err); return; }
+  for (const d of box.querySelectorAll("[data-dblp]")) { d.dataset.dblpshow = d.dataset.dblp; delete d.dataset.dblp; } // its crossref: here too
+  for (const l of box.querySelectorAll('a[href^="http"]')) { l.target = "_blank"; l.rel = "noopener"; }
+});
 document.addEventListener("click", async (e) => {
   const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
   if (!el) return;

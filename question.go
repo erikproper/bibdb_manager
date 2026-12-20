@@ -71,6 +71,7 @@ type TQuestionEntry struct {
 	Role   string          `json:"role,omitempty"` // "Library entry", "Current entry", "Challenging entry", ...
 	Type   string          `json:"type"`
 	Key    string          `json:"key"`
+	KeyURL string          `json:"key_url,omitempty"` // a DBLP record's: at dblp.org
 	Fields []TQuestionPair `json:"fields"`
 	Notes  []string        `json:"notes,omitempty"`  // e.g. how many children it has
 	Parent *TQuestionEntry `json:"parent,omitempty"` // its crossref parent
@@ -81,6 +82,7 @@ type TQuestionPair struct {
 	Name  string `json:"name"`
 	Value string `json:"value"`
 	Link  string `json:"link,omitempty"` // the value as a link (a DOI, a URL, a field_urls field)
+	DBLP  string `json:"dblp,omitempty"` // a library entry's DBLP key: its record in the local DBLP store
 }
 
 // TQuestionValue is a value to choose between ("current", "challenger").
@@ -101,6 +103,10 @@ func addQuestionLinks(q *TQuestion) {
 			return
 		}
 		for i := range e.Fields {
+			if e.Fields[i].Name == DBLPField { // first the local store's record (Erik, 2026-12-20)
+				e.Fields[i].DBLP = e.Fields[i].Value
+				continue
+			}
 			e.Fields[i].Link = webFieldLink(e.Fields[i].Name, e.Fields[i].Value)
 		}
 		entry(e.Parent)
@@ -355,13 +361,13 @@ func (l *TBibTeXLibrary) questionDblpCandidate(dblpKey string) *TQuestionEntry {
 		return []string{fmt.Sprintf("children: %d total, %d already in library, %d new", len(kids), in, len(kids)-in)}
 	}
 	q := questionEntryOfFields("", dblpKey, entry.Fields)
-	q.Type = entry.EntryType()
+	q.Type, q.KeyURL = entry.EntryType(), dblpRecordURL(dblpKey)
 	if BibTeXBookish.Contains(entry.EntryType()) {
 		q.Notes = children(dblpKey)
 	} else if crossref := entry.Fields["crossref"]; crossref != "" {
 		if parent := dblpEntryFromStore(crossref); parent != nil {
 			p := questionEntryOfFields("", crossref, parent.Fields)
-			p.Type = parent.EntryType()
+			p.Type, p.KeyURL = parent.EntryType(), dblpRecordURL(crossref)
 			p.Notes = children(crossref)
 			q.Parent = &p
 		}

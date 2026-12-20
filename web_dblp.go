@@ -343,13 +343,19 @@ func (w *TWebUI) dblpAdd(rw http.ResponseWriter, r *http.Request) {
 	writeJSON(rw, map[string]any{"adding": st})
 }
 
+// dblpRecordURL is the page of a DBLP record at dblp.org. A DBLP record links its key there;
+// a library entry's DBLP key opens the record in the local store (Erik, 2026-12-20).
+func dblpRecordURL(key string) string {
+	return "https://dblp.org/rec/" + strings.ReplaceAll(url.PathEscape(key), "%2F", "/")
+}
+
 // handleDBLPFrag is a DBLP record's pop-up (?key=): its BibTeX as the local store has
 // it, with links.
 func (w *TWebUI) handleDBLPFrag(rw http.ResponseWriter, r *http.Request) {
 	key := normalizeDblpKey(strings.TrimSpace(r.URL.Query().Get("key")))
 	rw.Header().Set("Content-Type", "text/html; charset=utf-8")
 	rw.Header().Set("Cache-Control", "no-store")
-	web := "https://dblp.org/rec/" + strings.ReplaceAll(url.PathEscape(key), "%2F", "/")
+	web := dblpRecordURL(key)
 	e := dblpEntryFromStore(key)
 	if e == nil {
 		fmt.Fprintf(rw, `<div class="card"><p class="muted">No record %s in the local DBLP store.</p><p><a href="%s" target="_blank" rel="noopener">%s at dblp.org</a></p></div>`,
