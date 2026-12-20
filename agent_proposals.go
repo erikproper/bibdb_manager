@@ -108,6 +108,7 @@ type TProposal struct {
 	ID          string                `json:"id"`
 	Client      string                `json:"client"`
 	Created     time.Time             `json:"created"`
+	Headline    string                `json:"headline,omitempty"` // a few words naming it, from the agent
 	Reason      string                `json:"reason"`
 	Evidence    string                `json:"evidence,omitempty"`
 	State       string                `json:"state"`

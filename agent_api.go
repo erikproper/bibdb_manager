@@ -70,6 +70,7 @@ type TAgentArgs struct {
 
 	ID       string            `json:"id,omitempty"` // proposal: which one
 	Reason   string            `json:"reason,omitempty"`
+	Headline string            `json:"headline,omitempty"` // a proposing call: a few words naming the proposal
 	Evidence string            `json:"evidence,omitempty"`
 	Changes  []TProposalChange `json:"changes,omitempty"`
 
@@ -199,8 +200,12 @@ func (s *TService) runAgentCall(request string) (any, error) {
 	if err == nil {
 		result, err = s.runAgentCallWith(req.Call, args)
 	}
-	if err == nil && req.Via == viaLukani {
-		proposalReplyTo(result, req.Client)
+	if err == nil {
+		caller := ""
+		if req.Via == viaLukani {
+			caller = req.Client
+		}
+		proposalAfterCall(result, args.Headline, caller)
 	}
 	rec := TAgentCall{Time: started, Client: req.Client, Call: req.Call, What: agentWhat(args), Ms: time.Since(started).Milliseconds()}
 	if rec.Client == "" {

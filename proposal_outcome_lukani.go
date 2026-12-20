@@ -27,22 +27,28 @@ import (
 	"github.com/erikproper/lukani/go/lukani/messages"
 )
 
-// proposalReplyTo marks the proposal of a call through Lukani, in its result, as one whose
-// outcome goes to the caller.
-func proposalReplyTo(result any, caller string) {
+// proposalAfterCall gives the proposal of a call, in its result, its headline, and marks it,
+// for a call through Lukani (caller), as one whose outcome goes to the caller.
+func proposalAfterCall(result any, headline, caller string) {
 	answer, ok := result.(map[string]any)
 	if !ok {
 		return
 	}
 	out, ok := answer["proposal"].(TProposal)
-	if !ok || out.ID == "" || caller == "" {
+	headline = strings.TrimSpace(headline)
+	if !ok || out.ID == "" || (caller == "" && headline == "") {
 		return
 	}
 	proposalsMu.Lock()
-	defer proposalsMu.Unlock()
 	if p := findProposal(out.ID); p != nil {
-		p.ReplyTo = caller
+		p.Headline, p.ReplyTo = headline, caller
 		saveProposals()
+		out.Headline, out.ReplyTo = headline, caller
+		answer["proposal"] = out
+	}
+	proposalsMu.Unlock()
+	if caller == "" {
+		return
 	}
 	answer["message"] = fmt.Sprint(answer["message"]) + " You get a Lukani message with the outcome, once the person decided."
 }
@@ -66,7 +72,11 @@ func proposalOutcomes() {
 
 // proposalOutcomeText is what the session hears of p.
 func proposalOutcomeText(p *TProposal) string {
-	text := fmt.Sprintf("From the bib manager: your proposal %s (%s) is %s.", p.ID, cutText(p.Reason), p.State)
+	name := p.Headline
+	if name == "" {
+		name = cutText(p.Reason)
+	}
+	text := fmt.Sprintf("From the bib manager: your proposal %s (%s) is %s.", p.ID, name, p.State)
 	if p.Message != "" {
 		text += " " + p.Message
 	}

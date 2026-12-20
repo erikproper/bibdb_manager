@@ -454,3 +454,23 @@ func agentAnswerText(answer string) (string, bool) {
 func mcpToolResult(text string, isError bool) map[string]any {
 	return map[string]any{"content": []map[string]any{{"type": "text", "text": text}}, "isError": isError}
 }
+
+// mcpProposingTools are the tools that make a proposal; each takes a headline for it.
+var mcpProposingTools = []string{"bib_propose", "bib_propose_pdf", "bib_propose_email", "bib_propose_contributor", "bib_propose_relation", "bib_add_entry", "bib_propose_merge", "bib_propose_table_rows"}
+
+// init gives each proposing tool its headline: a few words, that the person sees in the
+// Dialogue tab and the outcome message names the proposal by.
+func init() {
+	for _, name := range mcpProposingTools {
+		for _, t := range mcpTools {
+			if t.Name != name {
+				continue
+			}
+			props, _ := t.InputSchema["properties"].(map[string]any)
+			if props == nil {
+				panic("tool without properties: " + name)
+			}
+			props["headline"] = map[string]any{"type": "string", "description": `a few words naming the proposal, e.g. "merge Boehm's names"`}
+		}
+	}
+}

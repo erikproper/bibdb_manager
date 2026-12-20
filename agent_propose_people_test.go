@@ -103,4 +103,8 @@ func TestProposalOutcomeText(t *testing.T) {
 	if got := proposalOutcomeText(p); strings.Contains(got, "Rejected: EP-1") {
 		t.Error(got)
 	}
+	p.Headline = "Larman 2003"
+	if got := proposalOutcomeText(p); !strings.Contains(got, "p7 (Larman 2003) is rejected") {
+		t.Error(got)
+	}
 }
