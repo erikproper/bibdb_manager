@@ -121,6 +121,7 @@ type TProposal struct {
 	Email       *TProposalEmail       `json:"email,omitempty"`       // an e-mail, without rows (agent_propose_email.go)
 	Contributor *TProposalContributor `json:"contributor,omitempty"` // contributors that are one person, a name (agent_propose_people.go)
 	Relation    *TProposalRelation    `json:"relation,omitempty"`    // two entries that are versions of one work (agent_propose_people.go)
+	Alias       *TProposalAlias       `json:"alias,omitempty"`       // an alias to move to another entry (agent_propose_alias.go)
 	Rows        []TProposalRow        `json:"rows"`
 
 	ReplyTo string `json:"reply_to,omitempty"` // a session on Lukani, that hears the outcome (proposal_outcome_lukani.go)
@@ -192,7 +193,7 @@ func proposalFoundApplied(p *TProposal) bool {
 	if p.Table != nil {
 		return tableProposalFoundApplied(p)
 	}
-	if p.Contributor != nil || p.Relation != nil {
+	if p.Contributor != nil || p.Relation != nil || p.Alias != nil {
 		return peopleProposalFoundApplied(ro, p)
 	}
 	if p.Email != nil {
@@ -501,7 +502,7 @@ func followMergedRows() (moved map[string]bool) {
 	}
 	defer ro.Close()
 	for _, p := range proposals {
-		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil || p.Contributor != nil || p.Relation != nil {
+		if p.State != proposalOpen || p.New != nil || p.Merge != nil || p.Table != nil || p.Contributor != nil || p.Relation != nil || p.Alias != nil {
 			continue
 		}
 		if p.Email != nil && followMergedEmail(ro, p) {
@@ -778,7 +779,7 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	}
 	var chosen []TProposalRow
 	var chosenAt []int
-	plain := p.Table == nil && p.Merge == nil && p.New == nil && p.Contributor == nil && p.Relation == nil
+	plain := p.Table == nil && p.Merge == nil && p.New == nil && p.Contributor == nil && p.Relation == nil && p.Alias == nil
 	for i := range p.Rows {
 		row := p.Rows[i]
 		if !accept[i] || (row.Key == "" && p.New == nil && p.Table == nil) {
@@ -840,12 +841,15 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 		proposalsMu.Unlock()
 		return tableSave(p, chosen, chosenAt), nil
 	}
-	if p.Contributor != nil || p.Relation != nil { // contributors, a relation (agent_propose_people.go)
+	if p.Contributor != nil || p.Relation != nil || p.Alias != nil { // contributors, a relation (agent_propose_people.go)
 		p.State = proposalApplying
 		saveProposals()
 		proposalsMu.Unlock()
 		if p.Relation != nil {
 			return relationSave(p, chosen, chosenAt), nil
+		}
+		if p.Alias != nil {
+			return aliasSave(p, chosen, chosenAt), nil
 		}
 		return contributorSave(p, chosen, chosenAt), nil
 	}
@@ -938,9 +942,9 @@ func (w *TWebUI) undoProposal(rw http.ResponseWriter, id string) {
 		http.Error(rw, "no applied proposal "+id, http.StatusNotFound)
 		return
 	}
-	if p.Contributor != nil || p.Relation != nil {
+	if p.Contributor != nil || p.Relation != nil || p.Alias != nil {
 		proposalsMu.Unlock()
-		http.Error(rw, "Not undone here: change the contributor on its page, or the relation with -relate.", http.StatusConflict)
+		http.Error(rw, "Not undone here: change the contributor on its page, the relation with -relate, an alias with -move_alias.", http.StatusConflict)
 		return
 	}
 	if p.Email != nil {

@@ -97,15 +97,28 @@ func agentSelectKeys(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%v (nothing was changed)", err)
 	}
+	keysBefore, readErr := os.ReadFile(path)
 	out, err := agentChangeKeys(ro, a)
 	if err != nil {
 		return nil, err
 	}
-	if synced, err := s.agentSync(a.Folder, name, a.client); err != nil {
-		out["sync"] = map[string]any{"ok": false, "outcome": err.Error()}
-	} else {
-		out["sync"] = synced
+	synced, err := s.agentSync(a.Folder, name, a.client)
+	if err != nil {
+		// The sync did not run (refused, or the service stayed busy): the .keys file is put
+		// back, so that nothing is changed, as the tool says (v30.416: it stayed changed).
+		var werr error
+		switch {
+		case readErr == nil:
+			werr = os.WriteFile(path, keysBefore, 0o644)
+		case os.IsNotExist(readErr):
+			werr = os.Remove(path)
+		}
+		if werr != nil && !os.IsNotExist(werr) {
+			return nil, fmt.Errorf("%v; and the .keys file could not be put back: %v", err, werr)
+		}
+		return nil, fmt.Errorf("%v (nothing was changed: try again when the service is done)", err)
 	}
+	out["sync"] = synced
 	return out, nil
 }
 

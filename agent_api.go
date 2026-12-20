@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -68,11 +69,13 @@ type TAgentArgs struct {
 	File      string `json:"file,omitempty"`      // propose_pdf: the PDF, on this machine
 	FileName  string `json:"file_name,omitempty"` // propose_pdf: what the PDF was called, when File is a copy (from Lukani)
 
-	ID       string            `json:"id,omitempty"` // proposal: which one
-	Reason   string            `json:"reason,omitempty"`
-	Headline string            `json:"headline,omitempty"` // a proposing call: a few words naming the proposal
-	Evidence string            `json:"evidence,omitempty"`
-	Changes  []TProposalChange `json:"changes,omitempty"`
+	ID        string            `json:"id,omitempty"` // proposal: which one
+	Reason    string            `json:"reason,omitempty"`
+	Headline  string            `json:"headline,omitempty"`  // a proposing call: a few words naming the proposal
+	Alias     string            `json:"alias,omitempty"`     // propose_alias: the alias to move
+	Preferred bool              `json:"preferred,omitempty"` // propose_alias: also the preferred alias
+	Evidence  string            `json:"evidence,omitempty"`
+	Changes   []TProposalChange `json:"changes,omitempty"`
 
 	Keys       []string `json:"keys,omitempty"` // report_suspect: the entries
 	Kind       string   `json:"kind,omitempty"`
@@ -140,6 +143,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"propose_email":       agentProposeEmail,
 	"propose_contributor": agentProposeContributor,
 	"propose_relation":    agentProposeRelation,
+	"propose_alias":       agentProposeAlias,
 	"proposal":            agentProposal,
 	"report_suspect":      agentReportSuspect,
 	"suspects":            agentSuspects,
@@ -300,6 +304,7 @@ func agentFilesFolder() string { return bibTeXFolder + bibTeXBaseName + ".files/
 // TAgentEntry is an entry as an agent reads it.
 type TAgentEntry struct {
 	Key       string            `json:"key"`
+	Asked     string            `json:"asked,omitempty"` // how the key asked for leads here, when it is another (agentAskedNote)
 	Alias     string            `json:"alias,omitempty"` // the preferred alias (a label)
 	Type      string            `json:"type"`
 	Fields    map[string]string `json:"fields"` // as stored; authors and editors as "A and B"
@@ -351,7 +356,41 @@ func agentEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	if !ok {
 		return nil, fmt.Errorf("no entry %q", a.Key)
 	}
+	e.Asked = agentAskedNote(ro, strings.TrimSpace(a.Key), e)
 	return e, nil
+}
+
+// agentAskedNote tells how the key asked for leads to e, when it is neither e's key nor its
+// preferred alias: an old key (of an entry merged into it), or another alias, with the
+// entries merged into it. So that a session sees that duplicates were resolved
+// (claude-code-ise, 2026-12-20), instead of finding the same entry under two keys.
+func agentAskedNote(ro *sql.DB, asked string, e *TAgentEntry) string {
+	if asked == "" || asked == e.Key || asked == e.Alias {
+		return ""
+	}
+	var merged []string
+	if rows, err := ro.Query(`SELECT alias FROM old_keys WHERE key = ? ORDER BY alias`, e.Key); err == nil {
+		for rows.Next() {
+			var k string
+			if rows.Scan(&k) == nil {
+				merged = append(merged, k)
+			}
+		}
+		rows.Close()
+	}
+	var note string
+	if slices.Contains(merged, asked) {
+		note = fmt.Sprintf("%s is an old key: that entry was merged into %s", asked, e.Key)
+	} else {
+		note = fmt.Sprintf("%s is an alias of %s", asked, e.Key)
+		if len(merged) > 0 {
+			note += fmt.Sprintf(", into which %s merged (%s); the alias may be the key of one of them", map[bool]string{true: "an entry was", false: "entries were"}[len(merged) == 1], strings.Join(merged, ", "))
+		}
+	}
+	if e.Alias != "" {
+		note += "; cite it as " + e.Alias
+	}
+	return note + "."
 }
 
 // agentReadEntry reads key, with its parent and children when full.

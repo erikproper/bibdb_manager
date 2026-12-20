@@ -153,7 +153,7 @@ func agentAddEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	alias := strings.TrimSpace(a.Key)
 	if alias != "" {
 		if k := agentResolveKey(ro, alias); k != "" {
-			return nil, fmt.Errorf("add_entry: %s is already a key of %s: that is the entry (check it with bib_entry)", alias, k)
+			return nil, fmt.Errorf("add_entry: %s is already a key of %s: that is the entry (check it with bib_entry). When it is another work, add this one with no key, then propose moving the alias with bib_propose_alias", alias, k)
 		}
 	}
 	var present []string

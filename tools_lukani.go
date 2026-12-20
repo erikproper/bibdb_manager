@@ -52,7 +52,7 @@ const (
 		"A paper's references are its .keys file: change it with bib_select_keys, and write its bib file with bib_sync (or with sync: true in bib_select_keys). Give a folder with its full path. " +
 		"Never work around a tool by editing the app's files yourself (a .keys or .bib file it writes, bib.config, the library): the app overwrites such edits. " +
 		"What you find wrong or missing, you propose, with evidence: a value with bib_propose, a duplicate with bib_propose_merge (or bib_report_suspect when unsure), " +
-		"one person under two names with bib_propose_contributor, versions of one work with bib_propose_relation, a missing publication with bib_add_entry, a PDF with bib_propose_pdf. " +
+		"one person under two names with bib_propose_contributor, versions of one work with bib_propose_relation, an alias that is to name another entry with bib_propose_alias, a missing publication with bib_add_entry, a PDF with bib_propose_pdf. " +
 		"The person reviews each in the bib manager, and nothing changes until then: bib_proposal (or bib_wait) gives the outcome, e.g. a new entry's key. " +
 		"An e-mail about entries goes through bib_propose_email: the person changes it as needed, and saves it as a draft."
 )
@@ -65,7 +65,7 @@ var lukaniTools = map[string]bool{
 	"bib_select_keys": true, "bib_sync": true, "bib_propose_pdf": true, "bib_propose_email": true,
 	// Proposals and reports (Erik, 2026-12-20): what a session finds while working on a paper
 	"bib_propose": true, "bib_propose_merge": true, "bib_add_entry": true, "bib_report_suspect": true,
-	"bib_propose_contributor": true, "bib_propose_relation": true,
+	"bib_propose_contributor": true, "bib_propose_relation": true, "bib_propose_alias": true,
 }
 
 // lukaniSideBySide are the fields of an object, or of a list of objects, which a tool on

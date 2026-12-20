@@ -87,6 +87,41 @@ func TestProposePeople(t *testing.T) {
 	if got := relationBetween(ro, "EP-1", "EP-2"); got != "version (the other way round)" {
 		t.Error(got)
 	}
+
+	// An alias: moved from EP-2 (the reprint) to EP-1; a preferred alias or an old key is not.
+	for _, q := range []string{
+		`INSERT INTO key_aliases VALUES ('royce1970managing', 'EP-2'), ('royce1987managing', 'EP-2')`,
+		`INSERT INTO bib_entries VALUES ('EP-2', 'preferredalias', 'royce1987managing'), ('EP-2', 'title', 'Managing'), ('EP-2', 'year', '1987')`,
+		`INSERT INTO old_keys VALUES ('EP-8', 'EP-1')`,
+	} {
+		if _, err := ro.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	for args, want := range map[[2]string]string{{"royce1987managing", "EP-1"}: "preferred alias of EP-2", {"EP-8", "EP-2"}: "old key", {"royce1970managing", "EP-9"}: "no entry"} {
+		if _, err := agentProposeAlias(nil, ro, TAgentArgs{Alias: args[0], Key: args[1], Reason: "r"}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if _, err := agentProposeAlias(nil, ro, TAgentArgs{Alias: "royce1970managing", Key: "EP-1", Preferred: true, Reason: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	al := proposals[len(proposals)-1]
+	if al.Alias.From != "EP-2" || al.Alias.To != "EP-1" || !strings.Contains(al.Rows[0].Old, "names EP-2") || !strings.Contains(al.Rows[0].New, "preferred") {
+		t.Errorf("%+v %+v", al.Alias, al.Rows)
+	}
+	if v := aliasSave(al, al.Rows, []int{0}); strings.Join(v.cmds[0], " ") != "-move_alias royce1970managing EP-1 preferred" {
+		t.Errorf("%q", v.cmds)
+	}
+
+	// bib_entry under another key says how it leads there.
+	e := &TAgentEntry{Key: "EP-1", Alias: "royce1970managing"}
+	for asked, want := range map[string]string{"EP-8": "EP-8 is an old key: that entry was merged into EP-1; cite it as royce1970managing.",
+		"royce1970": "royce1970 is an alias of EP-1, into which an entry was merged (EP-8)", "EP-1": "", "royce1970managing": ""} {
+		if got := agentAskedNote(ro, asked, e); !strings.HasPrefix(got, want) || (want == "") != (got == "") {
+			t.Errorf("%s: %q", asked, got)
+		}
+	}
 }
 
 // TestProposalOutcomeText: what a session hears, also of a new entry and rejected rows.

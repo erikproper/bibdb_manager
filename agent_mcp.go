@@ -94,7 +94,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_propose_contributor": true, "bib_propose_relation": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_propose_contributor": true, "bib_propose_relation": true, "bib_propose_alias": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -197,6 +197,14 @@ var mcpTools = []TMCPTool{
 			"name":         map[string]any{"type": "string", "description": "a better name for the first, \"Last, First\"; leave out to keep its name"},
 			"reason":       map[string]any{"type": "string", "description": "why they are one person, or why this name"},
 			"evidence":     map[string]any{"type": "string", "description": "URLs, ORCIDs, publications"},
+		}}},
+	{"bib_propose_alias", "Propose that a key alias names another entry, e.g. royce1970managing, an alias of the 1987 reprint, for Royce's 1970 original (add that one first with bib_add_entry, with no key or another one). With preferred, it also becomes that entry's preferred alias, the key to cite. An entry's preferred alias is not moved: propose another one for it first (bib_propose). Papers that cite the alias keep their entry: their .keys file holds its global key. The person reviews it in the web UI's Dialogue tab.",
+		map[string]any{"type": "object", "required": []string{"alias", "key", "reason"}, "properties": map[string]any{
+			"alias":     map[string]any{"type": "string", "description": "the alias to move"},
+			"key":       map[string]any{"type": "string", "description": "the entry it is to name (global key or alias)"},
+			"preferred": map[string]any{"type": "boolean", "description": "also the entry's preferred alias"},
+			"reason":    map[string]any{"type": "string", "description": "why the alias names that entry"},
+			"evidence":  map[string]any{"type": "string", "description": "URLs, DOIs, pages"},
 		}}},
 	{"bib_propose_relation", "Propose that two entries are versions of one work, e.g. a reprint and its original, a preprint and the published paper, a conference paper and its journal version. They stay two entries; the relation keeps them from being taken for doubles, and shows on their pages. keys: [the entry that the kind names first, the other]; e.g. kind version for a reprint and its original. A wrong kind is refused with the list of kinds. The person reviews it in the web UI's Dialogue tab.",
 		map[string]any{"type": "object", "required": []string{"keys", "kind", "reason"}, "properties": map[string]any{
@@ -456,7 +464,7 @@ func mcpToolResult(text string, isError bool) map[string]any {
 }
 
 // mcpProposingTools are the tools that make a proposal; each takes a headline for it.
-var mcpProposingTools = []string{"bib_propose", "bib_propose_pdf", "bib_propose_email", "bib_propose_contributor", "bib_propose_relation", "bib_add_entry", "bib_propose_merge", "bib_propose_table_rows"}
+var mcpProposingTools = []string{"bib_propose", "bib_propose_pdf", "bib_propose_email", "bib_propose_contributor", "bib_propose_relation", "bib_propose_alias", "bib_add_entry", "bib_propose_merge", "bib_propose_table_rows"}
 
 // init gives each proposing tool its headline: a few words, that the person sees in the
 // Dialogue tab and the outcome message names the proposal by.

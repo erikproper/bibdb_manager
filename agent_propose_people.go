@@ -284,6 +284,10 @@ func proposalCommandsSave(p *TProposal, cmds [][]string, asks bool, chosen []TPr
 func peopleProposalFoundApplied(ro *sql.DB, p *TProposal) bool {
 	for _, row := range p.Rows {
 		switch {
+		case p.Alias != nil:
+			if aliasOwner(ro, p.Alias.Alias) != p.Alias.To {
+				return false
+			}
 		case p.Relation != nil:
 			if relationBetween(ro, p.Relation.Key1, p.Relation.Key2) != row.New {
 				return false

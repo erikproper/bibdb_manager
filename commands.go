@@ -477,6 +477,18 @@ func init() {
 			},
 		},
 		{
+			name:     "move_alias",
+			kind:     commandWrite,
+			selected: func() bool { return cmdMoveAlias },
+			run: func(args []string) {
+				if len(args) < 2 || len(args) > 3 || len(args) == 3 && args[2] != "preferred" {
+					messageln("Usage: -move_alias <alias> <key> [preferred]")
+					endRun(1)
+				}
+				doMoveAlias(args[0], args[1], len(args) == 3)
+			},
+		},
+		{
 			name:     "set_preferred_alias",
 			kind:     commandWrite,
 			selected: func() bool { return cmdSetPreferredAlias },

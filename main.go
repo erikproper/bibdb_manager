@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.415"
+const AppVersion = "30.416"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4324,6 +4324,7 @@ var (
 	cmdSplitVolumes             bool
 	cmdGroupMembers             bool
 	cmdRenameContributor        bool
+	cmdMoveAlias                bool
 	cmdTableEdit                bool
 	cmdRenderAsBibTeX           bool
 	cmdRenderGroup              bool
@@ -4465,6 +4466,7 @@ func main() {
 	flag.BoolVar(&cmdDeleteGroup, "delete_group", false, "delete a group: -delete_group <group> (its entries taken out of it, the rules cleaned of it)")
 	flag.BoolVar(&cmdSetGroups, "set_groups", false, "set group membership: -set_groups <key> [+] <group>...")
 	flag.BoolVar(&cmdTableEdit, "table_edit", false, "internal (web UI): change a row of a mapping or alias table: -table_edit <table> <json {op, row, old}>")
+	flag.BoolVar(&cmdMoveAlias, "move_alias", false, "make a key alias one of another entry, and with preferred its preferred alias: -move_alias <alias> <key> [preferred]")
 	flag.BoolVar(&cmdRenameContributor, "rename_contributor", false, "give a contributor another stored name, keeping the old one as a name form: -rename_contributor <EP-id> <name>")
 	flag.BoolVar(&cmdGroupMembers, "group_members", false, "internal (web UI): entries into a group and out of it, or from one to another: -group_members <json {group, add, remove, from}>")
 	flag.BoolVar(&cmdSplitVolumes, "split_volumes", false, "split every volume's PDF into its papers' (those without a PDF): -split_volumes [<AI>], the AI (claude, codex) placing what the page finder cannot (from the service)")
