@@ -38,8 +38,8 @@ header .logo { width: 32px; height: 32px; flex: none; align-self: center; margin
 header .title { font-size: 20px; font-weight: 400; white-space: nowrap; }
 header .ver { font-size: 12px; line-height: 12px; opacity: .75; white-space: nowrap; align-self: center; height: 32px; /* as high as the logo: its top in line with it */
               width: 0; margin-right: -24px; position: relative; top: -2px; } /* no room of its own: above the title, which starts at the same place */
-header .lukani { width: 32px; height: 32px; flex: none; align-self: center; margin-left: -8px; border-radius: 7px; /* a tile as .logo, also its blue */
-                 box-sizing: border-box; padding: 3px; background: #03a9f4; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
+header .lukani { width: 32px; height: 32px; flex: none; align-self: center; margin-left: -8px; border-radius: 7px; /* a tile as .logo, with Lukani's own dark blue */
+                 box-sizing: border-box; padding: 3px; background: linear-gradient(#2A2F5B, #171A38); box-shadow: 0 0 0 1.5px rgba(255,255,255,.7); }
 header .lukani.off { filter: grayscale(1); opacity: .45; } /* not connected to Lukani */
 header .conn { margin-left: auto; font-size: 13px; } /* pushes Lukani's logo to the far right */
 header .led { display: inline-block; margin: 0 0 0 7px; vertical-align: 0; width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--ok);
