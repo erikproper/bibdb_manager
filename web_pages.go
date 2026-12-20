@@ -82,7 +82,7 @@ button.action { background: var(--primary); color: var(--primary-text); border: 
 button.action.danger { background: var(--danger); }
 button.action.due { background: var(--warn); color: #000; } /* running it makes sense again (tasks_due.go) */
 a.deadlink { color: var(--bad, #c62828); text-decoration: line-through dotted; } /* a dead URL or unregistered DOI (url_check.go, doi_check.go) */
-.llms { position: fixed; z-index: 30; min-width: 240px; max-width: calc(100vw - 16px); background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.3); font-size: 14px; }
+.llms { position: fixed; z-index: 30; min-width: 240px; max-width: calc(100vw - 16px); background: var(--card); color: var(--text); border: 2px solid var(--popup); border-radius: 8px; padding: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.3); font-size: 14px; }
 .llms > div { padding: 6px 10px; }
 .llms button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 7px 10px; color: inherit; font: inherit; cursor: pointer; }
 .llms button:hover, .llms button:focus { background: var(--hover); outline: none; }
@@ -272,7 +272,7 @@ pre.log { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wr
 #overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; z-index: 10;
            align-items: flex-start; justify-content: center; padding: 24px 16px; } /* top: under the header (placeOverlay) */
 #overlay.open { display: flex; }
-.modal { background: var(--bg); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,.35);
+.modal { background: var(--bg); border: 2px solid var(--popup); border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,.35);
          width: min(980px, 100%); max-height: 100%; /* the overlay: under the header, less its padding */ display: flex; flex-direction: column; }
 .modal-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex: none; }
 .modal-bar .mtitle { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

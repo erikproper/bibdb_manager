@@ -24,3 +24,14 @@ func TestShellColours(t *testing.T) {
 		t.Errorf("the page's style lacks the colours")
 	}
 }
+
+// TestColoursAddMissing: settings written before a colour existed get it.
+func TestColoursAddMissing(t *testing.T) {
+	c := &TColours{Light: map[string]string{"bg": "#000"}}
+	if !c.addMissing() || c.Light["bg"] != "#000" || c.Light["popup"] == "" || c.Dark["popup"] != "#ff9800" {
+		t.Errorf("%+v", c)
+	}
+	if c.addMissing() {
+		t.Error("added again")
+	}
+}

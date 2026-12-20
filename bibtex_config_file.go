@@ -306,6 +306,8 @@ func loadBibTeXFolders(settingsPath string) {
 	if f.Colours == nil {
 		f.Colours = defaultColours()
 		needsWrite = true
+	} else if f.Colours.addMissing() {
+		needsWrite = true
 	}
 	webColours = *f.Colours
 	webBrowser = f.WebBrowser

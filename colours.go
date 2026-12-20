@@ -10,7 +10,8 @@
  * name it lacks is the daylight one). Names: bg, card, text, muted, border, hover
  * (the page); primary, primary-text, chosen (the interface, active filters); ok
  * (fine); warn (pending); busy (the LEDs: busy changing data); danger (a dangerous
- * action); edit, editbg (editing).
+ * action); edit, editbg (editing); popup (the edge of a pop-up: orange by night, so that it
+ * stands out from the page, Erik 2026-12-20).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -43,10 +44,12 @@ func defaultColours() *TColours {
 			"bg": "#fafafa", "card": "#ffffff", "text": "#212121", "muted": "#727272", "border": "#e0e0e0", "hover": "#f0f7fc",
 			"primary": "#03a9f4", "primary-text": "#ffffff", "chosen": "#01579b",
 			"ok": "#43a047", "warn": "#ffa600", "busy": "#f80000", "danger": "#db4437", "edit": "#e65100", "editbg": "#fff3e0",
+			"popup": "#e0e0e0",
 		},
 		Dark: map[string]string{
 			"bg": "#111111", "card": "#1c1c1c", "text": "#e1e1e1", "muted": "#9b9b9b", "border": "#2f2f2f", "hover": "#1f2a33",
 			"primary": "#0288d1", "edit": "#ffb74d", "editbg": "#2a1c10",
+			"popup": "#ff9800",
 		},
 	}
 }
@@ -71,4 +74,21 @@ func colourCSS(colours map[string]string) template.CSS {
 		}
 	}
 	return template.CSS(b.String())
+}
+
+// addMissing gives colours each default name they lack, for a name new since the settings
+// were written; it tells whether it added one.
+func (c *TColours) addMissing() (added bool) {
+	d := defaultColours()
+	for _, pair := range [][2]*map[string]string{{&c.Light, &d.Light}, {&c.Dark, &d.Dark}} {
+		if *pair[0] == nil {
+			*pair[0] = map[string]string{}
+		}
+		for name, value := range *pair[1] {
+			if _, ok := (*pair[0])[name]; !ok {
+				(*pair[0])[name], added = value, true
+			}
+		}
+	}
+	return added
 }
