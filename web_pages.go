@@ -3342,7 +3342,7 @@ else showTab(location.hash.slice(1) || "search");
     <h2>AI sessions</h2>
     <p class="muted">How Claude and ChatGPT reach the library. It also works for chats that are open.</p>
     <p><label><input type="radio" name="aiway" value="lukani" data-access="sessions"{{if and .Access.Lukani (not .Access.Direct)}} checked{{end}}> <b>Through Lukani</b></label><br>
-      <span class="muted">the usual way, with more control: for reading, for a paper's references, and to propose PDFs and e-mails{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
+      <span class="muted">the usual way, with more control: for reading, for a paper's references, and to propose changes, entries, PDFs and e-mails{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
     <p><label><input type="radio" name="aiway" value="direct" data-access="sessions"{{if and .Access.Direct (not .Access.Lukani)}} checked{{end}}> <b>Direct</b></label><br>
       <span class="muted">for emergencies: this app's own MCP server, with all tools</span></p>
     {{if and .Access.Direct .Access.Lukani}}<p class="pprob">Both are on now: choose one.</p>{{else if not (or .Access.Direct .Access.Lukani)}}<p class="pprob">Neither is on: AI sessions cannot reach the library. Choose one.</p>{{end}}
@@ -3350,10 +3350,10 @@ else showTab(location.hash.slice(1) || "search");
   <div class="card">
     <h2>E-mail</h2>
     <p class="muted">How "Prepare e-mail" puts its drafts in your mailbox.</p>
-    <p><label><input type="radio" name="mailway" value="off" data-access="mail"{{if not .Access.MailThroughLukani}} checked{{end}}> <b>Direct</b></label><br>
-      <span class="muted">from this app to the mail server of the setting mail_drafts</span></p>
     <p><label><input type="radio" name="mailway" value="on" data-access="mail"{{if .Access.MailThroughLukani}} checked{{end}}> <b>Through Lukani</b></label><br>
-      <span class="muted">by Lukani's e-mail service, with its own settings; directly when that is not running</span></p>
+      <span class="muted">the usual way: by Lukani's e-mail service, with its own settings; directly when that is not running</span></p>
+    <p><label><input type="radio" name="mailway" value="off" data-access="mail"{{if not .Access.MailThroughLukani}} checked{{end}}> <b>Direct</b></label><br>
+      <span class="muted">for emergencies: from this app to the mail server of the setting mail_drafts</span></p>
   </div>
   <div class="card">
     <h2>Stop</h2>
