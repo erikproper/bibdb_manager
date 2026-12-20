@@ -1562,6 +1562,17 @@ every("status", 3000, loadStatus);
 $("status").addEventListener("change", async (e) => { // how AI sessions reach the library
   const way = e.target.dataset.access;
   if (!way) return;
+  if (way === "sessions") { // one of the two (Erik, 2026-12-20): the chosen one on first, so the library is never out of reach
+    const other = e.target.value === "lukani" ? "direct" : "lukani";
+    try {
+      for (const [w, s] of [[e.target.value, "on"], [other, "off"]]) {
+        const r = await fetch(BASE + "/api/agentaccess/" + w + "/" + s, { method: "POST" });
+        if (!r.ok) { toast(await r.text()); break; }
+      }
+    } catch (err) { lost(err); }
+    loadStatus();
+    return;
+  }
   try {
     const r = await fetch(BASE + "/api/agentaccess/" + way + "/" + (e.target.type === "radio" ? e.target.value : e.target.checked ? "on" : "off"), { method: "POST" });
     if (!r.ok) toast(await r.text());
@@ -3330,10 +3341,11 @@ else showTab(location.hash.slice(1) || "search");
   <div class="card">
     <h2>AI sessions</h2>
     <p class="muted">How Claude and ChatGPT reach the library. It also works for chats that are open.</p>
-    <p><label><input type="checkbox" data-access="direct"{{if .Access.Direct}} checked{{end}}> <b>Direct</b></label><br>
-      <span class="muted">this app's own MCP server, with all tools</span></p>
-    <p><label><input type="checkbox" data-access="lukani"{{if .Access.Lukani}} checked{{end}}> <b>Through Lukani</b></label><br>
-      <span class="muted">for reading, for a paper's references, and to propose PDFs{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
+    <p><label><input type="radio" name="aiway" value="lukani" data-access="sessions"{{if and .Access.Lukani (not .Access.Direct)}} checked{{end}}> <b>Through Lukani</b></label><br>
+      <span class="muted">the usual way, with more control: for reading, for a paper's references, and to propose PDFs and e-mails{{if and .Access.Lukani .OnLukani}}; {{.OnLukani}}{{end}}</span></p>
+    <p><label><input type="radio" name="aiway" value="direct" data-access="sessions"{{if and .Access.Direct (not .Access.Lukani)}} checked{{end}}> <b>Direct</b></label><br>
+      <span class="muted">for emergencies: this app's own MCP server, with all tools</span></p>
+    {{if and .Access.Direct .Access.Lukani}}<p class="pprob">Both are on now: choose one.</p>{{else if not (or .Access.Direct .Access.Lukani)}}<p class="pprob">Neither is on: AI sessions cannot reach the library. Choose one.</p>{{end}}
   </div>
   <div class="card">
     <h2>E-mail</h2>
