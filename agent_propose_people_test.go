@@ -88,3 +88,19 @@ func TestProposePeople(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// TestProposalOutcomeText: what a session hears, also of a new entry and rejected rows.
+func TestProposalOutcomeText(t *testing.T) {
+	p := &TProposal{ID: "p7", Reason: "Larman and Basili 2003", State: proposalApplied, Message: "Applied: 1 change.",
+		Rows: []TProposalRow{{Key: "EP-1", Field: "title", Decision: "accepted", Outcome: "applied"}, {Key: "EP-1", Field: "year", Decision: "rejected"}}}
+	got := proposalOutcomeText(p)
+	for _, want := range []string{"p7 (Larman and Basili 2003) is applied", "Applied: 1 change.", "Rejected: EP-1 year.", "bib_proposal with id p7"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
+	}
+	p.State, p.Message = proposalRejected, "Rejected."
+	if got := proposalOutcomeText(p); strings.Contains(got, "Rejected: EP-1") {
+		t.Error(got)
+	}
+}

@@ -199,6 +199,9 @@ func (s *TService) runAgentCall(request string) (any, error) {
 	if err == nil {
 		result, err = s.runAgentCallWith(req.Call, args)
 	}
+	if err == nil && req.Via == viaLukani {
+		proposalReplyTo(result, req.Client)
+	}
 	rec := TAgentCall{Time: started, Client: req.Client, Call: req.Call, What: agentWhat(args), Ms: time.Since(started).Milliseconds()}
 	if rec.Client == "" {
 		rec.Client = agentClientUnnamed

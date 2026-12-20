@@ -121,6 +121,9 @@ type TProposal struct {
 	Contributor *TProposalContributor `json:"contributor,omitempty"` // contributors that are one person, a name (agent_propose_people.go)
 	Relation    *TProposalRelation    `json:"relation,omitempty"`    // two entries that are versions of one work (agent_propose_people.go)
 	Rows        []TProposalRow        `json:"rows"`
+
+	ReplyTo string `json:"reply_to,omitempty"` // a session on Lukani, that hears the outcome (proposal_outcome_lukani.go)
+	Replied bool   `json:"replied,omitempty"`
 }
 
 var (
@@ -248,6 +251,7 @@ func proposalFoundApplied(p *TProposal) bool {
 // saveProposals writes them, dropping the oldest closed ones (proposalsMu held).
 func saveProposals() {
 	dropProposedPDFs()
+	proposalOutcomes()
 	closed := 0
 	for _, p := range proposals {
 		if p.State != proposalOpen {
