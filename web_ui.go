@@ -36,6 +36,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/erikproper/localhttps"
 )
 
 // defaultServicePort is used when the settings name no service_port.
@@ -99,7 +101,7 @@ func webTemplateFuncs() template.FuncMap {
 }
 
 // URL is the address of the main page.
-func (w *TWebUI) URL() string { return fmt.Sprintf("http://localhost:%d/%s/", w.port, w.token) }
+func (w *TWebUI) URL() string { return fmt.Sprintf("https://localhost:%d/%s/", w.port, w.token) }
 
 // start listens in the background; a port in use is reported in the log.
 func (w *TWebUI) start() {
@@ -161,7 +163,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/pdfremove/", w.handlePDFRemove)
 	mux.HandleFunc(prefix+"/api/pdfundo/", w.handlePDFUndo)
 	mux.HandleFunc(prefix+"/api/pdfsplit/", w.handlePDFSplit)
-	// Any other address (e.g. the bare http://localhost:<port>/): say how to get
+	// Any other address (e.g. the bare https://localhost:<port>/): say how to get
 	// in, without giving the token away.
 	mux.HandleFunc("/", func(rw http.ResponseWriter, r *http.Request) {
 		rw.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -173,9 +175,18 @@ func (w *TWebUI) start() {
 command line with <code>bib.manager -ui</code>; <code>bib.manager -status</code> shows the full address.</p>`,
 			template.HTMLEscapeString(bibTeXBaseName), template.HTMLEscapeString(bibTeXBaseName))
 	})
+	// HTTPS only, with this machine's own authority (the shared package localhttps;
+	// Erik, 2026-12-21: every page a program here serves, and later a UI on another
+	// machine than the service).
+	tlsConfig, err := localhttps.Config()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s  web UI not started: no certificate: %s\n", time.Now().Format(time.DateTime), err)
+		return
+	}
 	server := &http.Server{
 		Addr:              fmt.Sprintf("127.0.0.1:%d", w.port),
 		Handler:           w.guard(mux),
+		TLSConfig:         tlsConfig,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// A service that has just stopped may hold the port a moment longer.
@@ -191,7 +202,7 @@ command line with <code>bib.manager -ui</code>; <code>bib.manager -status</code>
 	}
 	fmt.Fprintf(os.Stderr, "%s  web UI on port %d\n", time.Now().Format(time.DateTime), w.port)
 	w.server = server
-	go server.Serve(listener) //nolint:errcheck
+	go server.ServeTLS(listener, "", "") //nolint:errcheck
 	// Keep the Search index up to date between jobs, so a search seldom waits.
 	go func() {
 		for !w.service.stopping.Load() {

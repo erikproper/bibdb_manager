@@ -16,6 +16,7 @@ require (
 	github.com/eclipse/paho.mqtt.golang v1.5.1 // indirect
 	github.com/emersion/go-imap v1.2.1 // indirect
 	github.com/emersion/go-sasl v0.0.0-20200509203442-7bfe0ed36a21 // indirect
+	github.com/erikproper/localhttps v0.0.0
 	github.com/erikproper/serverconfig v0.0.0 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.3 // indirect
@@ -31,3 +32,5 @@ require (
 replace github.com/erikproper/lukani/go => ../../lukani/go
 
 replace github.com/erikproper/serverconfig => ../../serverconfig
+
+replace github.com/erikproper/localhttps => ../../localhttps

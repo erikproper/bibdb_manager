@@ -487,6 +487,7 @@ func reuseBrowserTabAt(address, hash string) bool {
 		return false
 	}
 	prefix := u.Scheme + "://" + u.Host + "/"
+	oldPrefix := "http://" + u.Host + "/" // a tab from before HTTPS (v30.420) is taken over too
 	q := func(s string) string { return strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) }
 	// One script per browser: a script naming a browser that is not installed
 	// does not compile.
@@ -495,7 +496,7 @@ if application "Safari" is running then
 	tell application "Safari"
 		repeat with w in windows
 			repeat with t in tabs of w
-				if URL of t starts with "PREFIX" then
+				if URL of t starts with "PREFIX" or URL of t starts with "OLDPREFIX" then
 					if URL of t does not start with "ADDRESS" or "HASH" is not "" then set URL of t to "ADDRESS" & "HASH"
 					set current tab of w to t
 					set index of w to 1
@@ -513,7 +514,7 @@ if application "Google Chrome" is running then
 			set i to 0
 			repeat with t in tabs of w
 				set i to i + 1
-				if URL of t starts with "PREFIX" then
+				if URL of t starts with "PREFIX" or URL of t starts with "OLDPREFIX" then
 					if URL of t does not start with "ADDRESS" or "HASH" is not "" then set URL of t to "ADDRESS" & "HASH"
 					set active tab index of w to i
 					set index of w to 1
@@ -532,7 +533,7 @@ return ""`} {
 		if webBrowser != "" && !strings.EqualFold(webBrowserName(), browser) {
 			continue // web_browser names another browser
 		}
-		script = strings.NewReplacer("PREFIX", q(prefix), "ADDRESS", q(address), "HASH", q(hash)).Replace(script)
+		script = strings.NewReplacer("OLDPREFIX", q(oldPrefix), "PREFIX", q(prefix), "ADDRESS", q(address), "HASH", q(hash)).Replace(script)
 		if out, err := exec.Command("osascript", "-e", script).Output(); err == nil && strings.TrimSpace(string(out)) == "found" {
 			return true
 		}
@@ -659,7 +660,7 @@ func (s *TService) stop(sink frameSink) {
 	libraryOnLukani.end()
 	s.listener.Close()
 	os.Remove(serviceSocketPath()) //nolint:errcheck
-	saveSelectTabsAtStop() // the Select tabs, with ticks not saved yet, for the next start (web_restore.go)
+	saveSelectTabsAtStop()         // the Select tabs, with ticks not saved yet, for the next start (web_restore.go)
 	for {
 		s.mu.Lock()
 		busy, jobStop := s.busy, s.jobStop
