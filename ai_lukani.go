@@ -52,7 +52,7 @@ var aiToolSetSetting string
 
 // TAICustomer orders work from the AIs on Lukani, over a connection of its own.
 type TAICustomer struct {
-	environment string // "desktop"; a test uses one of its own
+	environment string // lukani.DefaultWeb; a test uses one of its own
 
 	connecting sync.Mutex // one at a time connects or asks who stands ready
 	bus        *lukani.TBus

@@ -79,13 +79,13 @@ type TLukaniPoster struct {
 	bus         *lukani.TBus
 	answers     *lukani.TAnswers // the notifier's answers, to whichever notification awaits its own
 	agent       string           // bib-manager; a test uses one of its own (an agent has one connection)
-	environment string           // "desktop"; a test uses one of its own
+	environment string           // lukani.DefaultWeb; a test uses one of its own
 	notifier    string           // this Mac's notifier; a test uses one of its own
 	down        bool             // the last notification failed (logged once per outage)
 }
 
 // lukaniPoster is the service's connection to Lukani.
-var lukaniPoster = &TLukaniPoster{agent: lukaniAgent, environment: "desktop", notifier: notify.LocalNotifier()}
+var lukaniPoster = &TLukaniPoster{agent: lukaniAgent, environment: lukani.DefaultWeb, notifier: notify.LocalNotifier()}
 
 // The notice of the last question: its id, when it was asked, and "pending" (to be
 // posted, or posted and not yet declared shown), "shown", or "failed".

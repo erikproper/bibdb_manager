@@ -105,7 +105,7 @@ var reToolName = regexp.MustCompile(`\bbib_[a-z_]+[a-z]\b`)
 
 // TLibraryOnLukani is the offering of the library's tools, over a connection of its own.
 type TLibraryOnLukani struct {
-	environment string // "desktop"; a test uses one of its own
+	environment string // lukani.DefaultWeb; a test uses one of its own
 	agent       string // bib-manager; a test uses one of its own
 	carryOut    func(ctx context.Context, call tools.TCall) (string, error)
 

@@ -35,6 +35,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/erikproper/lukani/go/lukani"
 )
 
 const (
@@ -610,9 +612,9 @@ func runService() {
 		}
 		return s.web.URL() + "#" + tab
 	}
-	aiCustomer = &TAICustomer{environment: "desktop"} // only the service orders from the AIs on Lukani
+	aiCustomer = &TAICustomer{environment: lukani.DefaultWeb} // only the service orders from the AIs on Lukani
 	go followAIWorkers()
-	libraryOnLukani = &TLibraryOnLukani{environment: "desktop", agent: lukaniAgent, carryOut: s.answerLukani}
+	libraryOnLukani = &TLibraryOnLukani{environment: lukani.DefaultWeb, agent: lukaniAgent, carryOut: s.answerLukani}
 	go keepLibraryOnLukani()
 	s.web.start()
 	go s.loadAtStart()

@@ -261,7 +261,7 @@ func draftDirectly(m drafting.TEmail) (string, error) {
 }
 
 // mailEnvironment is where on Lukani the agent for e-mails is; a test uses one of its own.
-var mailEnvironment = "desktop"
+var mailEnvironment = lukani.DefaultWeb
 
 // withMailAgent runs f with the way through Lukani.
 func withMailAgent(f func(*drafting.TViaLukani) error) error {
