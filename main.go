@@ -3189,6 +3189,9 @@ func runWatchORCID(w TWatchEntry, label string) {
 		works := getORCIDWorks(orcid)
 		seenDOI := map[string]bool{}
 		for wi, work := range works {
+			if wi%25 == 0 && len(works) > 25 { // so that a long list does not look stuck
+				emit(TMessage{Kind: "progress", Text: fmt.Sprintf("ORCID %s: work %d of %d", orcid, wi+1, len(works)), Live: true})
+			}
 			for _, doi := range work.DOIs {
 				if Library.QuitWasRequested() {
 					return

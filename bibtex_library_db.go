@@ -887,6 +887,15 @@ func doiHasSupersededRecord(doi string) bool {
 	return count > 0
 }
 
+// ensureDOILookupIndexes lets entryExistsWithDOI and doiHasSupersededRecord find a DOI
+// without reading every field value: about a second each before, for each DOI of an
+// author's ORCID works in the DBLP update (v30.417, Erik 2026-12-21: 53 of 67 seemed
+// stuck). Partial indexes on lower(value), as those queries have it.
+func ensureDOILookupIndexes() {
+	tryCreateTableIfNeeded(`CREATE INDEX IF NOT EXISTS bib_entries_doi_lower ON bib_entries(lower(value)) WHERE field = 'doi'`)
+	tryCreateTableIfNeeded(`CREATE INDEX IF NOT EXISTS superseded_doi_lower ON superseded_field_values(lower(value)) WHERE field = 'doi'`)
+}
+
 // --- entry_doi_aliases table ---
 
 func ensureEntryDoiAliasesTableExists() {

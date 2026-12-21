@@ -131,6 +131,7 @@ func connectToDatabase() {
 	ensureSourceContributorSignaturesTableExists()
 	ensureSupersededFieldValuesTableExists()
 	ensureEntryDoiAliasesTableExists()
+	ensureDOILookupIndexes()
 	ensureEntryWarningsTableExists()
 	ensureDeletedEntriesTableExists()
 	ensureConfigTableExists()
@@ -356,6 +357,7 @@ func reopenDb(path string) {
 	ensureSourceContributorSignaturesTableExists()
 	ensureSupersededFieldValuesTableExists()
 	ensureEntryDoiAliasesTableExists()
+	ensureDOILookupIndexes()
 	ensureConfigTableExists()
 	if tablesRenamed {
 		requireVersion(renamedTablesVersion)
