@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -67,5 +68,42 @@ func TestBiberMonth(t *testing.T) {
 		if got := applyBiberMode("month", in); got != want {
 			t.Errorf("month %q = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A legacy bib.config (from bib.cfg) with a .map file: the .map becomes the .keys file,
+// and the mode is follow, so Select and sync take it (Erik, 2026-12-21: the ISE book).
+func TestLegacyMapGivesFollowMode(t *testing.T) {
+	t.Chdir(t.TempDir())
+	os.WriteFile("bib.config", []byte(`{"file_name": "main", "biber_mode": true}`), 0o644) //nolint:errcheck
+	os.WriteFile("main.map", []byte("x EP-2024-01-01-00-00-00\n"), 0o644)                  //nolint:errcheck
+	cfg, ok := readBibGetConfig()
+	if !ok || cfg.Mode != "follow" || cfg.FileNames != "main" {
+		t.Fatalf("ok %v, mode %q, file_names %q", ok, cfg.Mode, cfg.FileNames)
+	}
+	if FileExists("main.map") || !FileExists("main.keys") {
+		t.Errorf("main.map was not renamed to main.keys")
+	}
+	files, err := selectFiles("")
+	if err != nil || len(files) != 1 || files[0].Name != "main" {
+		t.Errorf("selectFiles: %v, %v", files, err)
+	}
+
+	// An agent's sync of a bib.config without a mode (not read by a sync yet): follow too.
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "bib.config"), []byte(`{"file_names": "main"}`), 0o644)    //nolint:errcheck
+	os.WriteFile(filepath.Join(dir, "main.keys"), []byte("x;EP-2024-01-01-00-00-00\n"), 0o644) //nolint:errcheck
+	if name, err := agentSyncFile(dir, ""); err != nil || name != "main" {
+		t.Errorf("agentSyncFile: %q, %v", name, err)
+	}
+
+	// Without a .keys file, a new bib.config is still harvest, and Select says why not.
+	t.Chdir(t.TempDir())
+	os.WriteFile("bib.config", []byte(`{"file_names": "paper"}`), 0o644) //nolint:errcheck
+	if cfg, _ := readBibGetConfig(); cfg.Mode != "harvest" {
+		t.Errorf("without .keys: mode %q", cfg.Mode)
+	}
+	if _, err := selectFiles(""); err == nil || !strings.Contains(err.Error(), `paper (mode "harvest")`) {
+		t.Errorf("selectFiles without .keys: %v", err)
 	}
 }

@@ -107,6 +107,7 @@ func selectFiles(only string) ([]TSelectFile, error) {
 		names = base.FileName
 	}
 	var files []TSelectFile
+	var skipped []string // the files in a mode without a .keys file
 	found := false
 	for _, name := range strings.Split(names, ";") {
 		name = strings.TrimSpace(name)
@@ -125,6 +126,7 @@ func selectFiles(only string) ([]TSelectFile, error) {
 			if only != "" {
 				return nil, fmt.Errorf("%s is synced in mode %q, which has no .keys file", name, cfg.Mode)
 			}
+			skipped = append(skipped, fmt.Sprintf("%s (mode %q)", name, cfg.Mode))
 			continue
 		}
 		files = append(files, TSelectFile{Dir: dir, Name: name, KeyMapping: cfg.KeyMapping})
@@ -133,7 +135,10 @@ func selectFiles(only string) ([]TSelectFile, error) {
 		return nil, fmt.Errorf("%s is not among the file_names in bib.config (%s)", only, names)
 	}
 	if len(files) == 0 {
-		return nil, fmt.Errorf("bib.config names no file with a .keys file (modes pull, follow and subset)")
+		if len(skipped) > 0 {
+			return nil, fmt.Errorf("bib.config has no file in a mode with a .keys file (pull, follow or subset): %s; set its \"mode\" in bib.config to \"follow\" when the library is to fill it", strings.Join(skipped, ", "))
+		}
+		return nil, fmt.Errorf("bib.config names no bib file (file_names)")
 	}
 	return files, nil
 }

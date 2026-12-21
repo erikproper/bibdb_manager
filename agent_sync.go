@@ -82,8 +82,7 @@ func agentSyncFile(folder, name string) (string, error) {
 		if err := json.Unmarshal(data, &c); err != nil {
 			return "", "", fmt.Errorf("cannot read %s: %v", filepath.Base(path), err)
 		}
-		mode = "harvest" // what a sync takes when none is given (readBibGetConfig, readFileConfig)
-		if c.Mode != nil {
+		if c.Mode != nil { // none given: decided below, as defaultSyncMode does
 			mode = *c.Mode
 		}
 		return strings.Trim(c.FileNames+";"+c.FileName, ";"), mode, nil
@@ -116,14 +115,20 @@ func agentSyncFile(folder, name string) (string, error) {
 	}
 	if name+ConfigFileExtension != "bib.config" {
 		switch _, own, err := read(filepath.Join(folder, name+ConfigFileExtension)); {
-		case err == nil:
+		case err == nil: // without a mode of its own: decided below, as readFileConfig does
 			mode = own
 		case !os.IsNotExist(err):
 			return "", fmt.Errorf("sync: %v", err)
 		}
 	}
+	if mode == "" { // as a sync takes it (defaultSyncMode): follow with a .keys (or legacy .map) file
+		mode = "harvest"
+		if FileExists(filepath.Join(folder, name+KeysFileExtension)) || FileExists(filepath.Join(folder, name+".map")) {
+			mode = "follow"
+		}
+	}
 	switch mode {
-	case "", "pull", "follow":
+	case "pull", "follow":
 		return name, nil
 	}
 	return "", fmt.Errorf("sync: %s%s is in %s mode, in which a sync can change the library: an agent may not do that. Ask your user to sync it, with Sync in the Select tab of the bib manager's web UI, or with -sync in the folder", name, BibFileExtension, mode)

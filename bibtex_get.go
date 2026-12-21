@@ -118,6 +118,46 @@ func migrateRawConfigFileNames(rawMap map[string]json.RawMessage) bool {
 	return true
 }
 
+// configFileNames gives the names in a raw bib.config's file_names.
+func configFileNames(rawMap map[string]json.RawMessage) []string {
+	var names string
+	json.Unmarshal(rawMap["file_names"], &names)
+	result := []string{}
+	for _, name := range strings.Split(names, ";") {
+		if name = strings.TrimSpace(name); name != "" {
+			result = append(result, name)
+		}
+	}
+	return result
+}
+
+// migrateLegacyMapFiles renames each named file's legacy <name>.map to <name>.keys
+// (when there is no .keys file yet), and tells whether it did.
+func migrateLegacyMapFiles(rawMap map[string]json.RawMessage) bool {
+	migrated := false
+	for _, name := range configFileNames(rawMap) {
+		mapPath := name + ".map"
+		if FileExists(mapPath) && !FileExists(name+KeysFileExtension) {
+			if err := os.Rename(mapPath, name+KeysFileExtension); err == nil {
+				messagef("Migrated %s → %s\n", mapPath, name+KeysFileExtension)
+				migrated = true
+			}
+		}
+	}
+	return migrated
+}
+
+// defaultSyncMode is the mode of a bib.config without one: follow when one of its
+// files has a .keys file (its entries come from the library), harvest otherwise.
+func defaultSyncMode(rawMap map[string]json.RawMessage) string {
+	for _, name := range configFileNames(rawMap) {
+		if FileExists(name + KeysFileExtension) {
+			return "follow"
+		}
+	}
+	return "harvest"
+}
+
 // readBibGetConfig reads bib.config from the current working directory.
 // Migrates "file_name" → "file_names" on first use (writes back the updated file).
 // Fields absent from the JSON keep their defaults: include_doi=true,
@@ -146,13 +186,23 @@ func readBibGetConfig() (TBibGetConfig, bool) {
 		needsWriteBack = true
 	}
 
+	// A paper's legacy <name>.map is its .keys file, and a paper with a .keys file
+	// takes its entries from the library: follow mode, never harvest (which reads
+	// the paper's bib file into the library). Erik, 2026-12-21: the ISE book.
+	if migrateLegacyMapFiles(rawMap) {
+		needsWriteBack = true
+	}
+	if _, present := rawMap["mode"]; !present {
+		rawMap["mode"] = json.RawMessage(`"` + defaultSyncMode(rawMap) + `"`)
+		needsWriteBack = true
+	}
+
 	// Seed all absent option fields so bib.config is fully self-documenting.
 	// Per-file .config files inherit these and only need to specify overrides.
 	for _, opt := range []struct {
 		key string
 		val json.RawMessage
 	}{
-		{"mode", json.RawMessage(`"harvest"`)},
 		{"key_mapping", json.RawMessage(`true`)},
 		{"include_doi", json.RawMessage(`true`)},
 		{"include_isbn", json.RawMessage(`true`)},
@@ -362,7 +412,7 @@ func bootstrapKeysFromBib(fileName string) []TBibGetPair {
 // modified is true when a bare-key line was found (requiring a write-back).
 // A canonical key under two local keys is kept under both (two citations of one entry,
 // e.g. after a merge; Erik, 2026-12-08): only a line repeated exactly goes.
-// Migration from the legacy .map extension is handled externally by bib.sync.
+// A legacy .map file is renamed to .keys when bib.config is read (migrateLegacyMapFiles).
 func readKeysFile(fileName string) (pairs []TBibGetPair, modified bool, ok bool) {
 	keysPath := fileName + KeysFileExtension
 
@@ -1803,7 +1853,8 @@ func enforceInfoPolicy(cfg TBibGetConfig) TBibGetConfig {
 }
 
 // readFileConfig reads the per-file sync config for a single bib file and overlays
-// it on baseCfg. If the file exists but has no "mode" key, "harvest" is written back.
+// it on baseCfg. If the file exists but has no "mode" key, one is written back
+// (follow with a .keys file, harvest without).
 // If the file does not exist, baseCfg is returned with mode defaulting to "pull".
 func readFileConfig(baseCfg TBibGetConfig, name, baseDir string) (TBibGetConfig, bool) {
 	cfgPath := filepath.Join(baseDir, name+ConfigFileExtension)
@@ -1842,10 +1893,14 @@ func readFileConfig(baseCfg TBibGetConfig, name, baseDir string) (TBibGetConfig,
 
 	needsWriteBack := false
 
-	// Write "mode": "harvest" back when absent (inherits bib.config default).
+	// Write the mode back when absent: follow for a file with a .keys file, harvest
+	// otherwise (as in bib.config, defaultSyncMode).
 	if _, hasMode := rawMap["mode"]; !hasMode {
 		cfg.Mode = "harvest"
-		rawMap["mode"] = json.RawMessage(`"harvest"`)
+		if FileExists(filepath.Join(baseDir, name+KeysFileExtension)) {
+			cfg.Mode = "follow"
+		}
+		rawMap["mode"] = json.RawMessage(`"` + cfg.Mode + `"`)
 		needsWriteBack = true
 	}
 
