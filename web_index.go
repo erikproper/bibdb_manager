@@ -63,6 +63,11 @@ var (
 // webIndexFor returns the index: the current one (onlyIfMissing), or one
 // rebuilt when the database changed since the current one was built.
 func webIndexFor(onlyIfMissing bool) (*TWebIndex, error) {
+	// A page takes the index there is, without waiting for one being rebuilt (Erik,
+	// 2026-12-22: after a DBLP update, the 16 s rebuild kept every tab from answering).
+	if cur := webIndexCurrent.Load(); onlyIfMissing && cur != nil {
+		return cur, nil
+	}
 	webIndexBuild.Lock()
 	defer webIndexBuild.Unlock()
 	fp := databaseFingerprint()
