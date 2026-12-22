@@ -73,6 +73,10 @@ type TBibTeXFolders struct {
 	// "jstor": {"url": "https://www.jstor.org/stable/pdf/$.pdf", "browser": "Firefox",
 	// "noauto": true}. Added to (and may override) the built-in ones (builtinEprintPDF).
 	EprintPDF map[string]TEprintPDF `json:"eprint_pdf,omitempty"`
+	// Plugins are programs of their own with buttons in the Tasks tab (plugins.go), e.g.
+	// {"name": "reposiTUm", "program": "~/go/bin/repositum_sync", "tasks":
+	// [{"label": "Propose", "args": ["-base", "{base}", "-submit"]}]}.
+	Plugins []TPlugin `json:"plugins,omitempty"`
 	// Colours are the web UI's colours (Erik, 2026-11-26), by daylight and by night
 	// (the OS's dark mode): name → CSS colour; see colours.go. Written with the
 	// defaults when absent.
@@ -303,6 +307,7 @@ func loadBibTeXFolders(settingsPath string) {
 		}
 	}
 	eprintPDF = f.EprintPDF
+	plugins = f.Plugins
 	if f.Colours == nil {
 		f.Colours = defaultColours()
 		needsWrite = true

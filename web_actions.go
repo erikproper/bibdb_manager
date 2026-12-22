@@ -344,9 +344,17 @@ func (w *TWebUI) handleActions(rw http.ResponseWriter, r *http.Request) {
 		Action string   `json:"action"`
 		Given  []string `json:"given"` // the action's arguments
 		From   string   `json:"from"`  // "tasks": a button of the Tasks tab
+		Plugin string   `json:"plugin"`
+		Task   string   `json:"task"`
 	}
 	json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) //nolint:errcheck
 	switch action {
+	case "plugin": // {plugin, task}: a plugin's button (plugins.go)
+		if err := startPluginTask(req.Plugin, req.Task, "Tasks tab"); err != nil {
+			http.Error(rw, err.Error(), http.StatusConflict)
+			return
+		}
+		rw.WriteHeader(http.StatusAccepted)
 	case "start":
 		a, ok := webActions[req.Action]
 		if !ok {

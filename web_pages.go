@@ -377,7 +377,10 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
         <button class="plain" data-action="derive_short_forms" title="Derive the short forms DBLP uses for journals, series and publishers that we map to an explicit form (for &quot;shorten&quot; in follow mode; a curated short form goes first)">Short forms</button>
         <button class="plain" id="dblplookup" title="Find an entry in the local DBLP cache, and add it to the library">Lookup</button></div>
     </div>
-    <div class="card"><h2>Other</h2><div class="actbtns">
+{{range .Plugins}}    <div class="card"><h2>{{.Name}} <span class="muted" style="font-size:12px">(plugin)</span></h2><div class="actbtns">
+{{$p := .Name}}{{range .Tasks}}        <button class="plain" data-plugin="{{$p}}" data-task="{{.Label}}" title="{{.Title}}">{{.Label}}</button>
+{{end}}    </div></div>
+{{end}}    <div class="card"><h2>Other</h2><div class="actbtns">
         <button class="plain" data-action="entry_actions" title="Run the group assignment rules (entry_actions)">Entry actions</button>
         <button class="plain" data-action="audit" title="Report mapping rows that never apply">Audit mappings</button>
         <button class="plain" data-action="push" title="Push the changes of this machine to the shared DB folder now">Push</button></div>
@@ -1356,6 +1359,13 @@ for (const b of document.querySelectorAll("[data-action]")) b.onclick = async ()
   } catch (e) { lost(e); }
   showTab("activity");
   setTimeout(loadActions, 300);
+};
+for (const b of document.querySelectorAll("[data-plugin]")) b.onclick = async () => {
+  try {
+    const r = await fetch(BASE + "/api/actions/plugin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plugin: b.dataset.plugin, task: b.dataset.task }) });
+    if (!r.ok) { alert(await r.text()); return; }
+  } catch (e) { lost(e); }
+  showTab("activity");
 };
 // ---- Search DBLP: the local DBLP store, only what a search finds (it is not in memory).
 // 200 at a time, "Show more" for the next; ticks are queued (dblpAdds) and turn green ----
