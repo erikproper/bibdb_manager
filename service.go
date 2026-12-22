@@ -615,7 +615,10 @@ func runService() {
 	}
 	aiCustomer = &TAICustomer{environment: lukani.DefaultWeb} // only the service orders from the AIs on Lukani
 	go followAIWorkers()
-	libraryOnLukani = &TLibraryOnLukani{environment: lukani.DefaultWeb, agent: lukaniAgent, carryOut: s.answerLukani}
+	// The tools stand ready under a name per machine (bib-manager-pro1): two machines'
+	// services under one name clashed, the one going away clearing the other's promise
+	// (2026-12-22). Plain bib-manager stays the producer of postings (lukaniAgent).
+	libraryOnLukani = &TLibraryOnLukani{environment: lukani.DefaultWeb, agent: lukani.LocalName(lukaniAgent), carryOut: s.answerLukani}
 	go keepLibraryOnLukani()
 	s.web.start()
 	go s.loadAtStart()
