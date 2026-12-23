@@ -360,6 +360,15 @@ func (w *TWebUI) handleActions(rw http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		if _, t, _ := pluginTask(req.Plugin, req.Task); t.Move != nil { // the manager moves the entry itself
+			v, err := pluginMove(req.Plugin, req.Task, req.Key, groups, value)
+			if err != nil {
+				http.Error(rw, err.Error(), http.StatusConflict)
+				return
+			}
+			w.answerSave(rw, v)
+			return
+		}
 		if err := startPluginTask(req.Plugin, req.Task, req.Key, groups, value, from); err != nil {
 			http.Error(rw, err.Error(), http.StatusConflict)
 			return

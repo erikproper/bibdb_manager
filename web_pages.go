@@ -3310,7 +3310,10 @@ document.addEventListener("click", async (e) => {
     try {
       const r = await fetch(BASE + "/api/actions/plugin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plugin: el.dataset.plugin, task: el.dataset.task, key: el.dataset.pkey }) });
       if (!r.ok) { toast(await r.text()); el.disabled = false; return; }
-      toast(el.dataset.task + ": started; see the Activity tab");
+      if (r.status === 202) { toast(el.dataset.task + ": started; see the Activity tab"); return; }
+      const d = await awaitSave(await r.json(), () => {}); // a move between groups, done by the manager
+      toast(d.message || (d.ok ? "Done." : "Not done."));
+      if (d.ok) openEntry(el.dataset.pkey); else el.disabled = false; // shown afresh, in its new group
     } catch (err) { lost(err); el.disabled = false; }
     return;
   }

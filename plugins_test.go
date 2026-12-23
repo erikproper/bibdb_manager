@@ -152,3 +152,28 @@ func TestPluginFields(t *testing.T) {
 		t.Errorf("with a value: %+v", got)
 	}
 }
+
+// A task with a move is done by the manager: an edit that leaves one group and joins
+// another, only for an entry in the group it leaves; never a run of the plugin's program.
+func TestPluginTaskMove(t *testing.T) {
+	saved := plugins
+	defer func() { plugins = saved }()
+	plugins = []TPlugin{{Name: "Repo", Program: "/bin/false", Tasks: []TPluginTask{
+		{Label: "Submitted", Groups: []string{"to-add"}, Move: &TPluginMove{From: "to-add", To: "submitted"}},
+	}}}
+	value := func(string) string { return "" }
+	v, err := pluginMove("Repo", "Submitted", "k1", []string{"to-add", "mine"}, value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.cmds) != 1 || v.cmds[0][0] != "-edit_entry" || v.cmds[0][1] != "k1" ||
+		!strings.Contains(v.cmds[0][2], `"join":["submitted"]`) || !strings.Contains(v.cmds[0][2], `"leave":["to-add"]`) {
+		t.Errorf("save: %q", v.cmds)
+	}
+	if _, err := pluginMove("Repo", "Submitted", "k1", []string{"mine"}, value); err == nil {
+		t.Error("moved an entry not in the group")
+	}
+	if err := startPluginTask("Repo", "Submitted", "k1", []string{"to-add"}, value, "test"); err == nil {
+		t.Error("ran the program for a move")
+	}
+}

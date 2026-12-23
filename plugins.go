@@ -138,6 +138,16 @@ type TPluginTask struct {
 	// Needs are what an entry must have for it: per field, how many values (keywords:
 	// how many keywords; another field: 1 when it is filled in).
 	Needs map[string]int `json:"needs,omitempty"`
+	// Move makes it a task the manager does itself, without the plugin's program: the
+	// entry moves from one group to another (Erik, 2026-12-23: "Submitted", from
+	// repositum-add to repositum-submitted, pressed by the person once the e-mail is sent).
+	Move *TPluginMove `json:"move,omitempty"`
+}
+
+// TPluginMove is a move of an entry between groups.
+type TPluginMove struct {
+	From string `json:"from"`
+	To   string `json:"to"`
 }
 
 // missing says what an entry lacks of the task's needs ("" when nothing); value gives the
@@ -252,18 +262,12 @@ func pluginCommand(p TPlugin, t TPluginTask, key string) (string, []string) {
 // startPluginTask runs a plugin's task, its output going to a record in the Activity tab. A
 // task on entries is given the entry's key, groups and fields (value); another one none.
 func startPluginTask(plugin, task, key string, groups []string, value func(field string) string, from string) error {
-	p, t, ok := pluginTask(plugin, task)
-	switch {
-	case !ok:
-		return fmt.Errorf("no plugin task %q of %q in the settings", task, plugin)
-	case t.OnEntries() && key == "":
-		return fmt.Errorf("%s: %s is a task on an entry", plugin, task)
-	case !t.OnEntries() && key != "":
-		return fmt.Errorf("%s: %s is not a task on an entry", plugin, task)
-	case t.OnEntries() && !slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }):
-		return fmt.Errorf("%s: %s is for the entries in %s; %s is in none of them", plugin, task, strings.Join(t.Groups, ", "), key)
-	case t.OnEntries() && t.missing(value) != "":
-		return fmt.Errorf("%s: %s %s", plugin, task, t.missing(value))
+	p, t, err := checkPluginTask(plugin, task, key, groups, value)
+	if err != nil {
+		return err
+	}
+	if t.Move != nil {
+		return fmt.Errorf("%s: %s moves the entry: the manager does it (pluginMove)", plugin, task)
 	}
 	id, title := plugin+"/"+task, plugin+": "+task
 	if key != "" {
@@ -310,6 +314,49 @@ func startPluginTask(plugin, task, key string, groups []string, value func(field
 		job.finish(code)
 	}()
 	return nil
+}
+
+// pluginMove is the save that moves the entry for a plugin's task with a move: an edit, as
+// the person's own (the rules keep groups set in the same edit).
+func pluginMove(plugin, task, key string, groups []string, value func(field string) string) (*TWebSave, error) {
+	_, t, err := checkPluginTask(plugin, task, key, groups, value)
+	switch {
+	case err != nil:
+		return nil, err
+	case t.Move == nil:
+		return nil, fmt.Errorf("%s: %s is not a move", plugin, task)
+	case !slices.Contains(groups, t.Move.From):
+		return nil, fmt.Errorf("%s: %s: %s is not in %s", plugin, task, key, t.Move.From)
+	}
+	edit, _ := json.Marshal(map[string]any{"set": map[string]string{}, "join": []string{t.Move.To}, "leave": []string{t.Move.From},
+		"source": "plugin " + plugin + ": " + task})
+	cwd, _ := os.Getwd()
+	return &TWebSave{cmds: [][]string{{"-edit_entry", key, string(edit)}}, dir: cwd, out: &collectSink{}, from: "plugin " + plugin,
+		outcome: func(codes []int) (bool, string) {
+			if len(codes) == 1 && codes[0] == 0 {
+				return true, fmt.Sprintf("%s: moved from %s to %s.", task, t.Move.From, t.Move.To)
+			}
+			return false, "Not moved: see the task's report in the Activity tab."
+		}}, nil
+}
+
+// checkPluginTask finds the plugin's task and checks that it may run, on the entry key (with
+// these groups and fields) for a task on entries.
+func checkPluginTask(plugin, task, key string, groups []string, value func(field string) string) (TPlugin, TPluginTask, error) {
+	p, t, ok := pluginTask(plugin, task)
+	switch {
+	case !ok:
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("no plugin task %q of %q in the settings", task, plugin)
+	case t.OnEntries() && key == "":
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is a task on an entry", plugin, task)
+	case !t.OnEntries() && key != "":
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is not a task on an entry", plugin, task)
+	case t.OnEntries() && !slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }):
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is for the entries in %s; %s is in none of them", plugin, task, strings.Join(t.Groups, ", "), key)
+	case t.OnEntries() && t.missing(value) != "":
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s %s", plugin, task, t.missing(value))
+	}
+	return p, t, nil
 }
 
 // copyLines hands what r gives to write, line by line.
