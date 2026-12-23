@@ -113,6 +113,11 @@ const (
 )
 
 // AddRequiredEntryFields marks fields as required (must-not-be-empty) for the given entry type.
+
+// EventFields are biblatex's fields of a conference's event: its title, its place (venue;
+// address is the publisher's) and its dates (eventdate, ISO 8601; Erik, 2026-12-23).
+var EventFields = []string{"eventtitle", "venue", "eventdate"}
+
 func AddRequiredEntryFields(entry string, fields ...string) {
 	if _, exists := BibTeXRequiredEntryFields[entry]; !exists {
 		BibTeXRequiredEntryFields[entry] = TStringSetNew()
@@ -205,6 +210,12 @@ func init() {
 		"organization", "publisher", "issn", "isbn")
 	AddAllowedEntryFields(
 		"techreport", "institution", "type", "number", "address", "issn", "isbn")
+	// The event of a conference, as biblatex has it (Erik, 2026-12-23): its title, its place
+	// (venue; address is the publisher's) and its dates (eventdate, ISO 8601: 2026-05-19 or
+	// 2026-05-19/2026-05-21). Kept on the proceedings, taken by their papers; not written to
+	// a bib file until biblatex output.
+	AddAllowedEntryFields("proceedings", EventFields...)
+	AddAllowedEntryFields("inproceedings", EventFields...)
 	AddAllowedEntryFields(
 		"unpublished")
 	AddAllowedEntryFields(
@@ -271,6 +282,7 @@ func init() {
 
 	BibTeXMustInheritFields.Add("booktitle", "year", "editor", "publisher", "volume", "number", "series",
 		"address", "month", "edition", "issn", "isbn", "address", "type", "organization")
+	BibTeXMustInheritFields.Add(EventFields...)
 	BibTeXMayInheritFields.Add("doi", "url")
 	BibTeXInheritableFields.Unite(BibTeXMustInheritFields).Unite(BibTeXMayInheritFields)
 	// Consistency checks:
