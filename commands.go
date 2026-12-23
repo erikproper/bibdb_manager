@@ -597,6 +597,12 @@ func init() {
 			run:      func(args []string) { decideKeywordsCommand("dismiss", args) },
 		},
 		{
+			name:     "lower_keywords",
+			kind:     commandWrite,
+			selected: func() bool { return cmdLowerKeywords },
+			run:      func(args []string) { doLowerKeywords() },
+		},
+		{
 			name:     "keep_keywords",
 			kind:     commandWrite,
 			selected: func() bool { return cmdKeepKeywords },

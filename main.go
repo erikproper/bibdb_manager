@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.429"
+const AppVersion = "30.430"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4324,6 +4324,7 @@ var (
 	cmdAddKeywords              bool
 	cmdDismissKeywords          bool
 	cmdKeepKeywords             bool
+	cmdLowerKeywords            bool
 	cmdCheckDOIs                bool
 	cmdCheckURLs                bool
 	cmdEditEntry                bool
@@ -4495,6 +4496,7 @@ func main() {
 	flag.BoolVar(&cmdDismissAbstract, "dismiss_abstract", false, "drop one of an entry's other abstracts, or all: -dismiss_abstract <key> <md5|all>")
 	flag.BoolVar(&cmdUseKeywords, "use_keywords", false, "make other keywords of an entry its keywords: -use_keywords <key> <set key> (the old ones are kept as a candidate)")
 	flag.BoolVar(&cmdAddKeywords, "add_keywords", false, "add other keywords of an entry to its keywords: -add_keywords <key> <set key>")
+	flag.BoolVar(&cmdLowerKeywords, "lower_keywords", false, "put the keywords of every entry in lower case (acronyms and names with inner capitals kept)")
 	flag.BoolVar(&cmdKeepKeywords, "keep_keywords", false, "keep keywords found for an entry as a candidate: -keep_keywords <key> <source> <keywords>")
 	flag.BoolVar(&cmdDismissKeywords, "dismiss_keywords", false, "drop other keywords of an entry, or all: -dismiss_keywords <key> <set key|all>")
 	flag.BoolVar(&cmdAddAbstract, "add_abstract", false, "set an entry's abstract from a file: -add_abstract <key> <file> (the old one is kept as a candidate)")

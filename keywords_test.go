@@ -8,10 +8,11 @@ import (
 
 func TestNormaliseKeywords(t *testing.T) {
 	for in, want := range map[string]string{
-		"Domain modeling;  digital\n twins, {LLM}":   "Domain modeling, digital twins, LLM",
+		"Domain modeling;  digital\n twins, {LLM}":   "domain modeling, digital twins, LLM",
+		"Digital Twins, DSS, SAP LeanIX, Human-Computer Interaction, K\\\"onig": "digital twins, DSS, SAP LeanIX, human-computer interaction, K\\\"onig",
 		"a, A, a.;, b · c":                           "a, b, c",
 		" , ; ":                                      "",
-		`Enterprise Architecture, enterprise-architecture`: "Enterprise Architecture",
+		`Enterprise Architecture, enterprise-architecture`: "enterprise architecture",
 	} {
 		if got := normaliseKeywords(in); got != want {
 			t.Errorf("normaliseKeywords(%q) = %q, want %q", in, got, want)
@@ -42,7 +43,7 @@ func TestResolveKeywords(t *testing.T) {
 		return n
 	}
 
-	if got := resolveKeywords("EP-1", "dblp", "b; a", ""); got != "b, a" {
+	if got := resolveKeywords("EP-1", "dblp", "B; a", ""); got != "b, a" {
 		t.Errorf("empty field: %q", got)
 	}
 	if got := resolveKeywords("EP-1", "dblp", "A", "b, a"); got != "b, a" || count("EP-1") != 0 {

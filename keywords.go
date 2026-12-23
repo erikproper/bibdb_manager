@@ -7,7 +7,8 @@
  *
  * Keywords (Erik, 2026-12-23): until v30.425 dropped on import. An entry's keywords are its
  * field "keywords", kept as "a, b, c" (normaliseKeywords): short, so among the fields, unlike
- * abstracts. An import that brings other keywords than the entry has does not replace them,
+ * abstracts. In lower case (Erik, 2026-12-23; v30.430): a capitalised word is lowered, an
+ * acronym or a name with inner capitals (DSS, LeanIX) is kept (lowerKeyword). An import that brings other keywords than the entry has does not replace them,
  * and is not a question: they are kept as a candidate (entry_keyword_candidates), to be
  * decided on in the entry's pop-up: use them, add them to the entry's, or drop them. Keywords
  * that the entry has already, all of them, are no candidate.
@@ -58,6 +59,7 @@ func splitKeywords(value string) []string {
 		if len(keyword) > 1 && strings.HasPrefix(keyword, "{") && strings.HasSuffix(keyword, "}") && strings.Count(keyword, "{") == 1 {
 			keyword = strings.TrimSpace(keyword[1 : len(keyword)-1])
 		}
+		keyword = lowerKeyword(keyword)
 		letters := keywordLetters(keyword)
 		if letters == "" || seen[letters] {
 			continue
@@ -66,6 +68,53 @@ func splitKeywords(value string) []string {
 		keywords = append(keywords, keyword)
 	}
 	return keywords
+}
+
+// lowerKeyword is a keyword in lower case: each word (and each part of a hyphenated one)
+// that is only capitalised, "Digital", is lowered; an acronym (DSS), a name with inner
+// capitals (LeanIX), and anything with TeX in it stay as they are.
+func lowerKeyword(keyword string) string {
+	words := strings.Split(keyword, " ")
+	for n, word := range words {
+		parts := strings.Split(word, "-")
+		for m, part := range parts {
+			runes := []rune(part)
+			if len(runes) > 0 && unicode.IsUpper(runes[0]) && !strings.ContainsFunc(string(runes[1:]), func(r rune) bool { return !unicode.IsLower(r) }) {
+				parts[m] = strings.ToLower(part)
+			}
+		}
+		words[n] = strings.Join(parts, "-")
+	}
+	return strings.Join(words, " ")
+}
+
+// doLowerKeywords puts the keywords of every entry as kept now (-lower_keywords; once, for
+// those kept before v30.430).
+func doLowerKeywords() {
+	if !openLibraryToUpdate() {
+		return
+	}
+	type tChange struct{ key, value string }
+	var changes []tChange
+	rows, err := bibQuery(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, KeywordsField)
+	if err != nil {
+		messagef("lower_keywords: %s\n", err)
+		endRun(1)
+	}
+	for rows.Next() {
+		var key, value string
+		if rows.Scan(&key, &value) == nil && normaliseKeywords(value) != value {
+			changes = append(changes, tChange{key, normaliseKeywords(value)})
+		}
+	}
+	rows.Close()
+	for _, c := range changes {
+		Library.SetEntryFieldValue(c.key, KeywordsField, c.value)
+	}
+	if len(changes) > 0 {
+		bibEntriesModified = true
+	}
+	messagef("Keywords put in lower case: %d entries\n", len(changes))
 }
 
 // normaliseKeywords is a value of keywords as kept: "a, b, c".
