@@ -232,3 +232,54 @@ func TestPluginFieldParts(t *testing.T) {
 		t.Error("parts of another field")
 	}
 }
+
+// A plugin asks through its output (a frame line) and reads the answer on its stdin: the
+// question is the job's open one, as bib.sync's are; Stop ends it, as the answer "q".
+func TestPluginDialogue(t *testing.T) {
+	saved := plugins
+	defer func() { plugins = saved }()
+	ask := `echo '@bibdb {"t":"question","q":{"kind":"choice","text":"Which?","options":[{"key":"1","label":"one"},{"key":"q","label":"stop"}]}}'; printf "got "; head -n 1; `
+	plugins = []TPlugin{{Name: "Ask", Program: "/bin/sh", Tasks: []TPluginTask{{Label: "Run", Args: []string{"-c", ask + ask}}}}}
+	if err := startPluginTask("Ask", "Run", "", nil, noFields, "test"); err != nil {
+		t.Fatal(err)
+	}
+	jobsMu.Lock()
+	job := jobs[len(jobs)-1]
+	jobsMu.Unlock()
+	open := func() *TQuestion {
+		for i := 0; i < 50 && job.openQuestion() == nil; i++ {
+			time.Sleep(50 * time.Millisecond)
+		}
+		return job.openQuestion()
+	}
+	q := open()
+	if q == nil || q.Text != "Which?" {
+		t.Fatalf("question %+v", q)
+	}
+	if _, _, err := job.takeAnswer(TAnswer{Question: q.ID, Choice: "2"}); err == nil {
+		t.Errorf("an answer not offered was taken")
+	}
+	_, reply, err := job.takeAnswer(TAnswer{Question: q.ID, Choice: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply(TAnswer{Question: q.ID, Choice: "1"})
+	if q = open(); q == nil {
+		t.Fatal("no second question")
+	}
+	job.mu.Lock()
+	halt := job.halt
+	job.mu.Unlock()
+	halt()
+	for i := 0; i < 50 && job.currentStatus().State == jobRunning; i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if s := job.currentStatus().State; s != jobStopped {
+		t.Errorf("state %q after Stop", s)
+	}
+	lines, _, _ := job.log.since(0)
+	got := strings.Join(lines, "")
+	if !strings.Contains(got, `got {"question":"`+"q") || !strings.Contains(got, `"choice":"1"`) || !strings.Contains(got, `"choice":"q"`) || strings.Contains(got, "@bibdb") {
+		t.Errorf("output %q", got)
+	}
+}

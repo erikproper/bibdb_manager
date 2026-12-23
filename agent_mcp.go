@@ -431,7 +431,7 @@ func handleMCP(msg mcpMessage) (any, *mcpError) {
 // mcpCallTool runs a tool: its agent call, the answer as text (JSON).
 func mcpCallTool(name string, args json.RawMessage) map[string]any {
 	call, ok := strings.CutPrefix(name, "bib_")
-	if _, known := agentCalls[call]; !ok || !known {
+	if _, known := agentCalls[call]; !ok || !known || agentNotTools[call] {
 		return mcpToolResult("no tool "+name, true)
 	}
 	request, _ := json.Marshal(TAgentRequest{Call: call, Args: args, Client: mcpClient, Yes: cmdYes, Via: mcpVia()})

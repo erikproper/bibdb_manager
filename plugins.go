@@ -446,8 +446,11 @@ func startPluginTask(plugin, task, key string, groups []string, value func(field
 
 	program, args := pluginCommand(p, t, key)
 	cmd := exec.Command(program, args...)
-	cmd.Stdin = nil
-	out, err := cmd.StdoutPipe()
+	in, err := cmd.StdinPipe() // its answers
+	var out io.ReadCloser
+	if err == nil {
+		out, err = cmd.StdoutPipe()
+	}
 	if err == nil {
 		cmd.Stderr = cmd.Stdout // one stream, in order
 		err = cmd.Start()
@@ -459,13 +462,34 @@ func startPluginTask(plugin, task, key string, groups []string, value func(field
 		return fmt.Errorf("%s: %s cannot be started: %v", plugin, task, err)
 	}
 	job := newRecordJob(title, from+", plugin "+plugin, time.Now())
+	answers := &TPluginAnswers{in: in}
+	job.onAsk = func() { actionsTab.show(job) } // its question in the Dialogue tab
+	job.setReply(answers.send)
+	job.mu.Lock()
+	job.halt = func() { // as an answer "q", also when it asks nothing now
+		job.withdraw()
+		answers.send(TAnswer{Choice: "q"})
+		answers.close()
+	}
+	job.mu.Unlock()
 	go func() {
 		defer func() {
 			pluginRunsMu.Lock()
 			delete(pluginRuns, id)
 			pluginRunsMu.Unlock()
 		}()
-		copyLines(out, job.log.write)
+		copyLines(out, func(line string) {
+			if f, ok := pluginFrame(line); ok {
+				job.take(f)
+				if f.T == "question" {
+					job.log.write("QUESTION: " + f.Q.Text + "\n")
+					job.take(serviceFrame{T: "ask"})
+				}
+				return
+			}
+			job.log.write(line)
+		})
+		answers.close()
 		code := 0
 		if err := cmd.Wait(); err != nil {
 			code = 1
@@ -475,8 +499,62 @@ func startPluginTask(plugin, task, key string, groups []string, value func(field
 			job.log.write(fmt.Sprintf("\n%s ended: %v\n", program, err))
 		}
 		job.finish(code)
+		actionsTab.finishIf(job, code)
 	}()
 	return nil
+}
+
+// A plugin's dialogue (v30.446, ARCHITECTURE §15.11): a line of its output that starts with
+// pluginFramePrefix is a frame, as a job in the service sends it: {"t":"question","q":{…}}
+// (asked in the Dialogue tab, as bib.sync's questions are), {"t":"status","s":{…}}, or
+// {"t":"result","r":{…}}. Each answer goes to its stdin as one line of JSON (a TAnswer);
+// Stop sends the answer "q" and closes its stdin.
+const pluginFramePrefix = "@bibdb "
+
+// pluginFrame is the frame a line of a plugin's output is, if it is one.
+func pluginFrame(line string) (serviceFrame, bool) {
+	text, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), pluginFramePrefix)
+	if !ok {
+		return serviceFrame{}, false
+	}
+	var f serviceFrame
+	if json.Unmarshal([]byte(text), &f) != nil {
+		return serviceFrame{}, false
+	}
+	switch {
+	case f.T == "question" && f.Q != nil:
+		f.Q.PDF = "" // a plugin names no file for the service to open
+		return f, true
+	case f.T == "status" && f.S != nil, f.T == "result" && f.R != nil:
+		return f, true
+	}
+	return serviceFrame{}, false
+}
+
+// TPluginAnswers writes the answers to a plugin's run, until it is closed.
+type TPluginAnswers struct {
+	mu     sync.Mutex
+	in     io.WriteCloser
+	closed bool
+}
+
+func (a *TPluginAnswers) send(answer TAnswer) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.closed {
+		return
+	}
+	line, _ := json.Marshal(answer)
+	a.in.Write(append(line, '\n')) //nolint:errcheck // it ended: nothing to answer
+}
+
+func (a *TPluginAnswers) close() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.closed {
+		a.closed = true
+		a.in.Close() //nolint:errcheck
+	}
 }
 
 // pluginMove is the save that moves the entry for a plugin's task with a move: an edit, as

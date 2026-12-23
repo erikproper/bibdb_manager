@@ -78,7 +78,7 @@ var agentCallTitles = map[string]string{
 	"pdf_text": "Read the PDF text", "pdf": "Got the PDF", "propose": "Proposed changes", "propose_pdf": "Proposed a PDF", "propose_email": "Proposed an e-mail", "propose_contributor": "Proposed a change of contributors", "propose_relation": "Proposed a relation", "propose_alias": "Proposed moving an alias", "proposal": "Looked up a proposal",
 	"report_suspect": "Reported a suspected error", "suspects": "Looked up suspected errors",
 	"other_abstracts": "Listed entries with other abstracts", "abstract_sources": "Looked up abstract sources",
-	"add_entry": "Proposed a new entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer", "propose_merge": "Proposed a merge", "table": "Read a table", "propose_table_rows": "Proposed table rows", "report_app_problem": "Reported a problem with the app", "app_problems": "Read the problems with the app", "app_problem": "Settled a problem with the app", "select_keys": "Changed a paper's .keys file", "field_overrides": "Field overrides of a paper", "sync": "Synced a paper's bib file",
+	"add_entry": "Proposed a new entry", "check": "Checked an entry", "dblp": "Looked up DBLP", "wait": "Waited for an answer", "propose_merge": "Proposed a merge", "table": "Read a table", "propose_table_rows": "Proposed table rows", "report_app_problem": "Reported a problem with the app", "app_problems": "Read the problems with the app", "app_problem": "Settled a problem with the app", "select_keys": "Changed a paper's .keys file", "field_overrides": "Field overrides of a paper", "sync": "Synced a paper's bib file",
 }
 
 // recordAgentCall makes c an entry of the Activity tab (a finished task with its source)

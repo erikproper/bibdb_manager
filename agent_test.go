@@ -38,8 +38,13 @@ func TestMCPHandshake(t *testing.T) {
 		} `json:"result"`
 	}
 	json.Unmarshal([]byte(lines[1]), &list) //nolint:errcheck
-	if len(list.Result.Tools) != len(agentCalls) {
-		t.Errorf("tools: %d, calls: %d", len(list.Result.Tools), len(agentCalls))
+	if len(list.Result.Tools) != len(agentCalls)-len(agentNotTools) {
+		t.Errorf("tools: %d, calls: %d, of which no tool: %d", len(list.Result.Tools), len(agentCalls), len(agentNotTools))
+	}
+	for call := range agentNotTools {
+		if r := mcpCallTool("bib_"+call, nil); r["isError"] != true {
+			t.Errorf("bib_%s is an MCP tool: %v", call, r)
+		}
 	}
 	for _, tool := range list.Result.Tools {
 		if _, ok := agentCalls[strings.TrimPrefix(tool.Name, "bib_")]; !ok {

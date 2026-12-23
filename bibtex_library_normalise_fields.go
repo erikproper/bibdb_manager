@@ -590,6 +590,7 @@ func init() {
 	fieldNormalisers["langid"] = NormaliseLanguageID
 	fieldNormalisers[ToAppearField] = NormaliseToAppear
 	fieldNormalisers[PubStateField] = NormalisePubState
+	fieldNormalisers[BibLaTeXTypeField] = func(_ *TBibTeXLibrary, v string) string { return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "@"))) }
 	fieldNormalisers["number"] = NormaliseNumberValue
 	fieldNormalisers["organization"] = NormaliseLiteralString
 	fieldNormalisers["pages"] = NormalisePagesValue

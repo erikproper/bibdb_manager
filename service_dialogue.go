@@ -111,6 +111,7 @@ type TJob struct {
 	exit     int
 	reply    func(TAnswer) // gives an answer to the job
 	onAsk    func()        // the job asks something (a command line's job: bring it up)
+	halt     func()        // stops a job that runs beside the service's own (a plugin's run)
 	log      *TWebLog      // its own part of the service log (the Activity tab's report)
 	said     []string      // its last messages (whole lines; not progress), for a terminal it ran for
 }
@@ -427,7 +428,7 @@ func (j *TJob) finish(code int) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.endWait()
-	j.question, j.asked, j.reply = nil, false, nil
+	j.question, j.asked, j.reply, j.halt = nil, false, nil, nil
 	j.ended, j.exit = time.Now(), code
 	switch {
 	case j.stopping:
@@ -533,6 +534,11 @@ func (w *TWebUI) handleJob(rw http.ResponseWriter, r *http.Request) {
 			stop = nil
 		}
 		s.mu.Unlock()
+		if stop == nil { // a plugin's run: its own stop, until it ends
+			j.mu.Lock()
+			stop = j.halt
+			j.mu.Unlock()
+		}
 		if stop == nil {
 			http.Error(rw, "That job is not running", http.StatusConflict)
 			return

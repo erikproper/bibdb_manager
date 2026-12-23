@@ -104,6 +104,11 @@ const (
 	// (Erik, 2026-12-23): submitted (under review), forthcoming (to appear), inpress, …;
 	// empty: published. Kept, never exported (pubstate.go).
 	PubStateField = "pubstate"
+	// BibLaTeXTypeField is the entry's type in biblatex's terms, where it says more than the
+	// BibTeX type (Erik, 2026-12-23): a statute is @misc with legislation, a web page @misc
+	// with online. Set by harvests (zotero_sync) for biblatex output later; kept, never
+	// exported, not inherited.
+	BibLaTeXTypeField = "biblatex_entrytype"
 	TitleField          = "title"
 	GroupsField         = "groups"
 	JabrefFileField     = "file"
@@ -244,7 +249,7 @@ func init() {
 		DBLPField, "researchgate", "abstract", "keywords",
 		"eprinttype", "eprint", "langid",
 		"url", "urldate", "urloriginal", ShortURLField,
-		"withdrawn", ToAppearField, PubStateField)
+		"withdrawn", ToAppearField, PubStateField, BibLaTeXTypeField)
 
 	// Needed for what?? Legacy? Import??
 	//BibTeXImportFields.Unite(BibTeXAllowedFields)
