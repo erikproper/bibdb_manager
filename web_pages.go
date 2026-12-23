@@ -118,7 +118,7 @@ button.plain { background: transparent; color: var(--primary); border: 1px solid
 .egrid > .val { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .egrid > .val.more { grid-column: 2; }
 .egrid > .sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 2px 0; }
-.card.ref .refpdf { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
+.card.ref .refpdf { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 button.pdf { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--primary);
              border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
 
@@ -3145,8 +3145,7 @@ async function showSelectTicks(key) {
   line.className = "line";
   line.innerHTML = '<span class="label">Select</span>' + states.map((st, i) =>
     '<span class="selpick" data-sel="' + esc(st.id) + '" data-key="' + esc(st.key) + '">' + SearchView.prototype.tickHTML(st.state) + esc(labels[i]) + "</span>").join("");
-  const groups = $("mbody").querySelector(".line");
-  if (groups) groups.after(line); else $("mbody").prepend(line);
+  $("mbody").prepend(line); // above the citation
   for (const pick of line.querySelectorAll(".selpick")) pick.onclick = () => selPick(pick);
 }
 // A chain of pop-ups remembers the tab it was opened from (origin): from a Select
@@ -3496,14 +3495,8 @@ else showTab(location.hash.slice(1) || "search");
 {{define "peopletext"}}{{range $i, $p := .}}{{if $i}}; {{end}}<a href="#" data-author="{{$p.ID}}" data-name="{{tex $p.Name}}">{{tex $p.Name}}</a>{{end}}{{end}}
 
 {{define "entry"}}
-<div class="line"><button class="plain" data-edit="{{.Key}}" title="Edit this entry in an edit tab">Edit</button>
-  <button class="plain" data-mark="entries" data-key="{{.Key}}" title="Collect it for a merge (the tray at the bottom)">Mark for merge</button>
-  <button class="plain" data-mergenow="entries" disabled title="Compare and merge the marked entries (two or more)">Merge</button>
-  <button class="plain" data-start="check_entry" data-given="{{given .Key}}" title="Run the checks on this entry (in the Activity tab)">Check</button>
-  <span style="flex:1"></span>
-  <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
 <div class="card ref">{{if .Reference}}{{.Reference}}{{else}}<p class="muted">The reference (HTML) shows once the library is loaded or the running job is done (the busy light is then green); open the entry again then.</p>{{end}}
-{{if .HasPDF}}<div class="refpdf"><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)">Remove the PDF</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{else if .PDFSource}}<div class="refpdf"><span class="muted">No PDF yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}</div>
+{{if .HasPDF}}<div class="refpdf"><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{else if .PDFSource}}<div class="refpdf"><span class="muted">No PDF yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}</div>
 {{if .SplitOpen}}<div class="line"><span class="label">Papers</span><span class="muted">{{.SplitOpen}} without a PDF of their own</span><button class="plain" data-pdfsplit="{{.Key}}" title="Cut the papers' PDFs from this PDF: a page finder places what it can, and those are cut at once; the LLM of your choice, if any, places the rest: its proposal comes to the Dialogue tab, and applying it cuts them">Split the PDF</button></div>{{end}}
 {{if .Relations}}<div class="line"><span class="label">Versions</span><div>{{range .Relations}}<div style="margin:2px 0"><span class="muted">{{.Noun}}:</span> {{.Title}}{{if .Venue}}, <i>{{.Venue}}</i>{{end}}{{if .Year}}, {{.Year}}{{end}} <button class="plain" data-entry="{{.Key}}" title="Open {{.Key}}">Go there</button></div>{{end}}</div></div>{{end}}
 <div class="card bib">
@@ -3517,6 +3510,14 @@ else showTab(location.hash.slice(1) || "search");
   <div>}</div>
 </div>
 <div class="card"><div class="egrid">{{$k := .Key}}
+<span class="label">Entry</span><div class="val"><button class="plain" data-edit="{{.Key}}" title="Edit this entry in an edit tab">Edit</button>
+  <button class="plain" data-mark="entries" data-key="{{.Key}}" title="Collect it for a merge (the tray at the bottom)">Mark for merge</button>
+  <button class="plain" data-mergenow="entries" disabled title="Compare and merge the marked entries (two or more)">Merge</button>
+  <button class="plain" data-start="check_entry" data-given="{{given .Key}}" title="Run the checks on this entry (in the Activity tab)">Check</button>
+  <span style="flex:1"></span>
+  {{if .HasPDF}}<button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)">Remove the PDF</button>{{end}}
+  <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
+<div class="sep"></div>
 <span class="label">Groups</span><div class="val">{{range .Groups}}<span class="chip gchip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$k}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}</div>
 <div class="val more"><input class="groupadd" list="entrygroups" placeholder="add to a group" autocomplete="off" style="width:220px"><button class="plain" data-groupin="{{.Key}}" title="Add this entry to the group typed (a new name makes a new group)">Add</button><datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
 <div class="sep"></div>
