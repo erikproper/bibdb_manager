@@ -111,6 +111,14 @@ button.plain { background: transparent; color: var(--primary); border: 1px solid
 .bib td.eq { width: 1ch; color: var(--muted); }
 .line { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; flex-wrap: wrap; }
 .line .label { color: var(--muted); min-width: 4.5em; }
+/* An entry's pop-up: its edit and plugin boxes, labels in a column of their own, the values
+   wrapping under each other (Erik, 2026-12-23). One label width for all boxes, so they align. */
+.egrid { display: grid; grid-template-columns: 10em 1fr; column-gap: 12px; row-gap: 8px; align-items: start; }
+.egrid > .label { color: var(--muted); padding-top: 5px; }
+.egrid > .val { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.egrid > .val.more { grid-column: 2; }
+.egrid > .sep { grid-column: 1 / -1; border-top: 1px solid var(--border); margin: 2px 0; }
+.card.ref .refpdf { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 button.pdf { display: inline-flex; align-items: center; gap: 6px; background: transparent; color: var(--primary);
              border: 1px solid var(--border); border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
 
@@ -3226,7 +3234,7 @@ document.addEventListener("click", async (e) => {
   for (const l of box.querySelectorAll('a[href^="http"]')) { l.target = "_blank"; l.rel = "noopener"; }
 });
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],[data-keywords],[data-kwfind],[data-ai-keywords],#stop");
+  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],[data-keywords],[data-kwfind],[data-ai-keywords],[data-kwout],[data-kwin],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -3279,8 +3287,8 @@ document.addEventListener("click", async (e) => {
     finally { el.disabled = false; el.textContent = label; }
     return;
   }
-  if (el.dataset.keywords) { showKeywords(el.dataset.keywords, el.closest(".line").nextElementSibling); return; }
-  if (el.dataset.abstracts) { showAbstracts(el.dataset.abstracts, el.closest(".line").nextElementSibling); return; }
+  if (el.dataset.keywords) { showKeywords(el.dataset.keywords, el.closest(".egrid").querySelector(".kwcmp")); return; }
+  if (el.dataset.abstracts) { showAbstracts(el.dataset.abstracts, el.closest(".egrid").querySelector(".abscmp")); return; }
   if (el.dataset.start) { // an action on this entry or author
     if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
     startAction(el.dataset.start, el.dataset.given ? JSON.parse(el.dataset.given) : []);
@@ -3301,6 +3309,31 @@ document.addEventListener("click", async (e) => {
   if (el.dataset.copy) {
     try { await navigator.clipboard.writeText(el.dataset.copy); toast("Copied: " + el.dataset.copy); }
     catch (err) { prompt("Copy the key:", el.dataset.copy); }
+    return;
+  }
+  // An entry's keywords (its pop-up), as its groups: a chip's × takes the keyword away, and
+  // the chip stays, with + to put it back; the field and Add add keywords (keywords.go).
+  if (el.dataset.kwout || el.dataset.kwin) {
+    const chip = el.closest(".chip"), out = chip ? !chip.classList.contains("off") : false;
+    const inp = chip ? null : el.parentElement.querySelector("input.kwadd");
+    const key = chip ? el.dataset.key : el.dataset.kwin;
+    const kw = chip ? el.dataset.kwout : (inp ? inp.value.trim() : "");
+    if (!kw) { if (inp) inp.focus(); return; }
+    el.disabled = true;
+    try {
+      const r = await fetch(BASE + "/api/keywords/" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: out ? "remove" : "addone", keyword: kw }) });
+      if (!r.ok) throw new Error(await r.text());
+      const d = await awaitSave(await r.json(), () => {});
+      if (!d.ok) throw new Error(d.message || "not saved");
+      toast(d.message || "Saved.");
+      if (chip) {
+        chip.classList.toggle("off", out);
+        el.textContent = out ? "+" : "×";
+        el.title = out ? "Put this keyword back" : "Take this keyword away (the chip stays: put it back with +)";
+      } else openEntry(key); // shown afresh, with the new chips
+    } catch (err) { toast(String(err.message || err)); }
+    finally { el.disabled = false; }
     return;
   }
   // An entry's groups (its pop-up): a chip's × takes the entry out, and the chip stays,
@@ -3469,19 +3502,10 @@ else showTab(location.hash.slice(1) || "search");
   <button class="plain" data-start="check_entry" data-given="{{given .Key}}" title="Run the checks on this entry (in the Activity tab)">Check</button>
   <span style="flex:1"></span>
   <button class="plain" data-start="delete_entry" data-given="{{given .Key}}" title="Delete this entry (asks first, in the Dialogue tab)">Delete</button></div>
-{{if .Reference}}<div class="card ref">{{.Reference}}</div>{{else}}<p class="muted">The reference (HTML) shows once the library is loaded or the running job is done (the busy light is then green); open the entry again then.</p>{{end}}
-<div class="line"><span class="label">Groups</span>{{$gk := .Key}}{{range .Groups}}<span class="chip gchip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$gk}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}
-  <input class="groupadd" list="entrygroups" placeholder="add to a group" autocomplete="off" style="width:200px"><button class="plain" data-groupin="{{.Key}}" title="Add this entry to the group typed (a new name makes a new group)">Add</button>
-  <datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
-{{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
-{{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
+<div class="card ref">{{if .Reference}}{{.Reference}}{{else}}<p class="muted">The reference (HTML) shows once the library is loaded or the running job is done (the busy light is then green); open the entry again then.</p>{{end}}
+{{if .HasPDF}}<div class="refpdf"><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)">Remove the PDF</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{else if .PDFSource}}<div class="refpdf"><span class="muted">No PDF yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}</div>
 {{if .SplitOpen}}<div class="line"><span class="label">Papers</span><span class="muted">{{.SplitOpen}} without a PDF of their own</span><button class="plain" data-pdfsplit="{{.Key}}" title="Cut the papers' PDFs from this PDF: a page finder places what it can, and those are cut at once; the LLM of your choice, if any, places the rest: its proposal comes to the Dialogue tab, and applying it cuts them">Split the PDF</button></div>{{end}}
 {{if .Relations}}<div class="line"><span class="label">Versions</span><div>{{range .Relations}}<div style="margin:2px 0"><span class="muted">{{.Noun}}:</span> {{.Title}}{{if .Venue}}, <i>{{.Venue}}</i>{{end}}{{if .Year}}, {{.Year}}{{end}} <button class="plain" data-entry="{{.Key}}" title="Open {{.Key}}">Go there</button></div>{{end}}</div></div>{{end}}
-<div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}<button class="plain" data-ai-abstract="{{.Key}}" title="Ask an LLM of your choice to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask an LLM to {{if .HasAbstract}}improve it{{else}}suggest one{{end}}</button>{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
-<div class="abscmp" hidden></div>
-<div class="line"><span class="label">Keywords</span>{{if .Keywords}}<span>{{range $i, $k := .Keywords}}{{if $i}}, {{end}}{{$k}}{{end}}</span>{{else}}<span class="muted">none</span>{{end}}<button class="plain" data-edit="{{.Key}}" title="{{if .Keywords}}Edit the keywords{{else}}Add keywords (Add a field… keywords){{end}} in an edit tab: separated by commas">{{if .Keywords}}Edit them{{else}}Add keywords{{end}}</button><button class="plain" data-kwfind="metadata" data-key="{{.Key}}" title="Read the keywords of the PDF's metadata, the DOI's metadata, and the DOI's landing page: what they have comes among the other keywords, to decide on">From the metadata</button><button class="plain" data-kwfind="openalex" data-key="{{.Key}}" title="Read OpenAlex's keywords for the DOI (found by machine, not the authors'): they come among the other keywords, to decide on">From OpenAlex</button><button class="plain" data-ai-keywords="{{.Key}}" data-how="pdf" title="Ask an LLM of your choice to read the keywords printed in the PDF (usually under the abstract) and propose them: they come to the Dialogue tab">Ask an LLM: from the PDF</button><button class="plain" data-ai-keywords="{{.Key}}" data-how="suggest" title="Ask an LLM of your choice to suggest keywords from the abstract and the content: they come to the Dialogue tab">Ask an LLM to suggest</button>{{if .KeywordOthers}}<button class="plain" data-keywords="{{.Key}}" title="Compare them with the entry's keywords: use them, add them, or drop them">Decide on {{.KeywordOthers}} other set{{if gt .KeywordOthers 1}}s{{end}} of keywords</button>{{end}}</div>
-<div class="kwcmp" hidden></div>
-{{$pk := .Key}}{{range .Plugins}}<div class="line"><span class="label">{{.Name}}</span>{{range .Fields}}<label class="pfield" title="{{.Title}}">{{.Label}}: {{if .Values}}<select data-pfield="{{.Name}}" data-key="{{$pk}}"><option value="">{{if .Default}}(default: {{.Default}}){{else}}—{{end}}</option>{{$v := .Value}}{{range .Values}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input data-pfield="{{.Name}}" data-key="{{$pk}}" value="{{.Value}}" placeholder="{{if .Default}}{{.Default}}{{else}}none{{end}}" autocomplete="off" style="width:220px">{{end}}</label> {{end}}{{range .Tasks}}<button class="plain" data-plugin="{{.Plugin}}" data-task="{{.Label}}" data-pkey="{{$pk}}"{{if .Missing}} disabled{{end}} title="{{.Title}} ({{.Plugin}}; its run is in the Activity tab)">{{.Label}}</button>{{if .Missing}}<span class="muted">{{.Label}} {{.Missing}}: see above</span>{{end}}{{end}}</div>{{end}}
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>
   <table>
@@ -3492,6 +3516,22 @@ else showTab(location.hash.slice(1) || "search");
   </table>
   <div>}</div>
 </div>
+<div class="card"><div class="egrid">{{$k := .Key}}
+<span class="label">Groups</span><div class="val">{{range .Groups}}<span class="chip gchip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$k}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}</div>
+<div class="val more"><input class="groupadd" list="entrygroups" placeholder="add to a group" autocomplete="off" style="width:220px"><button class="plain" data-groupin="{{.Key}}" title="Add this entry to the group typed (a new name makes a new group)">Add</button><datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
+<div class="sep"></div>
+<span class="label">Keywords</span><div class="val">{{range .Keywords}}<span class="chip gchip">{{.}}<button class="chipx" data-kwout="{{.}}" data-key="{{$k}}" title="Take this keyword away (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}</div>
+<div class="val more"><span class="muted">From</span><button class="plain" data-kwfind="metadata" data-key="{{.Key}}" title="Read the keywords of the PDF's metadata, the DOI's metadata, and the DOI's landing page: what they have comes among the other keywords, to decide on">the metadata</button><button class="plain" data-kwfind="openalex" data-key="{{.Key}}" title="Read OpenAlex's keywords for the DOI (found by machine, not the authors'): they come among the other keywords, to decide on">OpenAlex</button><button class="plain" data-ai-keywords="{{.Key}}" data-how="pdf" title="Ask an LLM of your choice to read the keywords printed in the PDF (usually under the abstract) and propose them: they come to the Dialogue tab">the PDF, by an LLM</button><button class="plain" data-ai-keywords="{{.Key}}" data-how="suggest" title="Ask an LLM of your choice to suggest keywords from the abstract and the content: they come to the Dialogue tab">an LLM's suggestion</button>{{if .KeywordOthers}}<button class="action" data-keywords="{{.Key}}" title="Compare them with the entry's keywords: use them, add them, or drop them">Decide on {{.KeywordOthers}} other set{{if gt .KeywordOthers 1}}s{{end}}</button>{{end}}</div>
+<div class="val more"><input class="kwadd" placeholder="add a keyword (or several, with commas)" autocomplete="off" style="width:280px"><button class="plain" data-kwin="{{.Key}}" title="Add the keywords typed (in lower case; acronyms and names with inner capitals kept)">Add</button></div>
+<div class="val more kwcmp" hidden></div>
+<div class="sep"></div>
+<span class="label">Abstract</span><div class="val">{{if .HasAbstract}}<button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}<button class="plain" data-ai-abstract="{{.Key}}" title="Ask an LLM of your choice to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask an LLM to {{if .HasAbstract}}improve it{{else}}suggest one{{end}}</button>{{if .Others}}<button class="action" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
+<div class="val more abscmp" hidden></div>
+</div></div>
+{{$pk := .Key}}{{range .Plugins}}<div class="card"><div class="egrid"><span class="label"><b>{{.Name}}</b></span><div class="val"></div>
+{{range .Fields}}<span class="label" title="{{.Title}}">{{.Label}}</span><div class="val">{{if .Values}}<select data-pfield="{{.Name}}" data-key="{{$pk}}"><option value="">{{if .Default}}(default: {{.Default}}){{else}}—{{end}}</option>{{$v := .Value}}{{range .Values}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input data-pfield="{{.Name}}" data-key="{{$pk}}" value="{{.Value}}" placeholder="{{if .Default}}{{.Default}}{{else}}none{{end}}" autocomplete="off" style="width:280px">{{end}}</div>
+{{end}}<span class="label"></span><div class="val">{{range .Tasks}}<button class="action" data-plugin="{{.Plugin}}" data-task="{{.Label}}" data-pkey="{{$pk}}"{{if .Missing}} disabled{{end}} title="{{.Title}} ({{.Plugin}}; its run is in the Activity tab)">{{.Label}}</button>{{if .Missing}}<span class="muted">{{.Missing}}</span>{{end}}{{end}}</div>
+</div></div>{{end}}
 {{if or .Authors .Editors}}<details class="card" style="font-size:14px"><summary class="muted" style="cursor:pointer">One of the authors or editors is someone else</summary>
   <p class="muted" style="font-size:13px">Gives that position a contributor of its own, with the same name, recorded as a different person. For two people with the same name that neither an ORCID nor DBLP tells apart.</p>
   <table class="list">{{$key := .Key}}{{range .Authors}}<tr><td>{{tex .Name}}</td><td class="muted">author {{.Position}}</td><td class="key">{{.ID}}</td><td style="text-align:right"><button class="plain" data-start="split_position" data-given="{{given $key "author" .Position}}" data-confirm="Make this position ({{.Name}}) a different person?">Someone else</button></td></tr>{{end}}

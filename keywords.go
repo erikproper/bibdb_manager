@@ -273,14 +273,19 @@ func (w *TWebUI) handleKeywords(rw http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Action string `json:"action"`
 			SetKey string `json:"set_key"`
-			From   string `json:"from"` // find: the lookup (keywords_lookup.go)
+			From    string `json:"from"`    // find: the lookup (keywords_lookup.go)
+			Keyword string `json:"keyword"` // remove, addone: the keyword (addone: or several, with commas)
 		}
 		if json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) != nil {
 			http.Error(rw, "not a valid request", http.StatusBadRequest)
 			return
 		}
-		if req.Action == "find" {
+		switch req.Action {
+		case "find":
 			w.findKeywords(rw, key, req.From)
+			return
+		case "remove", "addone":
+			w.changeKeywords(rw, key, req.Action == "remove", req.Keyword)
 			return
 		}
 		if req.SetKey == "" ||
@@ -327,6 +332,47 @@ func (w *TWebUI) handleKeywords(rw http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 	writeJSON(rw, map[string]any{"key": key, "current": splitKeywords(current), "others": others})
+}
+
+// changeKeywords takes a keyword away from key's, or adds keywords to them (the pop-up's
+// chips and its Add), as an edit of the field.
+func (w *TWebUI) changeKeywords(rw http.ResponseWriter, key string, remove bool, keyword string) {
+	if normaliseKeywords(keyword) == "" {
+		http.Error(rw, "no keyword", http.StatusBadRequest)
+		return
+	}
+	ro, err := openReadOnly()
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	var current string
+	ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, key, KeywordsField).Scan(&current) //nolint:errcheck // none
+	ro.Close()
+	value, said := addKeywords(current, keyword), "Added."
+	if remove {
+		gone := keywordLetters(lowerKeyword(keyword))
+		var kept []string
+		for _, k := range splitKeywords(current) {
+			if keywordLetters(k) != gone {
+				kept = append(kept, k)
+			}
+		}
+		value, said = strings.Join(kept, ", "), "Taken away."
+	}
+	if value == normaliseKeywords(current) {
+		writeJSON(rw, map[string]any{"ok": true, "message": "No change."})
+		return
+	}
+	cwd, _ := os.Getwd()
+	v := &TWebSave{cmds: [][]string{{"-set_field", key, KeywordsField, value}}, dir: cwd, out: &collectSink{},
+		outcome: func(codes []int) (bool, string) {
+			if len(codes) == 1 && codes[0] == 0 {
+				return true, said
+			}
+			return false, "Not saved: see the task's report in the Activity tab."
+		}}
+	w.answerSave(rw, v)
 }
 
 // findKeywords asks the sources of a lookup for key's keywords, and keeps what they have as
