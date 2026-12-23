@@ -3023,6 +3023,21 @@ async function showAbstracts(key, box) {
   };
 }
 
+// A plugin's field in an entry's pop-up (plugins.go): saved when changed.
+document.addEventListener("change", async (e) => {
+  const el = e.target.closest("[data-pfield]");
+  if (!el) return;
+  el.disabled = true;
+  try {
+    const r = await fetch(BASE + "/api/pluginfield/" + encodeURIComponent(el.dataset.key), { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ field: el.dataset.pfield, value: el.value.trim() }) });
+    if (!r.ok) { toast(await r.text()); return; }
+    const d = await awaitSave(await r.json(), () => {});
+    toast(d.message || "Saved.");
+    openEntry(el.dataset.key); // shown afresh: a task's needs may be met now
+  } catch (err) { lost(err); }
+  finally { el.disabled = false; }
+});
 // showKeywords compares an entry's keywords with the others kept for it (from imports):
 // use them instead, add those it lacks, or drop them (keywords.go).
 async function showKeywords(key, box) {
@@ -3466,7 +3481,7 @@ else showTab(location.hash.slice(1) || "search");
 <div class="abscmp" hidden></div>
 <div class="line"><span class="label">Keywords</span>{{if .Keywords}}<span>{{range $i, $k := .Keywords}}{{if $i}}, {{end}}{{$k}}{{end}}</span>{{else}}<span class="muted">none</span>{{end}}<button class="plain" data-edit="{{.Key}}" title="{{if .Keywords}}Edit the keywords{{else}}Add keywords (Add a field… keywords){{end}} in an edit tab: separated by commas">{{if .Keywords}}Edit them{{else}}Add keywords{{end}}</button><button class="plain" data-kwfind="metadata" data-key="{{.Key}}" title="Read the keywords of the PDF's metadata, the DOI's metadata, and the DOI's landing page: what they have comes among the other keywords, to decide on">From the metadata</button><button class="plain" data-kwfind="openalex" data-key="{{.Key}}" title="Read OpenAlex's keywords for the DOI (found by machine, not the authors'): they come among the other keywords, to decide on">From OpenAlex</button><button class="plain" data-ai-keywords="{{.Key}}" data-how="pdf" title="Ask an LLM of your choice to read the keywords printed in the PDF (usually under the abstract) and propose them: they come to the Dialogue tab">Ask an LLM: from the PDF</button><button class="plain" data-ai-keywords="{{.Key}}" data-how="suggest" title="Ask an LLM of your choice to suggest keywords from the abstract and the content: they come to the Dialogue tab">Ask an LLM to suggest</button>{{if .KeywordOthers}}<button class="plain" data-keywords="{{.Key}}" title="Compare them with the entry's keywords: use them, add them, or drop them">Decide on {{.KeywordOthers}} other set{{if gt .KeywordOthers 1}}s{{end}} of keywords</button>{{end}}</div>
 <div class="kwcmp" hidden></div>
-{{if .PluginTasks}}<div class="line"><span class="label">Plugins</span>{{$pk := .Key}}{{range .PluginTasks}}<button class="plain" data-plugin="{{.Plugin}}" data-task="{{.Label}}" data-pkey="{{$pk}}"{{if .Missing}} disabled{{end}} title="{{.Title}} ({{.Plugin}}; its run is in the Activity tab)">{{.Label}}</button>{{if .Missing}}<span class="muted">{{.Label}} {{.Missing}}: see above</span>{{end}}{{end}}</div>{{end}}
+{{$pk := .Key}}{{range .Plugins}}<div class="line"><span class="label">{{.Name}}</span>{{range .Fields}}<label class="pfield" title="{{.Title}}">{{.Label}}: {{if .Values}}<select data-pfield="{{.Name}}" data-key="{{$pk}}"><option value="">{{if .Default}}(default: {{.Default}}){{else}}—{{end}}</option>{{$v := .Value}}{{range .Values}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input data-pfield="{{.Name}}" data-key="{{$pk}}" value="{{.Value}}" placeholder="{{if .Default}}{{.Default}}{{else}}none{{end}}" autocomplete="off" style="width:220px">{{end}}</label> {{end}}{{range .Tasks}}<button class="plain" data-plugin="{{.Plugin}}" data-task="{{.Label}}" data-pkey="{{$pk}}"{{if .Missing}} disabled{{end}} title="{{.Title}} ({{.Plugin}}; its run is in the Activity tab)">{{.Label}}</button>{{if .Missing}}<span class="muted">{{.Label}} {{.Missing}}: see above</span>{{end}}{{end}}</div>{{end}}
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>
   <table>

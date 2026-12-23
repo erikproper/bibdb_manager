@@ -12,6 +12,9 @@
  * service is not held meanwhile (the plugin's own -agent calls are jobs of their own).
  * A task can be one on an entry instead (Erik, 2026-12-23): a button in the pop-up of each
  * entry in one of its groups, such as "Prepare submission" on those in repositum-add.
+ * A plugin can also declare fields of its own (Erik, 2026-12-23: "a plug-in specific data
+ * element"), such as reposiTUm's open access and projects: allowed in every entry, never
+ * exported, and set in the pop-up of the entries its tasks are for. The core names none.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -21,6 +24,8 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
+	"net/http"
 	"fmt"
 	"io"
 	"os"
@@ -39,6 +44,80 @@ type TPlugin struct {
 	Program string `json:"program"`
 	// Tasks are its buttons.
 	Tasks []TPluginTask `json:"tasks"`
+	// Fields are its own fields.
+	Fields []TPluginField `json:"fields,omitempty"`
+}
+
+// TPluginField is a field of a plugin's own.
+type TPluginField struct {
+	Name  string `json:"name"`            // the field, e.g. repositum_open_access
+	Label string `json:"label"`           // as the pop-up shows it
+	Title string `json:"title,omitempty"` // its tooltip
+	// Values are its choices; none: free text.
+	Values []string `json:"values,omitempty"`
+	// Default is what the plugin takes when the entry has none (shown, not stored).
+	Default string `json:"default,omitempty"`
+}
+
+// registerPluginFields allows the plugins' fields in every entry, and keeps them out of
+// what is exported (loadSettings).
+func registerPluginFields() {
+	for _, p := range plugins {
+		for _, f := range p.Fields {
+			AddAllowedFields(f.Name)
+			bibGetNonExportFields.Add(f.Name)
+			renderNonExportFields.Add(f.Name)
+		}
+	}
+}
+
+// pluginField is the plugin field of that name.
+func pluginField(name string) (TPluginField, bool) {
+	for _, p := range plugins {
+		for _, f := range p.Fields {
+			if f.Name == name {
+				return f, true
+			}
+		}
+	}
+	return TPluginField{}, false
+}
+
+// TEntryPlugin is a plugin as an entry's pop-up shows it: its fields, with the entry's
+// values, and its tasks.
+type TEntryPlugin struct {
+	Name   string
+	Fields []TEntryPluginField
+	Tasks  []TEntryPluginTask
+}
+
+// TEntryPluginField is a plugin field with the entry's value.
+type TEntryPluginField struct {
+	TPluginField
+	Value string
+}
+
+// entryPlugins are the plugins with tasks on an entry in these groups, with their fields
+// (value gives the entry's).
+func entryPlugins(groups []string, value func(field string) string) []TEntryPlugin {
+	var out []TEntryPlugin
+	for _, p := range plugins {
+		var tasks []TEntryPluginTask
+		for _, t := range p.Tasks {
+			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
+				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title, Missing: t.missing(value)})
+			}
+		}
+		if len(tasks) == 0 {
+			continue
+		}
+		entry := TEntryPlugin{Name: p.Name, Tasks: tasks}
+		for _, f := range p.Fields {
+			entry.Fields = append(entry.Fields, TEntryPluginField{TPluginField: f, Value: value(f.Name)})
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 // TPluginTask is a button of a plugin: a run of its program with these arguments.
@@ -74,8 +153,12 @@ func (t TPluginTask) missing(value func(field string) string) string {
 			has = 1
 		}
 		if has < need {
+			name := field
+			if f, ok := pluginField(field); ok {
+				name = f.Label
+			}
 			if need == 1 {
-				lacks = append(lacks, field)
+				lacks = append(lacks, name)
 			} else {
 				lacks = append(lacks, fmt.Sprintf("at least %d %s (has %d)", need, field, has))
 			}
@@ -231,4 +314,36 @@ func copyLines(r io.Reader, write func(string)) {
 	for scanner.Scan() {
 		write(scanner.Text() + "\n")
 	}
+}
+
+// handlePluginField sets a plugin field of an entry (POST /api/pluginfield/<key>, {"field",
+// "value"}; "" removes it): a task, as an edit is. A field with choices takes only those.
+func (w *TWebUI) handlePluginField(rw http.ResponseWriter, r *http.Request) {
+	key := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/pluginfield/")
+	var req struct {
+		Field string `json:"field"`
+		Value string `json:"value"`
+	}
+	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) != nil || key == "" {
+		http.Error(rw, "not a valid request", http.StatusBadRequest)
+		return
+	}
+	f, ok := pluginField(req.Field)
+	switch {
+	case !ok:
+		http.Error(rw, "no plugin field "+req.Field, http.StatusBadRequest)
+		return
+	case req.Value != "" && len(f.Values) > 0 && !slices.Contains(f.Values, req.Value):
+		http.Error(rw, fmt.Sprintf("%s: not one of its choices: %s", f.Label, req.Value), http.StatusBadRequest)
+		return
+	}
+	cwd, _ := os.Getwd()
+	v := &TWebSave{cmds: [][]string{{"-set_field", key, req.Field, req.Value}}, dir: cwd, out: &collectSink{},
+		outcome: func(codes []int) (bool, string) {
+			if len(codes) == 1 && codes[0] == 0 {
+				return true, f.Label + ": saved."
+			}
+			return false, "Not saved: see the task's report in the Activity tab."
+		}}
+	w.answerSave(rw, v)
 }

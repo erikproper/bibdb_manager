@@ -308,6 +308,7 @@ func loadBibTeXFolders(settingsPath string) {
 	}
 	eprintPDF = f.EprintPDF
 	plugins = f.Plugins
+	registerPluginFields() // plugins.go
 	if f.Colours == nil {
 		f.Colours = defaultColours()
 		needsWrite = true

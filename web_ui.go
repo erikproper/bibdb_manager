@@ -131,6 +131,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/proposals", w.handleProposals)
 	mux.HandleFunc(prefix+"/api/abstracts/", w.handleAbstracts)
 	mux.HandleFunc(prefix+"/api/keywords/", w.handleKeywords)
+	mux.HandleFunc(prefix+"/api/pluginfield/", w.handlePluginField)
 	mux.HandleFunc(prefix+"/api/ai", w.handleAI)
 	mux.HandleFunc(prefix+"/api/suspects", w.handleSuspects)
 	mux.HandleFunc(prefix+"/api/appproblems", w.handleAppProblems)
@@ -703,7 +704,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"SplitOpen":   splitOpenCount(ro, key),
 		"Relations":   webEntryRelations(ro, key),
 		"AllGroups":   webGroupNames(ro, groups),
-		"PluginTasks": entryPluginTasks(groups, func(field string) string { return fieldValue(fields, field) }),
+		"Plugins":       entryPlugins(groups, func(field string) string { return fieldValue(fields, field) }),
 		"Keywords":      splitKeywords(fieldValue(fields, KeywordsField)),
 		"KeywordOthers": entryKeywordCandidates(ro, key),
 	})
