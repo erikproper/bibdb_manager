@@ -31,8 +31,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"fmt"
+	"html/template"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"slices"
@@ -68,6 +70,10 @@ type TPluginField struct {
 	// Lists shows it in the Plugins tab: per value (of Values), the entries with it, as a
 	// plugin's to-do lists (reposiTUm's status).
 	Lists bool `json:"lists,omitempty"`
+	// Links are links per value, e.g. Zotero's item in the app ("zotero://select/$") and on
+	// the web ("https://www.zotero.org/$"); "$" is the value. Shown after each value in the
+	// pop-up.
+	Links []TPluginLink `json:"links,omitempty"`
 	// Multi makes it a field of several values (a row per value), such as the kinds of a CV.
 	Multi bool `json:"multi,omitempty"`
 	// FromField and FromGroups move what an earlier setup kept elsewhere into the field,
@@ -91,6 +97,48 @@ func registerPluginFields() {
 			renderNonExportFields.Add(f.Name)
 		}
 	}
+}
+
+// TPluginLink is a link of a plugin field's value.
+type TPluginLink struct {
+	Label string `json:"label"`
+	URL   string `json:"url"` // "$": the value
+}
+
+// webFieldPart is a value of a plugin field with its links (the pop-up).
+type webFieldPart struct {
+	Value string
+	Links []webFieldPartLink
+}
+
+// webFieldPartLink is one link of a value. Its URL is trusted: made from the settings'
+// pattern, and it may be another scheme than http (zotero://).
+type webFieldPartLink struct {
+	Label string
+	URL   template.URL
+}
+
+// pluginFieldParts are the values of a plugin field with links, each with its links; nil
+// for another field.
+func pluginFieldParts(field, value string) []webFieldPart {
+	f, ok := pluginField(field)
+	if !ok || len(f.Links) == 0 {
+		return nil
+	}
+	var parts []webFieldPart
+	for _, v := range splitFieldValues(field, value) {
+		part := webFieldPart{Value: v}
+		escaped := strings.ReplaceAll(url.PathEscape(v), "%2F", "/")
+		for _, l := range f.Links {
+			u := strings.ReplaceAll(l.URL, "$", escaped)
+			if scheme, _, found := strings.Cut(u, ":"); !found || strings.ContainsAny(scheme, "/ ") || strings.EqualFold(scheme, "javascript") {
+				continue // not a URL with a scheme, or one that runs code
+			}
+			part.Links = append(part.Links, webFieldPartLink{Label: l.Label, URL: template.URL(u)})
+		}
+		parts = append(parts, part)
+	}
+	return parts
 }
 
 // migratePluginFields moves into the plugins' fields what their from_field and from_groups

@@ -213,3 +213,22 @@ func TestPluginTaskWhen(t *testing.T) {
 		t.Error("applies to a done entry")
 	}
 }
+
+// A plugin field's links: per value, made from the patterns, also another scheme than http;
+// javascript: never.
+func TestPluginFieldParts(t *testing.T) {
+	saved := plugins
+	defer func() { plugins = saved }()
+	plugins = []TPlugin{{Name: "Z", Fields: []TPluginField{{Name: "z_items", Multi: true, Links: []TPluginLink{
+		{"app", "zotero://select/$"}, {"web", "https://www.zotero.org/$"}, {"bad", "javascript:alert('$')"}}}}}}
+	registerPluginFields()
+	defer delete(valueTableFields, "z_items")
+	defer delete(multiValueFields, "z_items")
+	parts := pluginFieldParts("z_items", "groups/1/items/A, groups/2/items/B")
+	if len(parts) != 2 || len(parts[0].Links) != 2 || parts[0].Links[0].URL != "zotero://select/groups/1/items/A" || parts[1].Links[1].URL != "https://www.zotero.org/groups/2/items/B" {
+		t.Errorf("%+v", parts)
+	}
+	if pluginFieldParts("title", "x") != nil {
+		t.Error("parts of another field")
+	}
+}

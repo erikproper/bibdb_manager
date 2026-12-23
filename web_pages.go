@@ -3527,7 +3527,7 @@ else showTab(location.hash.slice(1) || "search");
   <table>
     {{if .Authors}}<tr><td class="field">author</td><td class="eq">=</td><td>{{"{"}}{{template "people" .Authors}}{{"},"}}</td></tr>{{end}}
     {{if .Editors}}<tr><td class="field">editor</td><td class="eq">=</td><td>{{"{"}}{{template "people" .Editors}}{{"},"}}</td></tr>{{end}}
-    {{range .Fields}}<tr><td class="field">{{.Name}}</td><td class="eq">=</td><td>{{"{"}}{{if .Entry}}<a href="#" data-entry="{{.Entry}}">{{.Value}}</a>{{else if .Dblp}}<a href="#" data-dblp="{{.Dblp}}" title="The record in the local DBLP store">{{.Value}}</a>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener"{{if .Dead}} class="deadlink" title="{{.Dead}}"{{end}}>{{.Value}}</a>{{else}}{{.Value}}{{end}}{{"},"}}</td></tr>{{end}}
+    {{range .Fields}}<tr><td class="field">{{.Name}}</td><td class="eq">=</td><td>{{"{"}}{{if .Entry}}<a href="#" data-entry="{{.Entry}}">{{.Value}}</a>{{else if .Dblp}}<a href="#" data-dblp="{{.Dblp}}" title="The record in the local DBLP store">{{.Value}}</a>{{else if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener"{{if .Dead}} class="deadlink" title="{{.Dead}}"{{end}}>{{.Value}}</a>{{else if .Parts}}{{range $i, $p := .Parts}}{{if $i}}, {{end}}{{$p.Value}}{{range $p.Links}} <a href="{{.URL}}" target="_blank" rel="noopener" title="{{.URL}}">[{{.Label}}]</a>{{end}}{{end}}{{else}}{{.Value}}{{end}}{{"},"}}</td></tr>{{end}}
     {{if .GroupsField}}<tr><td class="field">groups</td><td class="eq">=</td><td>{{"{"}}{{.GroupsField}}{{"},"}}</td></tr>{{end}}
   </table>
   <div>}</div>

@@ -611,6 +611,7 @@ type webField struct {
 	Name, Value, Link, Entry string
 	Dblp                     string // a DBLP key: opens its record in the local store (web_dblp.go)
 	Dead                     string // why the link is dead (url_checks, doi_checks): shown in red
+	Parts                    []webFieldPart // a plugin field with links: each value with its links (plugins.go)
 }
 
 func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
@@ -642,6 +643,8 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 			field.Entry = v
 		} else if f == "dblp" {
 			field.Dblp = v
+		} else if parts := pluginFieldParts(f, v); parts != nil {
+			field.Parts = parts
 		} else {
 			field.Link = webFieldLink(f, v)
 		}
