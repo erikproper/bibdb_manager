@@ -519,13 +519,25 @@ function showTab(name) {
   name = oldTabNames[name] || name; // links and saved tabs from before v30.205
   if (!$("panel-" + name)) name = "search";
   if (current === "dialogue" && name !== "dialogue" && qOpen) { qOpen = false; qShown = ""; closePopup(); } // back when the tab is shown again
-  else if (name !== current && $("overlay").classList.contains("open")) closePopup(); // a pop-up belongs to the tab it was opened on
+  else if (name !== current && $("overlay").classList.contains("open")) { // a pop-up belongs to the tab it was opened on: kept for it (Erik, 2026-12-23)
+    tabPopups[current] = { stack: stack.slice(), scroll: $("mbody").scrollTop };
+    stack = []; $("overlay").classList.remove("open");
+  }
+  const was = current;
   current = name;
   for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("active", b.dataset.tab === name);
   for (const p of document.querySelectorAll(".panel")) p.hidden = p.id !== "panel-" + name;
   history.replaceState(null, "", "#" + name);
   if (onShow[name]) onShow[name]();
+  const kept = name !== was && tabPopups[name];
+  if (kept && kept.stack.length) { // the pop-up this tab had open, shown afresh where it was
+    delete tabPopups[name];
+    stack = kept.stack;
+    show(stack[stack.length - 1]).then(() => { $("mbody").scrollTop = kept.scroll; });
+  }
 }
+// tabPopups are the pop-ups of the tabs not shown: each tab's own comes back with it.
+var tabPopups = {}; // var: showTab may run before this line
 $("tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (!b) return;
@@ -3157,11 +3169,11 @@ function open1(kind, id, title) {
   show(item);
 }
 function openEntry(key) { open1("entry", key, key); }
-function closePopup() { stack = []; qOpen = false; $("overlay").classList.remove("open"); }
+function closePopup() { stack = []; qOpen = false; delete tabPopups[current]; $("overlay").classList.remove("open"); }
 $("mclose").onclick = closePopup;
 // Enter in an entry's "add to a group" field adds it.
 $("mbody").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.classList.contains("groupadd")) { e.preventDefault(); const b = e.target.nextElementSibling; if (b) b.click(); }
+  if (e.key === "Enter" && (e.target.classList.contains("groupadd") || e.target.classList.contains("kwadd"))) { e.preventDefault(); const b = e.target.nextElementSibling; if (b) b.click(); }
 });
 // In a pop-up's list of entries (an author's), a click on a row opens the entry,
 // but on its links and tick, and when it ends selecting text.
