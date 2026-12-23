@@ -10,6 +10,8 @@
  * plugin reaches the library only through -agent calls, so its changes come as proposals
  * in the Dialogue tab. Its run is a record in the Activity tab, with its output; the
  * service is not held meanwhile (the plugin's own -agent calls are jobs of their own).
+ * A task can be one on an entry instead (Erik, 2026-12-23): a button in the pop-up of each
+ * entry in one of its groups, such as "Prepare submission" on those in repositum-add.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -23,6 +25,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,12 +42,47 @@ type TPlugin struct {
 }
 
 // TPluginTask is a button of a plugin: a run of its program with these arguments.
-// In the arguments, {base} is the library (as -base gives it) and {manager} this
-// program; ~ and $VARIABLES are expanded.
+// In the arguments, {base} is the library (as -base gives it), {manager} this program,
+// and {key} the entry of a task on entries; ~ and $VARIABLES are expanded.
 type TPluginTask struct {
 	Label string   `json:"label"`
 	Title string   `json:"title,omitempty"` // the button's tooltip
 	Args  []string `json:"args,omitempty"`
+	// Groups make it a task on an entry: a button on each entry in one of them, not in
+	// the Tasks tab.
+	Groups []string `json:"groups,omitempty"`
+}
+
+// TabTasks are the plugin's tasks of the Tasks tab.
+func (p TPlugin) TabTasks() []TPluginTask {
+	var tasks []TPluginTask
+	for _, t := range p.Tasks {
+		if !t.OnEntries() {
+			tasks = append(tasks, t)
+		}
+	}
+	return tasks
+}
+
+// OnEntries tells whether the task is one on an entry.
+func (t TPluginTask) OnEntries() bool { return len(t.Groups) > 0 }
+
+// TEntryPluginTask is a plugin's task on an entry, as its pop-up shows it.
+type TEntryPluginTask struct {
+	Plugin, Label, Title string
+}
+
+// entryPluginTasks are the tasks on an entry in these groups.
+func entryPluginTasks(groups []string) []TEntryPluginTask {
+	var tasks []TEntryPluginTask
+	for _, p := range plugins {
+		for _, t := range p.Tasks {
+			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
+				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title})
+			}
+		}
+	}
+	return tasks
 }
 
 // plugins are those of the settings (loadSettings).
@@ -71,14 +109,14 @@ func pluginTask(plugin, task string) (TPlugin, TPluginTask, bool) {
 	return TPlugin{}, TPluginTask{}, false
 }
 
-// pluginCommand is the command line of a plugin's task.
-func pluginCommand(p TPlugin, t TPluginTask) (string, []string) {
+// pluginCommand is the command line of a plugin's task, on the entry key for a task on entries.
+func pluginCommand(p TPlugin, t TPluginTask, key string) (string, []string) {
 	manager, err := os.Executable()
 	if err != nil {
 		manager = "bibdb_manager"
 	}
 	expand := func(s string) string {
-		s = strings.NewReplacer("{base}", libraryBase(), "{manager}", manager).Replace(s)
+		s = strings.NewReplacer("{base}", libraryBase(), "{manager}", manager, "{key}", key).Replace(s)
 		return expandHome(os.ExpandEnv(s))
 	}
 	args := make([]string, len(t.Args))
@@ -88,13 +126,24 @@ func pluginCommand(p TPlugin, t TPluginTask) (string, []string) {
 	return expand(p.Program), args
 }
 
-// startPluginTask runs a plugin's task, its output going to a record in the Activity tab.
-func startPluginTask(plugin, task, from string) error {
+// startPluginTask runs a plugin's task, its output going to a record in the Activity tab. A
+// task on entries is given the entry's key and groups; another one neither.
+func startPluginTask(plugin, task, key string, groups []string, from string) error {
 	p, t, ok := pluginTask(plugin, task)
-	if !ok {
+	switch {
+	case !ok:
 		return fmt.Errorf("no plugin task %q of %q in the settings", task, plugin)
+	case t.OnEntries() && key == "":
+		return fmt.Errorf("%s: %s is a task on an entry", plugin, task)
+	case !t.OnEntries() && key != "":
+		return fmt.Errorf("%s: %s is not a task on an entry", plugin, task)
+	case t.OnEntries() && !slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }):
+		return fmt.Errorf("%s: %s is for the entries in %s; %s is in none of them", plugin, task, strings.Join(t.Groups, ", "), key)
 	}
-	id := plugin + "/" + task
+	id, title := plugin+"/"+task, plugin+": "+task
+	if key != "" {
+		id, title = id+"/"+key, title+" "+key
+	}
 	pluginRunsMu.Lock()
 	if pluginRuns[id] {
 		pluginRunsMu.Unlock()
@@ -103,7 +152,7 @@ func startPluginTask(plugin, task, from string) error {
 	pluginRuns[id] = true
 	pluginRunsMu.Unlock()
 
-	program, args := pluginCommand(p, t)
+	program, args := pluginCommand(p, t, key)
 	cmd := exec.Command(program, args...)
 	cmd.Stdin = nil
 	out, err := cmd.StdoutPipe()
@@ -117,7 +166,7 @@ func startPluginTask(plugin, task, from string) error {
 		pluginRunsMu.Unlock()
 		return fmt.Errorf("%s: %s cannot be started: %v", plugin, task, err)
 	}
-	job := newRecordJob(plugin+": "+task, from+", plugin "+plugin, time.Now())
+	job := newRecordJob(title, from+", plugin "+plugin, time.Now())
 	go func() {
 		defer func() {
 			pluginRunsMu.Lock()

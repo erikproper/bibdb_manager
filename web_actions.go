@@ -346,11 +346,21 @@ func (w *TWebUI) handleActions(rw http.ResponseWriter, r *http.Request) {
 		From   string   `json:"from"`  // "tasks": a button of the Tasks tab
 		Plugin string   `json:"plugin"`
 		Task   string   `json:"task"`
+		Key    string   `json:"key"` // the entry of a plugin's task on entries
 	}
 	json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) //nolint:errcheck
 	switch action {
-	case "plugin": // {plugin, task}: a plugin's button (plugins.go)
-		if err := startPluginTask(req.Plugin, req.Task, "Tasks tab"); err != nil {
+	case "plugin": // {plugin, task, key}: a plugin's button (plugins.go), in the Tasks tab or on an entry
+		from, groups := "Tasks tab", []string(nil)
+		if req.Key != "" {
+			var err error
+			from = "entry " + req.Key
+			if groups, err = entryGroups(req.Key); err != nil {
+				http.Error(rw, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+		if err := startPluginTask(req.Plugin, req.Task, req.Key, groups, from); err != nil {
 			http.Error(rw, err.Error(), http.StatusConflict)
 			return
 		}

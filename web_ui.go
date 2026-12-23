@@ -680,16 +680,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		sort.SliceStable(fields, func(i, j int) bool { return fields[i].Name < fields[j].Name })
 	}
 	otherAbstracts := entryAbstractCandidates(ro, key) // decided on in the pop-up's Abstract line, not a field
-	var groups []string
-	if gRows, err := ro.Query(`SELECT group_name FROM bib_groups WHERE entry_key = ? ORDER BY group_name`, key); err == nil {
-		for gRows.Next() {
-			var g string
-			if gRows.Scan(&g) == nil {
-				groups = append(groups, g)
-			}
-		}
-		gRows.Close()
-	}
+	groups, _ := groupsOfEntry(ro, key)
 	_, pdfErr := os.Stat(entryPDFPath(key))
 	var reference template.HTML
 	if refs, ok := renderReferences([]string{key}); ok {
@@ -711,7 +702,35 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"SplitOpen":   splitOpenCount(ro, key),
 		"Relations":   webEntryRelations(ro, key),
 		"AllGroups":   webGroupNames(ro, groups),
+		"PluginTasks": entryPluginTasks(groups),
 	})
+}
+
+// groupsOfEntry are the groups of the entry key.
+func groupsOfEntry(ro *sql.DB, key string) ([]string, error) {
+	rows, err := ro.Query(`SELECT group_name FROM bib_groups WHERE entry_key = ? ORDER BY group_name`, key)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var groups []string
+	for rows.Next() {
+		var g string
+		if rows.Scan(&g) == nil {
+			groups = append(groups, g)
+		}
+	}
+	return groups, rows.Err()
+}
+
+// entryGroups are the groups of the entry key, read from a connection of its own.
+func entryGroups(key string) ([]string, error) {
+	ro, err := openReadOnly()
+	if err != nil {
+		return nil, err
+	}
+	defer ro.Close()
+	return groupsOfEntry(ro, key)
 }
 
 // webFieldURLs are the built-in field links; the settings' field_urls add to them.

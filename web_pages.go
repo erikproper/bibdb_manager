@@ -377,10 +377,10 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
         <button class="plain" data-action="derive_short_forms" title="Derive the short forms DBLP uses for journals, series and publishers that we map to an explicit form (for &quot;shorten&quot; in follow mode; a curated short form goes first)">Short forms</button>
         <button class="plain" id="dblplookup" title="Find an entry in the local DBLP cache, and add it to the library">Lookup</button></div>
     </div>
-{{range .Plugins}}    <div class="card"><h2>{{.Name}} <span class="muted" style="font-size:12px">(plugin)</span></h2><div class="actbtns">
-{{$p := .Name}}{{range .Tasks}}        <button class="plain" data-plugin="{{$p}}" data-task="{{.Label}}" title="{{.Title}}">{{.Label}}</button>
+{{range .Plugins}}{{if .TabTasks}}    <div class="card"><h2>{{.Name}} <span class="muted" style="font-size:12px">(plugin)</span></h2><div class="actbtns">
+{{$p := .Name}}{{range .TabTasks}}        <button class="plain" data-plugin="{{$p}}" data-task="{{.Label}}" title="{{.Title}}">{{.Label}}</button>
 {{end}}    </div></div>
-{{end}}    <div class="card"><h2>Other</h2><div class="actbtns">
+{{end}}{{end}}    <div class="card"><h2>Other</h2><div class="actbtns">
         <button class="plain" data-action="entry_actions" title="Run the group assignment rules (entry_actions)">Entry actions</button>
         <button class="plain" data-action="audit" title="Report mapping rows that never apply">Audit mappings</button>
         <button class="plain" data-action="push" title="Push the changes of this machine to the shared DB folder now">Push</button></div>
@@ -1360,7 +1360,7 @@ for (const b of document.querySelectorAll("[data-action]")) b.onclick = async ()
   showTab("activity");
   setTimeout(loadActions, 300);
 };
-for (const b of document.querySelectorAll("[data-plugin]")) b.onclick = async () => {
+for (const b of document.querySelectorAll("[data-plugin]:not([data-pkey])")) b.onclick = async () => {
   try {
     const r = await fetch(BASE + "/api/actions/plugin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plugin: b.dataset.plugin, task: b.dataset.task }) });
     if (!r.ok) { alert(await r.text()); return; }
@@ -3183,7 +3183,7 @@ document.addEventListener("click", async (e) => {
   for (const l of box.querySelectorAll('a[href^="http"]')) { l.target = "_blank"; l.rel = "noopener"; }
 });
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],#stop");
+  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -3214,6 +3214,15 @@ document.addEventListener("click", async (e) => {
   if (el.dataset.start) { // an action on this entry or author
     if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
     startAction(el.dataset.start, el.dataset.given ? JSON.parse(el.dataset.given) : []);
+    return;
+  }
+  if (el.dataset.pkey) { // a plugin's task on this entry (plugins.go)
+    el.disabled = true;
+    try {
+      const r = await fetch(BASE + "/api/actions/plugin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plugin: el.dataset.plugin, task: el.dataset.task, key: el.dataset.pkey }) });
+      if (!r.ok) { toast(await r.text()); el.disabled = false; return; }
+      toast(el.dataset.task + ": started; see the Activity tab");
+    } catch (err) { lost(err); el.disabled = false; }
     return;
   }
   if (el.dataset.mark) { markForMerge(el.dataset.mark, el.dataset.key); return; }
@@ -3394,6 +3403,7 @@ else showTab(location.hash.slice(1) || "search");
 <div class="line"><span class="label">Groups</span>{{$gk := .Key}}{{range .Groups}}<span class="chip gchip">{{.}}<button class="chipx" data-groupout="{{.}}" data-key="{{$gk}}" title="Take this entry out of the group {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}
   <input class="groupadd" list="entrygroups" placeholder="add to a group" autocomplete="off" style="width:200px"><button class="plain" data-groupin="{{.Key}}" title="Add this entry to the group typed (a new name makes a new group)">Add</button>
   <datalist id="entrygroups">{{range .AllGroups}}<option value="{{.}}">{{end}}</datalist></div>
+{{if .PluginTasks}}<div class="line"><span class="label">Plugins</span>{{$pk := .Key}}{{range .PluginTasks}}<button class="plain" data-plugin="{{.Plugin}}" data-task="{{.Label}}" data-pkey="{{$pk}}" title="{{.Title}} ({{.Plugin}}; its run is in the Activity tab)">{{.Label}}</button>{{end}}</div>{{end}}
 {{if .PDFSource}}<div class="line"><span class="label">PDF</span><span class="muted">none yet</span><button class="plain" data-getpdf="{{.Key}}" title="Download it from {{.PDFSource}}">Download PDF</button></div>{{end}}
 {{if .HasPDF}}<div class="line"><span class="label">PDF</span><button class="plain" data-pdfremove="{{.Key}}" title="Move this PDF to the Trash (Undo for a few minutes)" style="order:2">Remove</button><button class="pdf" data-pdf="{{.Key}}" title="Open the PDF"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>Open the PDF</button><span class="muted"></span></div>{{end}}
 {{if .SplitOpen}}<div class="line"><span class="label">Papers</span><span class="muted">{{.SplitOpen}} without a PDF of their own</span><button class="plain" data-pdfsplit="{{.Key}}" title="Cut the papers' PDFs from this PDF: a page finder places what it can, and those are cut at once; the LLM of your choice, if any, places the rest: its proposal comes to the Dialogue tab, and applying it cuts them">Split the PDF</button></div>{{end}}
