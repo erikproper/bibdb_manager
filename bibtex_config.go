@@ -119,6 +119,19 @@ const (
 
 // AddRequiredEntryFields marks fields as required (must-not-be-empty) for the given entry type.
 
+// BibLaTeXKeptTypes are the entry types of a bib file that BibTeXEntryMap maps to a BibTeX
+// type that says less, with biblatex's name for them: read, they are kept in
+// biblatex_entrytype (v30.449; Erik, 2026-12-23), so that harvests collect the semantics for
+// biblatex output later. report (techreport) and thesis (mastersthesis) say no more.
+var BibLaTeXKeptTypes = map[string]string{
+	"online": "online", "website": "online", "webpage": "online", "electronic": "online",
+	"patent": "patent", "standard": "standard", "inreference": "inreference",
+	"legislation": "legislation", "jurisdiction": "jurisdiction", "legal": "legal", "software": "software",
+	"dataset": "dataset", "artwork": "artwork", "audio": "audio", "video": "video", "movie": "movie",
+	"music": "music", "letter": "letter", "image": "image", "performance": "performance",
+	"review": "review", "commentary": "commentary",
+}
+
 // EventFields are biblatex's fields of a conference's event: its title, its place (venue;
 // address is the publisher's) and its dates (eventdate, ISO 8601; Erik, 2026-12-23).
 var EventFields = []string{"eventtitle", "venue", "eventdate"}
@@ -305,6 +318,12 @@ func init() {
 	BibTeXEntryMap["standard"] = "book"
 	BibTeXEntryMap["thesis"] = "mastersthesis"
 	BibTeXEntryMap["inreference"] = "misc"
+	// biblatex's types without a BibTeX one (biblatex manual §2.1.2-2.1.3): read as misc, the
+	// type kept in biblatex_entrytype (v30.449).
+	for _, t := range []string{"legislation", "jurisdiction", "legal", "software", "dataset", "artwork",
+		"audio", "video", "movie", "music", "letter", "image", "performance", "review", "commentary"} {
+		BibTeXEntryMap[t] = "misc"
+	}
 
 	BibTeXFieldMap = TStringMap{}
 	// (*) The ones below should all be moved to a config file.

@@ -1704,6 +1704,23 @@ func (l *TBibTeXLibrary) StartRecordingLibraryEntry(key, entryType string) bool 
 	return true
 }
 
+// KeepBibLaTeXType keeps the biblatex type of a parsed entry whose type was mapped to one
+// that says less (BibLaTeXKeptTypes), unless the entry has a biblatex_entrytype of its own.
+// Through a harvest's merge it is a field as any: a different value in the library is a
+// challenge.
+func (l *TBibTeXLibrary) KeepBibLaTeXType(key, biblatexType string) bool {
+	switch {
+	case biblatexType == "":
+	case l.capturedDBLPEntry != nil:
+		if l.capturedDBLPEntry.Fields[BibLaTeXTypeField] == "" {
+			l.ProcessRawEntryFieldValue(key, BibLaTeXTypeField, biblatexType)
+		}
+	case l.EntryFieldValueity(key, BibLaTeXTypeField) == "":
+		l.ProcessRawEntryFieldValue(key, BibLaTeXTypeField, biblatexType)
+	}
+	return true
+}
+
 // Assign a value to a field
 func (l *TBibTeXLibrary) AssignField(key, field, value string) bool {
 	// Note: The parser for BibTeX streams is responsible for the mapping of field name aliases, such as editors to editor, etc.

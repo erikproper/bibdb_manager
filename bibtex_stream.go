@@ -49,6 +49,7 @@ type (
 		stringMap            TStringMap      // The mapping of the defined strings.
 		succeeded            bool            // Set to false if we had a serious problem in parsing the stream.
 		currentParsingEntryKey string        // Key of the entry currently being parsed; empty between entries.
+		biblatexType         string          // the biblatex type of the entry being parsed, where its mapped type says less
 	}
 )
 
@@ -326,8 +327,15 @@ func (b *TBibTeXStream) FieldName(nameMap TStringMap, name *string) bool {
 }
 
 // EntryTypes
+// A biblatex type mapped to a BibTeX type that says less is kept, in biblatex_entrytype
+// (v30.449, BibLaTeXKeptTypes).
 func (b *TBibTeXStream) EntryType(entryType *string) bool {
-	return b.BibTeXName(BibTeXEntryTypeStarters, BibTeXEntryTypeCharacters, BibTeXEntryMap, entryType)
+	result := b.BibTeXName(BibTeXEntryTypeStarters, BibTeXEntryTypeCharacters, BibTeXEmptyNameMap, entryType)
+	b.biblatexType = BibLaTeXKeptTypes[*entryType]
+	if mapped, isMapped := BibTeXEntryMap[*entryType]; isMapped {
+		*entryType = mapped
+	}
+	return result
 }
 
 // Forced EntryTypes
@@ -462,7 +470,8 @@ func (b *TBibTeXStream) EntryDefinitionBody(entryType string) bool {
 			/**/ b.setCurrentEntryKey(key) &&
 			/*  */ b.library.StartRecordingLibraryEntry(key, entryType) &&
 			/*    */ b.FieldDefinitionsety(key, BibTeXFieldMap, b.library.AssignField) &&
-			/*      */ b.library.FinishRecordingLibraryEntry(key)
+			/*      */ b.library.KeepBibLaTeXType(key, b.biblatexType) &&
+			/*        */ b.library.FinishRecordingLibraryEntry(key)
 	}
 }
 
