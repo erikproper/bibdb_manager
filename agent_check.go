@@ -29,7 +29,7 @@ import (
 
 // agentNotTools are the calls that are no MCP tool (nor on Lukani): only a plugin or a
 // terminal makes them (-agent).
-var agentNotTools = map[string]bool{"check": true}
+var agentNotTools = map[string]bool{"check": true, "harvest": true}
 
 const (
 	agentCheckFreeWait = 10 * time.Minute // at most this long until the service is free
@@ -41,19 +41,33 @@ func agentCheck(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	if key == "" {
 		return nil, fmt.Errorf("no entry %q", a.Key)
 	}
+	id, code, err := agentRunAndWait(s, "Check entry "+key, []string{"-fix_entries", key}, a.client)
+	if err != nil {
+		return nil, fmt.Errorf("check: %w", err)
+	}
+	out := map[string]any{"job": id, "exit": code, "key": key}
+	if now := agentResolveKey(ro, key); now != "" && now != key {
+		out["key"], out["merged_from"] = now, key // merged into another entry
+	}
+	return out, nil
+}
+
+// agentRunAndWait runs a command as an actions job, with its questions in the Dialogue tab,
+// once the service is free (waiting at most agentCheckFreeWait), and waits until it ends:
+// its job's id and exit code.
+func agentRunAndWait(s *TService, title string, args []string, client string) (string, int, error) {
 	if s == nil {
-		return nil, fmt.Errorf("check: the service does not run")
+		return "", 0, fmt.Errorf("the service does not run")
 	}
 	ended := make(chan int, 1)
-	title := "Check entry " + key
 	started := time.Now()
 	for {
-		err := s.runActionsJobFor(title, [][]string{{"-fix_entries", key}}, false, func(code int, _ *TJob) { ended <- code })
+		err := s.runActionsJobFor(title, [][]string{args}, false, func(code int, _ *TJob) { ended <- code })
 		if err == nil {
 			break
 		}
 		if time.Since(started) > agentCheckFreeWait {
-			return nil, fmt.Errorf("check: %w", err)
+			return "", 0, err
 		}
 		time.Sleep(agentCheckPoll)
 	}
@@ -62,13 +76,8 @@ func agentCheck(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	s.mu.Unlock()
 	id := ""
 	if job != nil {
-		job.setFrom("agent: " + a.client)
+		job.setFrom("agent: " + client)
 		id = job.id
 	}
-	code := <-ended
-	out := map[string]any{"job": id, "exit": code, "key": key}
-	if now := agentResolveKey(ro, key); now != "" && now != key {
-		out["key"], out["merged_from"] = now, key // merged into another entry
-	}
-	return out, nil
+	return id, <-ended, nil
 }
