@@ -35,6 +35,9 @@ func agentOfferPDF(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	} else if len(problems) > 0 {
 		return nil, fmt.Errorf("offer_pdf: %s", strings.Join(problems, "; "))
 	}
+	if current := entryPDFPath(key); FileExists(current) && sameFileContent(a.File, current) {
+		return map[string]any{"key": key, "taken": true, "same": true}, nil // nothing to do: no job (v30.455)
+	}
 	from := strings.TrimSpace(a.Reason) // where it comes from, as the question says it
 	id, code, stopped, err := agentRunAndWait(s, "PDF offered for "+key, []string{"-offer_pdf", key, a.File, from}, a.client)
 	if err != nil {
