@@ -159,7 +159,13 @@ func closeServiceDatabase() {
 func runsInService() bool {
 	if cmdUpdateDblp || cmdLoadDblpXml || cmdPushDblp || cmdRestoreDblp || cmdDeleteGarbage ||
 		cmdRestoreFromDump || cmdRestoreBackupName != "" || cmdNewKey || cmdSetSyncStatus != "" ||
-		cmdHarvest || cmdStartService || cmdStopService || cmdRestartService || cmdServiceStatus || cmdServe {
+		cmdStartService || cmdStopService || cmdRestartService || cmdServiceStatus || cmdServe {
+		return false
+	}
+	// A harvest reads stdin itself only without a file; with one (a command line saves its
+	// stdin to a file, saveStdin; the agent call harvest writes one) it runs on the kept
+	// library: a plugin's harvest of one entry in seconds, not a load of minutes (v30.452).
+	if cmdHarvest && flag.NArg() == 0 {
 		return false
 	}
 	if f := flag.Lookup("jobs_file"); f != nil && f.Value.String() != "" {
