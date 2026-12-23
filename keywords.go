@@ -23,6 +23,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"slices"
@@ -325,4 +326,39 @@ func (w *TWebUI) findKeywords(rw http.ResponseWriter, key, lookup string) {
 			return true, "Kept among the other keywords, to decide on. " + message
 		}}
 	w.answerSave(rw, v)
+}
+
+// agentProposeKeywords offers keywords for an entry (agent call "propose_keywords", MCP tool
+// bib_propose_keywords; Erik, 2026-12-23: reposiTUm's keywords, an "add" challenge): those
+// it lacks are kept as a candidate, with the reason as their source, for the person to add
+// or not. A short task keeps them, as an import's are kept.
+func agentProposeKeywords(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
+	key, reason := agentResolveKey(ro, a.Key), strings.TrimSpace(a.Reason)
+	switch {
+	case key == "":
+		return nil, fmt.Errorf("propose_keywords: no entry %q in the library", a.Key)
+	case reason == "":
+		return nil, fmt.Errorf("propose_keywords: give a reason: where the keywords come from")
+	case s == nil:
+		return nil, fmt.Errorf("propose_keywords: only the service keeps keywords")
+	}
+	var current string
+	ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, key, KeywordsField).Scan(&current) //nolint:errcheck // none
+	var lacking []string
+	for _, keyword := range splitKeywords(a.Keywords) {
+		if !keywordsWithin(keyword, current) {
+			lacking = append(lacking, keyword)
+		}
+	}
+	if len(lacking) == 0 {
+		return map[string]any{"key": key, "message": "The entry has these keywords already: nothing kept."}, nil
+	}
+	cwd, _ := os.Getwd()
+	v := &TWebSave{cmds: [][]string{{"-keep_keywords", key, reason, strings.Join(lacking, ", ")}}, dir: cwd, out: &collectSink{}, from: "agent " + a.client,
+		outcome: func(codes []int) (bool, string) { return len(codes) == 1 && codes[0] == 0, "" }}
+	if _, err := s.saveOrQueue(v); err != nil {
+		return nil, fmt.Errorf("propose_keywords: %w", err)
+	}
+	return map[string]any{"key": key, "new": lacking,
+		"message": "Kept among the entry's other keywords (now, or once the running task ends): the person adds them, or not, in its pop-up."}, nil
 }

@@ -105,6 +105,7 @@ type TAgentArgs struct {
 	Table string              `json:"table,omitempty"` // table, propose_table_rows
 	Rows  []map[string]string `json:"rows,omitempty"`  // propose_table_rows: column → value
 
+	Keywords   string `json:"keywords,omitempty"`   // propose_keywords: "a, b, c"
 	Recipients string `json:"recipients,omitempty"` // propose_email, as the next ones: addresses, with commas
 	Subject    string `json:"subject,omitempty"`
 	Text       string `json:"text,omitempty"`
@@ -144,6 +145,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"propose_contributor": agentProposeContributor,
 	"propose_relation":    agentProposeRelation,
 	"propose_alias":       agentProposeAlias,
+	"propose_keywords":    agentProposeKeywords,
 	"proposal":            agentProposal,
 	"report_suspect":      agentReportSuspect,
 	"suspects":            agentSuspects,

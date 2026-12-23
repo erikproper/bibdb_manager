@@ -94,7 +94,7 @@ type TMCPTool struct {
 
 // mcpWritingTools are the tools that leave something behind (a proposal, a report); the
 // library itself is never changed by a tool.
-var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_propose_contributor": true, "bib_propose_relation": true, "bib_propose_alias": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
+var mcpWritingTools = map[string]bool{"bib_propose": true, "bib_propose_pdf": true, "bib_propose_email": true, "bib_propose_contributor": true, "bib_propose_relation": true, "bib_propose_alias": true, "bib_propose_keywords": true, "bib_report_suspect": true, "bib_add_entry": true, "bib_propose_merge": true, "bib_propose_table_rows": true, "bib_report_app_problem": true, "bib_app_problem": true, "bib_select_keys": true, "bib_field_overrides": true, "bib_sync": true}
 
 // mcpToolList is the tools as tools/list gives them, with their annotations (read-only
 // or not; never destructive).
@@ -205,6 +205,12 @@ var mcpTools = []TMCPTool{
 			"preferred": map[string]any{"type": "boolean", "description": "also the entry's preferred alias"},
 			"reason":    map[string]any{"type": "string", "description": "why the alias names that entry"},
 			"evidence":  map[string]any{"type": "string", "description": "URLs, DOIs, pages"},
+		}}},
+	{"bib_propose_keywords", "Offer keywords for an entry, e.g. those a repository or the publication gives: the ones the entry lacks are kept among its other keywords, and the person adds them, or not, in the entry's pop-up (Keywords). The entry's own keywords are not changed.",
+		map[string]any{"type": "object", "required": []string{"key", "keywords", "reason"}, "properties": map[string]any{
+			"key":      map[string]any{"type": "string", "description": "the entry (global key or alias)"},
+			"keywords": map[string]any{"type": "string", "description": "the keywords, separated by commas"},
+			"reason":   map[string]any{"type": "string", "description": "where they come from, shown with them, e.g. reposiTUm 20.500.12708/191647"},
 		}}},
 	{"bib_propose_relation", "Propose that two entries are versions of one work, e.g. a reprint and its original, a preprint and the published paper, a conference paper and its journal version. They stay two entries; the relation keeps them from being taken for doubles, and shows on their pages. keys: [the entry that the kind names first, the other]; e.g. kind version for a reprint and its original. A wrong kind is refused with the list of kinds. The person reviews it in the web UI's Dialogue tab.",
 		map[string]any{"type": "object", "required": []string{"keys", "kind", "reason"}, "properties": map[string]any{
