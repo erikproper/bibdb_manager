@@ -41,11 +41,14 @@ func agentCheck(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	if key == "" {
 		return nil, fmt.Errorf("no entry %q", a.Key)
 	}
-	id, code, err := agentRunAndWait(s, "Check entry "+key, []string{"-fix_entries", key}, a.client)
+	id, code, stopped, err := agentRunAndWait(s, "Check entry "+key, []string{"-fix_entries", key}, a.client)
 	if err != nil {
 		return nil, fmt.Errorf("check: %w", err)
 	}
 	out := map[string]any{"job": id, "exit": code, "key": key}
+	if stopped {
+		out["stopped"] = true
+	}
 	if now := agentResolveKey(ro, key); now != "" && now != key {
 		out["key"], out["merged_from"] = now, key // merged into another entry
 	}
@@ -54,10 +57,11 @@ func agentCheck(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 
 // agentRunAndWait runs a command as an actions job, with its questions in the Dialogue tab,
 // once the service is free (waiting at most agentCheckFreeWait), and waits until it ends:
-// its job's id and exit code.
-func agentRunAndWait(s *TService, title string, args []string, client string) (string, int, error) {
+// its job's id and exit code, and whether the person stopped it (an interrupted job can end
+// with 0: what it did so far is saved).
+func agentRunAndWait(s *TService, title string, args []string, client string) (string, int, bool, error) {
 	if s == nil {
-		return "", 0, fmt.Errorf("the service does not run")
+		return "", 0, false, fmt.Errorf("the service does not run")
 	}
 	ended := make(chan int, 1)
 	started := time.Now()
@@ -67,7 +71,7 @@ func agentRunAndWait(s *TService, title string, args []string, client string) (s
 			break
 		}
 		if time.Since(started) > agentCheckFreeWait {
-			return "", 0, err
+			return "", 0, false, err
 		}
 		time.Sleep(agentCheckPoll)
 	}
@@ -79,5 +83,12 @@ func agentRunAndWait(s *TService, title string, args []string, client string) (s
 		job.setFrom("agent: " + client)
 		id = job.id
 	}
-	return id, <-ended, nil
+	code := <-ended
+	stopped := false
+	if job != nil {
+		job.mu.Lock()
+		stopped = job.stopping || job.state == jobStopped
+		job.mu.Unlock()
+	}
+	return id, code, stopped, nil
 }

@@ -51,12 +51,15 @@ func agentHarvest(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		return nil, fmt.Errorf("harvest: %w", err)
 	}
 	f.Close() //nolint:errcheck
-	id, code, err := agentRunAndWait(s, "Harvest into "+key, []string{"-harvest", f.Name()}, a.client)
+	id, code, stopped, err := agentRunAndWait(s, "Harvest into "+key, []string{"-harvest", f.Name()}, a.client)
 	if err != nil {
 		os.Remove(f.Name()) //nolint:errcheck
 		return nil, fmt.Errorf("harvest: %w", err)
 	}
 	out := map[string]any{"job": id, "exit": code, "key": key}
+	if stopped {
+		out["stopped"] = true // the person stopped it: not all may be harvested
+	}
 	if len(skipped) > 0 {
 		out["skipped"] = skipped
 	}
