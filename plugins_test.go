@@ -127,7 +127,7 @@ func TestPluginFields(t *testing.T) {
 	defer func() { plugins = saved }()
 	plugins = []TPlugin{{Name: "Repo", Program: "/bin/sh",
 		Tasks:  []TPluginTask{{Label: "Submit", Groups: []string{"to-add"}, Needs: map[string]int{"repo_oa": 1}}},
-		Fields: []TPluginField{{Name: "repo_oa", Label: "Open access", Values: []string{"yes", "no"}}, {Name: "repo_projects", Label: "Projects"}}}}
+		Fields: []TPluginField{{Name: "repo_oa", Label: "Open access", Values: []string{"yes", "no"}}, {Name: "repo_projects", Label: "Projects"}, {Name: "repo_talk", Label: "Talk", Types: []string{"inproceedings"}}}}}
 	registerPluginFields()
 	if !BibTeXAllowedEntryFields["article"].Set().Contains("repo_oa") || !bibGetNonExportFields.Contains("repo_projects") || !renderNonExportFields.Contains("repo_oa") {
 		t.Error("not allowed, or exported")
@@ -137,15 +137,18 @@ func TestPluginFields(t *testing.T) {
 	}
 	fields := map[string]string{}
 	value := func(field string) string { return fields[field] }
-	if got := entryPlugins([]string{"other"}, value); len(got) != 0 {
+	if got := entryPlugins("article", []string{"other"}, value); len(got) != 0 {
 		t.Errorf("on an entry its tasks are not for: %v", got)
 	}
-	got := entryPlugins([]string{"to-add"}, value)
+	got := entryPlugins("article", []string{"to-add"}, value)
 	if len(got) != 1 || len(got[0].Fields) != 2 || got[0].Tasks[0].Missing != "needs Open access" {
 		t.Fatalf("entryPlugins: %+v", got)
 	}
+	if got := entryPlugins("inproceedings", []string{"to-add"}, value); len(got[0].Fields) != 3 {
+		t.Errorf("an inproceedings: %d fields, want 3", len(got[0].Fields))
+	}
 	fields["repo_oa"] = "yes"
-	if got := entryPlugins([]string{"to-add"}, value); got[0].Fields[0].Value != "yes" || got[0].Tasks[0].Missing != "" {
+	if got := entryPlugins("article", []string{"to-add"}, value); got[0].Fields[0].Value != "yes" || got[0].Tasks[0].Missing != "" {
 		t.Errorf("with a value: %+v", got)
 	}
 }

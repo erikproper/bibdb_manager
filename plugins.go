@@ -57,6 +57,9 @@ type TPluginField struct {
 	Values []string `json:"values,omitempty"`
 	// Default is what the plugin takes when the entry has none (shown, not stored).
 	Default string `json:"default,omitempty"`
+	// Types are the entry types it applies to, e.g. a presentation for inproceedings; none:
+	// all.
+	Types []string `json:"types,omitempty"`
 }
 
 // registerPluginFields allows the plugins' fields in every entry, and keeps them out of
@@ -97,9 +100,9 @@ type TEntryPluginField struct {
 	Value string
 }
 
-// entryPlugins are the plugins with tasks on an entry in these groups, with their fields
-// (value gives the entry's).
-func entryPlugins(groups []string, value func(field string) string) []TEntryPlugin {
+// entryPlugins are the plugins with tasks on an entry of this type in these groups, with
+// their fields for its type (value gives the entry's).
+func entryPlugins(entryType string, groups []string, value func(field string) string) []TEntryPlugin {
 	var out []TEntryPlugin
 	for _, p := range plugins {
 		var tasks []TEntryPluginTask
@@ -113,7 +116,9 @@ func entryPlugins(groups []string, value func(field string) string) []TEntryPlug
 		}
 		entry := TEntryPlugin{Name: p.Name, Tasks: tasks}
 		for _, f := range p.Fields {
-			entry.Fields = append(entry.Fields, TEntryPluginField{TPluginField: f, Value: value(f.Name)})
+			if len(f.Types) == 0 || slices.Contains(f.Types, entryType) {
+				entry.Fields = append(entry.Fields, TEntryPluginField{TPluginField: f, Value: value(f.Name)})
+			}
 		}
 		out = append(out, entry)
 	}

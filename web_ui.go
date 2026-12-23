@@ -704,7 +704,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"SplitOpen":   splitOpenCount(ro, key),
 		"Relations":   webEntryRelations(ro, key),
 		"AllGroups":   webGroupNames(ro, groups),
-		"Plugins":       entryPlugins(groups, func(field string) string { return fieldValue(fields, field) }),
+		"Plugins":       entryPlugins(entryType, groups, func(field string) string { return fieldValue(fields, field) }),
 		"Keywords":      splitKeywords(fieldValue(fields, KeywordsField)),
 		"KeywordOthers": entryKeywordCandidates(ro, key),
 	})
