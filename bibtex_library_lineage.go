@@ -169,6 +169,9 @@ func (l *TBibTeXLibrary) setLineage(key, field, value, source string, edited boo
 		l.LineageMap[key] = map[string]TLineageRecord{}
 	}
 	l.LineageMap[key][field] = TLineageRecord{Value: value, Source: source, Edited: edited}
+	// Kept in memory here: the service need not load the library afresh for it (Erik,
+	// 2026-12-23: each keyword added or removed took a load of about 45 s).
+	writesKeptInMemory([]string{"entry_lineage"}, nil)
 	editedInt := 0
 	if edited {
 		editedInt = 1
