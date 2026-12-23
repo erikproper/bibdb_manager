@@ -142,6 +142,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/proposal/", w.handleProposal)
 	mux.HandleFunc(prefix+"/api/job/", w.handleJob)
 	mux.HandleFunc(prefix+"/api/qpdf", w.handleQuestionPDF)
+	mux.HandleFunc(prefix+"/qpdf/{n}", w.handleQuestionPDFs)
 	mux.HandleFunc(prefix+"/api/dblpsearch", w.handleDBLPSearch)
 	mux.HandleFunc(prefix+"/api/dblpfind", w.handleDBLPFind)
 	mux.HandleFunc(prefix+"/frag/dblp", w.handleDBLPFrag)
@@ -831,6 +832,25 @@ func (w *TWebUI) handleQuestionPDF(rw http.ResponseWriter, r *http.Request) {
 	if err := openWithOS(q.PDF); err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 	}
+}
+
+// handleQuestionPDFs opens one of the PDFs of the open "pdf_choice" question of the
+// Dialogue tab's job (qpdf/<n>): GET shows it in the browser, POST with the OS's viewer.
+// Only the files the question names.
+func (w *TWebUI) handleQuestionPDFs(rw http.ResponseWriter, r *http.Request) {
+	actionsTab.mu.Lock()
+	job := actionsTab.job
+	actionsTab.mu.Unlock()
+	var q *TQuestion
+	if job != nil {
+		q = job.openQuestion()
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if q == nil || err != nil || n < 0 || n >= len(q.PDFs) || q.PDFs[n].Path == "" {
+		http.NotFound(rw, r)
+		return
+	}
+	showPDF(rw, r, q.PDFs[n].Path)
 }
 
 // entryPDFPath is where an entry's PDF lives: <base>.files/<key>.pdf.

@@ -56,7 +56,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.453"
+const AppVersion = "30.454"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4307,6 +4307,7 @@ var (
 	cmdGetEprintPdfs            bool
 	cmdGetPdf                   bool
 	cmdStorePdf                 bool // -store_pdf <key> <URL or file>: an accepted "pdf" proposal row (pdf_store.go)
+	cmdOfferPdf                 bool // -offer_pdf <key> <file> [<from>]: a PDF a plugin offers (pdf_choice.go)
 	cmdCheckPdfTitle            bool
 	cmdAddFailedURLs            bool
 	cmdFindEntries              bool
@@ -4465,6 +4466,7 @@ func main() {
 	flag.BoolVar(&cmdPull, "pull", false, "with -sync: skip up-sync (phase 1) and re-import; only write bib output from DB")
 	flag.BoolVar(&cmdGetPdfs, "get_pdfs", false, "download missing PDFs into the files folder")
 	flag.BoolVar(&cmdCheckPdfTitle, "check_pdf_title", false, "check the title of an entry's PDF just added: -check_pdf_title <key>")
+	flag.BoolVar(&cmdOfferPdf, "offer_pdf", false, "a PDF a plugin offers for an entry: taken when it has none and it fits, else asked which one it keeps: -offer_pdf <key> <file> [<from>]")
 	flag.BoolVar(&cmdStorePdf, "store_pdf", false, "store a PDF for an entry from a URL or a file: -store_pdf <key> <source> (an accepted proposal)")
 	flag.BoolVar(&cmdGetPdf, "get_pdf", false, "download the PDF of one entry from its url or eprint: -get_pdf <key>")
 	flag.BoolVar(&cmdGetEprintPdfs, "get_eprint_pdfs", false, "download missing PDFs from an eprint's site: -get_eprint_pdfs <eprinttype>")

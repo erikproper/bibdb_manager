@@ -76,7 +76,13 @@ func doStorePDF(args []string) {
 		messagef("No such entry: %s\n", args[0])
 		endRun(1)
 	}
-	src := strings.TrimSpace(args[1])
+	storeEntryPDF(key, args[1])
+}
+
+// storeEntryPDF stores the PDF at src (a URL or a file) as the entry's: one it has goes to
+// the Trash; its title is checked against the entry's. A failure ends the run.
+func storeEntryPDF(key, src string) {
+	src = strings.TrimSpace(src)
 	path := entryPDFPath(key)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		messagef("Not stored: %s\n", err)

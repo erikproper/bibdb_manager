@@ -862,12 +862,32 @@ async function loadProposals() {
   for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
 }
-function proposedPDFRow(p, r, i) { // a PDF that an agent contributes: to open, next to the one the entry has
-  const about = (size, pages) => (size >= 1e6 ? (size / 1e6).toFixed(1) + " MB" : Math.ceil(size / 1e3) + " KB") + (pages ? ", " + pages + (pages === 1 ? " page" : " pages") : "");
+// pdfSideHTML is one PDF of a comparison, the same wherever two PDFs of an entry meet (a
+// merge, a plugin's PDF, a proposed one; pdf_choice.go): a link to open it (show: its path
+// under BASE; none: no PDF), its name, size and pages, what its first pages say about the
+// entry, and why it may not be the entry's.
+const pdfAbout = (size, pages) => (size >= 1e6 ? (size / 1e6).toFixed(1) + " MB" : Math.ceil(size / 1e3) + " KB") + (pages ? ", " + pages + (pages === 1 ? " page" : " pages") : "");
+function pdfSideHTML(s, show, note) {
+  if (!s || !show) return '<span class="muted">(none)</span>';
+  return '<a href="#" data-show="' + esc(show) + '">Open the PDF</a>' + (s.name ? ' <span class="muted">' + esc(s.name) + "</span>" : "") +
+    '<br><span class="muted">' + (s.size ? pdfAbout(s.size, s.pages) : "") + (note ? (s.size ? "; " : "") + esc(note) : "") + (s.checks || []).map((c) => "<br>" + esc(c)).join("") + "</span>" +
+    (s.problem ? '<div class="pprob">' + esc(s.problem) + "</div>" : "");
+}
+// wireShow makes the links of pdfSideHTML open their PDF: in the browser or with the viewer.
+function wireShow(root, say) {
+  for (const a of root.querySelectorAll("[data-show]")) a.onclick = async (e) => {
+    e.preventDefault(); e.stopPropagation();
+    const url = BASE + "/" + a.dataset.show;
+    if (pdfInBrowser) { window.open(url, "_blank", "noopener"); return; }
+    try { const r = await fetch(url, { method: "POST" }); (say || toast)(r.ok ? "Opened." : "Could not open it (" + r.status + ")."); } catch (err) { lost(err); }
+  };
+}
+function proposedPDFRow(p, r, i) { // a PDF that an agent contributes: next to the one the entry has, as in a merge
+  const present = r.old ? { size: p.pdf.old_size, pages: p.pdf.old_pages } : null;
+  const offered = { name: p.pdf.name, size: p.pdf.size, pages: p.pdf.pages, checks: p.pdf.checks, problem: (r.problems || []).join("; ") };
   return '<tr><td><input type="checkbox" data-a="' + i + '"' + ((r.problems || []).length ? "" : " checked") + '></td><td><a href="#" data-entry="' + esc(r.key) + '">' + esc(r.key) + '</a><br><span class="muted">' + esc(r.title || "") + '</span></td><td class="field">pdf</td><td class="pold">' +
-    (r.old ? '<a href="#" data-show="pdf/' + encodeURIComponent(r.key) + '">Open the present PDF</a><br><span class="muted">' + (p.pdf.old_size ? about(p.pdf.old_size, p.pdf.old_pages) + "; " : "") + 'it goes to the Trash</span>' : '<span class="muted">(none)</span>') +
-    '</td><td class="pnew"><input type="hidden" data-v="' + i + '" value="' + esc(r.new) + '"><a href="#" data-show="proposedpdf/' + encodeURIComponent(p.id) + '">Open the proposed PDF</a><br><span class="muted">' + esc(p.pdf.name) + ", " + about(p.pdf.size, p.pdf.pages) +
-    (p.pdf.checks || []).map((c) => "<br>" + esc(c)).join("") + "</span>" + ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
+    pdfSideHTML(present, present ? "pdf/" + encodeURIComponent(r.key) : "", "it goes to the Trash") +
+    '</td><td class="pnew"><input type="hidden" data-v="' + i + '" value="' + esc(r.new) + '">' + pdfSideHTML(offered, "proposedpdf/" + encodeURIComponent(p.id)) + "</td></tr>";
 }
 // An e-mail that an agent proposes (agent_propose_email.go): changed here, and saved as a draft.
 function proposedMailHTML(p) {
@@ -932,12 +952,7 @@ function proposalHTML(p) {
 function wireProposal(el) {
   const id = el.dataset.id, say = (m) => { el.querySelector(".pmsg").textContent = m; };
   for (const a of el.querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
-  for (const a of el.querySelectorAll("[data-show]")) a.onclick = async (e) => {
-    e.preventDefault(); e.stopPropagation();
-    const url = BASE + "/" + a.dataset.show;
-    if (pdfInBrowser) { window.open(url, "_blank", "noopener"); return; }
-    try { const r = await fetch(url, { method: "POST" }); say(r.ok ? "Opened." : "Could not open it (" + r.status + ")."); } catch (err) { lost(err); }
-  };
+  wireShow(el, say);
   el.querySelector('[data-do="reject"]').onclick = () => proposalPost(id, "reject", null, say);
   el.querySelector('[data-do="apply"]').onclick = () => {
     const rows = [...el.querySelectorAll("[data-a]")].map((c) => ({ accept: c.checked, value: el.querySelector('[data-v="' + c.dataset.a + '"]').value }));
@@ -1128,6 +1143,18 @@ function openQuestion() {
       '<button class="plain" data-qopt="d" title="These are two different people: never ask again">Different people</button><span style="flex:1"></span>' + stopButton(q) + "</div>" +
       editHTML(cur ? cur.value : ""));
     wireEdit("e");
+    return;
+  }
+  // Two PDFs of an entry (pdf_choice.go): each with its own button, laid out as a proposed
+  // PDF is (pdfSideHTML).
+  if (q.topic === "pdf_choice") {
+    const pdfs = q.pdfs || [], side = (i, ans) => '<div style="flex:1;min-width:0"><span class="qlabel">' + esc((pdfs[i] || {}).role || "") + "</span>" +
+      '<div style="font-size:13.5px;margin:4px 0 8px">' + pdfSideHTML(pdfs[i], pdfs[i] && pdfs[i].path ? "qpdf/" + i : "") + "</div>" +
+      '<button class="plain" data-qopt="' + ans + '">' + esc(cap(label(ans))) + "</button></div>";
+    showQuestion(d, (entries[0] ? entryCard(entries[0], "For entry") : "") + warnBox(q.warning) +
+      '<div class="qopts" style="display:flex;gap:24px;margin:8px 0">' + side(0, "k") + side(1, "t") + "</div>" +
+      '<div class="qactions"><span style="flex:1"></span>' + stopButton(q) + "</div>");
+    wireShow($("mbody"));
     return;
   }
   // A field challenge: the entry, a choice between the current and the challenging value,

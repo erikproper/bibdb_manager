@@ -210,6 +210,7 @@ var tablesNotInMemory = map[string]bool{
 	"url_short_links":           true, // url_short.go: read when a bib file is written
 	"shorten_derived":           true, // shorten_derived.go: read when a bib file is written
 	"non_double_contributors":   true, // read from the database when asked (isNonDoubleContributorPair)
+	"contributor_orcid_seen":    true, // read from the database when asked (per contributor and ORCID)
 	"table_modification_times":  true,
 	"entry_warnings":            true,
 	// Erik, 2026-11-29: these made the next job load the library afresh (about 30 s)
@@ -232,7 +233,19 @@ type tInPlaceRefresh struct {
 
 var inPlaceRefreshes = []tInPlaceRefresh{
 	// About 1 s on the full library: a merge writes old keys (Erik, 2026-11-29).
-	{"key aliases", []string{"old_keys", "key_aliases"}, refreshKeyAliasesInPlace},
+	// dblp_canonical: a DBLP key as an alias of its entry (buildKeyAliasesFromDb); a harvest
+	// writes it, which made the next job load the library afresh (Erik, 2026-12-24: a
+	// Zotero harvest reloaded the library after each entry).
+	{"key aliases", []string{"old_keys", "key_aliases", "dblp_canonical"}, refreshKeyAliasesInPlace},
+	// The lineage of the field values and the sources' signatures, as the load reads them
+	// (loadEntryMetadata): written by every merge and harvest; a few seconds on the full
+	// library, against minutes for a load (v30.454).
+	{"lineage", []string{"entry_lineage", "source_field_signatures"}, func() {
+		Library.LineageMap = map[string]map[string]TLineageRecord{}
+		Library.SourceSignatures = map[string]map[string]map[string]string{}
+		loadEntryLineageFromDb(&Library)
+		loadSourceFieldSignaturesFromDb(&Library)
+	}},
 	// About 5 s on the full library (330,000 contributors), against about 30 s for a load.
 	{"contributors", []string{"contributors", "contributor_names", "contributor_orcids", "contributor_id_oldies"},
 		refreshContributorsInPlace},

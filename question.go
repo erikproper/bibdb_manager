@@ -33,7 +33,8 @@ type TQuestion struct {
 	Kind string `json:"kind"`
 	ID   string `json:"id,omitempty"` // given by the service; an answer names it
 	// Topic tells what the question is about, for a client that lays it out:
-	// "dblp_candidate" (which DBLP entry matches a library entry: Options carry the
+	// "pdf_choice" (which of two PDFs the entry keeps: PDFs), "dblp_candidate" (which DBLP
+	// entry matches a library entry: Options carry the
 	// candidates), "library_candidate" (which library entry matches a harvested
 	// one), "field_challenge" (Field, Values current/challenger), "name_pair"
 	// (Field, Values current/challenger), "relation" (which versions of one work the
@@ -51,6 +52,9 @@ type TQuestion struct {
 	Again   bool              `json:"again,omitempty"`   // asked again after an answer it does not take
 	// PDF is a PDF file the question is about: the page shows a PDF icon that opens it.
 	PDF string `json:"pdf,omitempty"`
+	// PDFs are the two PDFs of a "pdf_choice" question (pdf_choice.go): the entry's
+	// present one and the other, each opened through qpdf/<n>.
+	PDFs []TQuestionPDF `json:"pdfs,omitempty"`
 }
 
 // TQuestionOption is an answer the question offers.

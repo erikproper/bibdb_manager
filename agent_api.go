@@ -158,6 +158,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"add_entry":           agentAddEntry,
 	"check":               agentCheck,
 	"harvest":             agentHarvest,
+	"offer_pdf":           agentOfferPDF,
 	"dblp":                agentDblp,
 	"wait":                agentWait,
 	"propose_merge":       agentProposeMerge,

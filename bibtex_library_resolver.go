@@ -38,11 +38,16 @@ func (l *TBibTeXLibrary) ResolveFileReferences(key, otherKey string) string {
 
 	if regularFileReference != otherFileReference {
 		if FileExists(fqOtherFileReference) {
-			if FileExists(fqRegularFileReference) &&
-				l.WarningYesNoQuestion("Keep current", "Non-equal file reference; choice needed\nFor %s\nChallenge: %s\nCurrent:   %s", key, fqOtherFileReference, fqRegularFileReference) {
-				FileDelete(fqOtherFileReference)
-			} else {
+			switch {
+			case !FileExists(fqRegularFileReference):
 				FileRename(fqOtherFileReference, fqRegularFileReference)
+			case sameFileContent(fqOtherFileReference, fqRegularFileReference):
+				FileDelete(fqOtherFileReference)
+			case l.askPDFChoice(key, fqRegularFileReference, fqOtherFileReference, "", "the merged entry ("+otherKey+")"):
+				moveFileToTrash(fqRegularFileReference) // as a stored PDF replaces one (pdf_store.go)
+				FileRename(fqOtherFileReference, fqRegularFileReference)
+			default:
+				moveFileToTrash(fqOtherFileReference)
 			}
 		}
 	}
