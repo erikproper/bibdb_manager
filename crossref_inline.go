@@ -27,7 +27,7 @@ package main
 // crossrefNotInherited are the fields of a parent an entry does not take over.
 var crossrefNotInherited = map[string]bool{
 	"crossref": true, "doi": true, "url": true, "urldate": true, DBLPField: true, "researchgate": true,
-	"pages": true, PreferredAliasField: true, LocalURLField: true, JabrefFileField: true, ToAppearField: true,
+	"pages": true, PreferredAliasField: true, LocalURLField: true, JabrefFileField: true, ToAppearField: true, PubStateField: true,
 	AbstractField: true, "note": true, "isbn": true,
 }
 

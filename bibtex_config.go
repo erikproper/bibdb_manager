@@ -99,7 +99,11 @@ const (
 	IgnoreField         = ""
 	PreferredAliasField = "preferredalias"
 	DBLPField           = "dblp"
-	ToAppearField       = "toappear" // "yes": accepted, not yet published (Erik, 2026-12-01)
+	ToAppearField       = "toappear" // until v30.440: the date an entry became "to appear"; now pubstate forthcoming
+	// PubStateField is where a publication stands before it is out, in biblatex's terms
+	// (Erik, 2026-12-23): submitted (under review), forthcoming (to appear), inpress, …;
+	// empty: published. Kept, never exported (pubstate.go).
+	PubStateField = "pubstate"
 	TitleField          = "title"
 	GroupsField         = "groups"
 	JabrefFileField     = "file"
@@ -229,7 +233,7 @@ func init() {
 		DBLPField, "researchgate", "abstract", "keywords",
 		"eprinttype", "eprint", "langid",
 		"url", "urldate", "urloriginal", ShortURLField,
-		"withdrawn", ToAppearField)
+		"withdrawn", ToAppearField, PubStateField)
 
 	// Needed for what?? Legacy? Import??
 	//BibTeXImportFields.Unite(BibTeXAllowedFields)

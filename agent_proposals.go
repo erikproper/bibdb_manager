@@ -376,8 +376,8 @@ func agentPropose(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 					row.Problems = append(row.Problems, problems...)
 				case row.Field == PDFPagesField: // a paper's place in its volume's PDF: applying cuts its PDF (pdf_split.go)
 					row.Problems = append(row.Problems, pdfSplitRowProblems(ro, row.Key, row.New)...)
-				case row.Field == ToAppearField:
-					row.New = NormaliseToAppear(nil, row.New)
+				case row.Field == ToAppearField, row.Field == PubStateField: // pubstate.go
+					row.Field, row.New = PubStateField, NormalisePubState(nil, row.New)
 				case row.Field == DBLPField:
 					row.New = normalizeDblpKey(row.New)
 					row.Problems = append(row.Problems, agentDblpRowProblems(ro, row.Key, row.New)...)

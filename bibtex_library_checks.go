@@ -22,7 +22,6 @@ import (
 	"os"
 	"regexp"
 	"strings"
-	"time"
 )
 
 /*
@@ -1594,30 +1593,6 @@ func (l *TBibTeXLibrary) CheckWithdrawn(entry *TBibTeXEntry) {
 	}
 }
 
-// toAppearCheckAfter is how long an entry may be "to appear" before the checks ask
-// whether it is out by now.
-const toAppearCheckAfter = 6 // months
-
-// CheckToAppear makes a toappear value its date, and warns about one older than six
-// months: time to check whether the publication is out (then drop toappear and complete
-// the entry).
-func (l *TBibTeXLibrary) CheckToAppear(entry *TBibTeXEntry) {
-	value := entry.FieldValue(ToAppearField)
-	if value == "" {
-		return
-	}
-	date := NormaliseToAppear(l, value)
-	if date != value {
-		l.setEntryField(entry, ToAppearField, date)
-	}
-	if date == "" {
-		return
-	}
-	if since, err := time.Parse(time.DateOnly, date); err == nil && time.Now().After(since.AddDate(0, toAppearCheckAfter, 0)) {
-		l.ReportEntryWarning(entry.Key, WarningToAppearOld, date, toAppearCheckAfter)
-	}
-}
-
 func (l *TBibTeXLibrary) CheckNeedToSplitBookishEntry(keyRAW string) string {
 	key := l.MapEntryKey(keyRAW) // Dealias, while we are likely to do this immediately after a merge (for now)
 	// After merging all doubles, we can do this as part of the consistency check and CheckCrossref in particular, and then don't need to dealias.
@@ -2099,7 +2074,7 @@ func (l *TBibTeXLibrary) CheckEntry(entry *TBibTeXEntry) {
 			l.CheckYear(entry)
 			l.CheckURLDate(entry)
 			l.CheckWithdrawn(entry)
-			l.CheckToAppear(entry)
+			l.CheckPubState(entry) // pubstate.go; also moves an old toappear into it
 			l.CheckGarbledContributors(entry)
 		}
 	}

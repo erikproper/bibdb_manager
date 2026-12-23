@@ -178,7 +178,8 @@ const (
 	WarningBadISSN                  = "Wrong ISSN: %q."
 	WarningBadYear                  = "Wrong year: %q."
 	WarningBadDate                  = "Wrong URL date: %q."
-	WarningToAppearOld              = "To appear since %s (over %d months): check whether it is out by now; then remove toappear and complete the entry."
+	WarningToAppearOld              = "To appear since %s (over %d months): check whether it is out by now; then remove pubstate and complete the entry."
+	WarningUnderReviewOld           = "Under review since %s (over %d months): check whether it was accepted (pubstate forthcoming) or is no longer under review."
 	WarningUnresolvedUnicode        = "Unresolved \\unicode escape in field '%s': %s"
 
 	WarningStateNamesLineTooShort              = "Line in state names file is too short: %s"

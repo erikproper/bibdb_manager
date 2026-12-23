@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.439"
+const AppVersion = "30.440"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2250,8 +2250,11 @@ func setFieldByHand(key, field, value string) {
 		setEntryAbstract(key, value)
 		return
 	}
-	if field == ToAppearField { // "yes": today's date; empty or "no": not to appear (any more)
-		value = NormaliseToAppear(nil, value)
+	if field == ToAppearField { // as before v30.440: now pubstate forthcoming (pubstate.go)
+		field, value = PubStateField, NormalisePubState(nil, value)
+	}
+	if field == PubStateField {
+		value = NormalisePubState(nil, value)
 	}
 	if field == KeywordsField { // "a, b, c" (keywords.go)
 		value = normaliseKeywords(value)

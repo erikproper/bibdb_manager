@@ -589,6 +589,7 @@ func init() {
 	fieldNormalisers["journal"] = NormaliseTitleString
 	fieldNormalisers["langid"] = NormaliseLanguageID
 	fieldNormalisers[ToAppearField] = NormaliseToAppear
+	fieldNormalisers[PubStateField] = NormalisePubState
 	fieldNormalisers["number"] = NormaliseNumberValue
 	fieldNormalisers["organization"] = NormaliseLiteralString
 	fieldNormalisers["pages"] = NormalisePagesValue

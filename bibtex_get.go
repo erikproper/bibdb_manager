@@ -951,7 +951,7 @@ var bibGetNonExportFields = func() TStringSet {
 	s.Add(
 		GroupsField, EntryTypeField,
 		"date-added", "date-modified",
-		"keywords", "repositum", // abstract: written when include_abstract (entryGetString)
+		"keywords", "repositum", PubStateField, // abstract: written when include_abstract (entryGetString)
 		"owner", "creationdate", "modificationdate", JabrefFileField,
 		"bdsk-url-1", "bdsk-url-2", "bdsk-url-3", "bdsk-url-4", "bdsk-url-5",
 		"bdsk-url-6", "bdsk-url-7", "bdsk-url-8", "bdsk-url-9",
@@ -993,7 +993,7 @@ func (l *TBibTeXLibrary) entryGetString(
 	foldedUrldate := false
 	{
 		note, folded := entry.FieldValue("note"), false
-		if cfg.ToAppearAsNote && NormaliseToAppear(nil, entry.FieldValue(ToAppearField)) != "" {
+		if cfg.ToAppearAsNote && pubStateToAppear(entry.FieldValue(PubStateField)) {
 			note, folded = joinNote(note, "To appear"), true
 		}
 		if urldate := entry.FieldValue("urldate"); cfg.UrldateAsNote && urldate != "" {
