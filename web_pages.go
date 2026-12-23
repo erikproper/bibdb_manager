@@ -3023,6 +3023,34 @@ async function showAbstracts(key, box) {
   };
 }
 
+// showKeywords compares an entry's keywords with the others kept for it (from imports):
+// use them instead, add those it lacks, or drop them (keywords.go).
+async function showKeywords(key, box) {
+  let d;
+  try { d = await get("/api/keywords/" + encodeURIComponent(key), "json"); } catch (e) { lost(e); return; }
+  const when = (t) => t ? new Date(t * 1000).toLocaleDateString() : "";
+  const list = (ks, fresh) => ks.map((k) => fresh && fresh.includes(k) ? "<b>" + esc(k) + "</b>" : esc(k)).join(", ");
+  box.innerHTML = '<div class="card absitem"><div class="line"><b>The entry\'s keywords</b></div><div style="font-size:13px">' + (d.current.length ? list(d.current) : '<span class="muted">none</span>') + "</div></div>" +
+    d.others.map((k, i) => '<div class="card absitem"><div class="line"><b>Other ' + (i + 1) + '</b><span class="muted">' + esc(k.source || "unknown source") + (k.when ? ", " + esc(when(k.when)) : "") + "</span>" +
+      '<span style="flex:1"></span><button class="action" data-kwdo="use" data-set="' + esc(k.set_key) + '" title="These instead of the entry\'s (which are kept among the others)">Use these</button>' +
+      (k.new && k.new.length && d.current.length ? '<button class="plain" data-kwdo="add" data-set="' + esc(k.set_key) + '" title="Add those in bold to the entry\'s">Add the ' + k.new.length + " new</button>" : "") +
+      '<button class="plain" data-kwdo="dismiss" data-set="' + esc(k.set_key) + '">Drop them</button></div><div style="font-size:13px">' + list(k.keywords, k.new) + "</div></div>").join("") +
+    (d.others.length > 1 ? '<div class="line"><span style="flex:1"></span><button class="plain" data-kwdo="dismiss" data-set="all">Drop all the others</button></div>' : "") +
+    '<div class="muted absmsg"></div>';
+  box.hidden = false;
+  for (const b of box.querySelectorAll("[data-kwdo]")) b.onclick = async () => {
+    const say = (m) => { box.querySelector(".absmsg").textContent = m; };
+    say("Working…");
+    try {
+      const r = await fetch(BASE + "/api/keywords/" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: b.dataset.kwdo, set_key: b.dataset.set }) });
+      if (!r.ok) { say(await r.text()); return; }
+      const res = await awaitSave(await r.json(), say);
+      toast(res.message || "Done.");
+      openEntry(key); // shown afresh
+    } catch (e) { lost(e); say(String(e.message || e)); }
+  };
+}
+
 // ---- pop-ups: an entry, an author; Back goes to the previous one ----
 let stack = [];
 function popup(title, html, push) {
@@ -3183,7 +3211,7 @@ document.addEventListener("click", async (e) => {
   for (const l of box.querySelectorAll('a[href^="http"]')) { l.target = "_blank"; l.rel = "noopener"; }
 });
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],#stop");
+  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],[data-keywords],[data-kwfind],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -3210,6 +3238,22 @@ document.addEventListener("click", async (e) => {
     } catch (err) { lost(err); }
     return;
   }
+  if (el.dataset.kwfind) { // keywords from elsewhere (keywords_lookup.go): kept as candidates
+    const key = el.dataset.key, label = el.textContent;
+    el.disabled = true; el.textContent = "Looking…";
+    try {
+      const r = await fetch(BASE + "/api/keywords/" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "find", from: el.dataset.kwfind }) });
+      if (!r.ok) { toast(await r.text()); return; }
+      const d = await r.json();
+      if (d.found === false) { toast(d.message); return; }
+      const res = await awaitSave(d, toast);
+      toast(res.message || "Done.");
+      openEntry(key); // shown afresh, with the candidates to decide on
+    } catch (err) { lost(err); }
+    finally { el.disabled = false; el.textContent = label; }
+    return;
+  }
+  if (el.dataset.keywords) { showKeywords(el.dataset.keywords, el.closest(".line").nextElementSibling); return; }
   if (el.dataset.abstracts) { showAbstracts(el.dataset.abstracts, el.closest(".line").nextElementSibling); return; }
   if (el.dataset.start) { // an action on this entry or author
     if (el.dataset.confirm && !confirm(el.dataset.confirm)) return;
@@ -3410,6 +3454,8 @@ else showTab(location.hash.slice(1) || "search");
 {{if .Relations}}<div class="line"><span class="label">Versions</span><div>{{range .Relations}}<div style="margin:2px 0"><span class="muted">{{.Noun}}:</span> {{.Title}}{{if .Venue}}, <i>{{.Venue}}</i>{{end}}{{if .Year}}, {{.Year}}{{end}} <button class="plain" data-entry="{{.Key}}" title="Open {{.Key}}">Go there</button></div>{{end}}</div></div>{{end}}
 <div class="line"><span class="label">Abstract</span>{{if .HasAbstract}}<span class="muted">in the fields below</span><button class="plain" data-edit-abstract="{{.Key}}" title="Edit the abstract in an edit tab">Edit it</button>{{else}}<span class="muted">none</span><button class="plain" data-edit-abstract="{{.Key}}" title="Add an abstract in an edit tab">Add an abstract</button>{{end}}<button class="plain" data-ai-abstract="{{.Key}}" title="Ask an LLM of your choice to find the publication's abstract (its PDF, the DOI's page, …) and propose it: it comes to the Dialogue tab, nothing changes until you apply it">Ask an LLM to {{if .HasAbstract}}improve it{{else}}suggest one{{end}}</button>{{if .Others}}<button class="plain" data-abstracts="{{.Key}}" title="Compare them with the entry's abstract: use one, or drop them">Decide on the {{.Others}} other abstract{{if gt .Others 1}}s{{end}}</button>{{end}}</div>
 <div class="abscmp" hidden></div>
+<div class="line"><span class="label">Keywords</span>{{if .Keywords}}<span>{{range $i, $k := .Keywords}}{{if $i}}, {{end}}{{$k}}{{end}}</span>{{else}}<span class="muted">none</span>{{end}}<button class="plain" data-edit="{{.Key}}" title="{{if .Keywords}}Edit the keywords{{else}}Add keywords (Add a field… keywords){{end}} in an edit tab: separated by commas">{{if .Keywords}}Edit them{{else}}Add keywords{{end}}</button><button class="plain" data-kwfind="metadata" data-key="{{.Key}}" title="Read the keywords of the PDF's metadata, the DOI's metadata, and the DOI's landing page: what they have comes among the other keywords, to decide on">From the metadata</button><button class="plain" data-kwfind="openalex" data-key="{{.Key}}" title="Read OpenAlex's keywords for the DOI (found by machine, not the authors'): they come among the other keywords, to decide on">From OpenAlex</button>{{if .KeywordOthers}}<button class="plain" data-keywords="{{.Key}}" title="Compare them with the entry's keywords: use them, add them, or drop them">Decide on {{.KeywordOthers}} other set{{if gt .KeywordOthers 1}}s{{end}} of keywords</button>{{end}}</div>
+<div class="kwcmp" hidden></div>
 <div class="card bib">
   <div>@{{.Type}}{<span class="key">{{.Key}}</span>,</div>
   <table>

@@ -130,6 +130,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/api/jobs", w.handleJobs)
 	mux.HandleFunc(prefix+"/api/proposals", w.handleProposals)
 	mux.HandleFunc(prefix+"/api/abstracts/", w.handleAbstracts)
+	mux.HandleFunc(prefix+"/api/keywords/", w.handleKeywords)
 	mux.HandleFunc(prefix+"/api/ai", w.handleAI)
 	mux.HandleFunc(prefix+"/api/suspects", w.handleSuspects)
 	mux.HandleFunc(prefix+"/api/appproblems", w.handleAppProblems)
@@ -703,7 +704,19 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"Relations":   webEntryRelations(ro, key),
 		"AllGroups":   webGroupNames(ro, groups),
 		"PluginTasks": entryPluginTasks(groups),
+		"Keywords":      splitKeywords(fieldValue(fields, KeywordsField)),
+		"KeywordOthers": entryKeywordCandidates(ro, key),
 	})
+}
+
+// fieldValue is the value of field among fields; "" when they lack it.
+func fieldValue(fields []webField, field string) string {
+	for _, f := range fields {
+		if f.Name == field {
+			return f.Value
+		}
+	}
+	return ""
 }
 
 // groupsOfEntry are the groups of the entry key.

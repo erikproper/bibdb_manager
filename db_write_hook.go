@@ -191,6 +191,7 @@ var tablesNotInMemory = map[string]bool{
 	"config":                    true, // read into settings at connect; writes are the version row
 	"entry_abstracts":           true, // abstracts.go: read from the database when shown
 	"entry_abstract_candidates": true,
+	"entry_keyword_candidates":  true, // keywords.go: read from the database when shown
 	"doi_checks":                true, // doi_check.go: read from the database when shown
 	"watch_orcid_dois":          true, // main.go, the watch's ORCID pass: read from the database
 	"url_checks":                true, // url_check.go

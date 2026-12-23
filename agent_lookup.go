@@ -161,35 +161,54 @@ var (
 	reHTMLTitle = regexp.MustCompile(`(?is)<title>(.*?)</title>`)
 )
 
+// TLandingPage is what a DOI's landing page says in its head: its meta tags, each with its
+// values in their order (citation_keywords comes once per keyword).
+type TLandingPage struct {
+	URL, Title string
+	Meta       map[string][]string // by the tag's name, in lower case
+}
+
+// lookupLandingMeta reads the meta tags of a DOI's landing page.
+func lookupLandingMeta(doi string) (TLandingPage, error) {
+	page := TLandingPage{Meta: map[string][]string{}}
+	body, final, err := lookupGet("https://doi.org/"+doi, "text/html")
+	page.URL = final
+	if err != nil {
+		return page, err
+	}
+	text := string(body)
+	if m := reHTMLTitle.FindStringSubmatch(text); m != nil {
+		page.Title = strings.TrimSpace(stdhtml.UnescapeString(m[1]))
+	}
+	for _, tag := range reMetaTag.FindAllString(text, -1) {
+		n, v := reMetaName.FindStringSubmatch(tag), reMetaValue.FindStringSubmatch(tag)
+		if n == nil || v == nil {
+			continue
+		}
+		value := v[1]
+		if value == "" {
+			value = v[2]
+		}
+		name := strings.ToLower(n[1])
+		page.Meta[name] = append(page.Meta[name], stdhtml.UnescapeString(value))
+	}
+	return page, nil
+}
+
 // lookupMetaOrder are the meta tags that carry an abstract, the best first.
 var lookupMetaOrder = []string{"citation_abstract", "dc.description", "dcterms.abstract", "og:description", "description", "twitter:description"}
 
 func lookupLandingPage(doi string) TAbstractSource {
 	src := TAbstractSource{Source: "DOI landing page"}
-	body, final, err := lookupGet("https://doi.org/"+doi, "text/html")
-	src.URL = final
+	page, err := lookupLandingMeta(doi)
+	src.URL, src.Title = page.URL, page.Title
 	if err != nil {
 		src.Note = err.Error() + " (the publisher may refuse automated reading)"
 		return src
 	}
-	page := string(body)
-	if m := reHTMLTitle.FindStringSubmatch(page); m != nil {
-		src.Title = strings.TrimSpace(stdhtml.UnescapeString(m[1]))
-	}
 	found := map[string]string{}
-	for _, tag := range reMetaTag.FindAllString(page, -1) {
-		n, v := reMetaName.FindStringSubmatch(tag), reMetaValue.FindStringSubmatch(tag)
-		if n == nil || v == nil {
-			continue
-		}
-		name := strings.ToLower(n[1])
-		value := v[1]
-		if value == "" {
-			value = v[2]
-		}
-		if _, seen := found[name]; !seen {
-			found[name] = stdhtml.UnescapeString(value)
-		}
+	for name, values := range page.Meta {
+		found[name] = values[0]
 	}
 	for _, name := range lookupMetaOrder {
 		if v := strings.TrimSpace(found[name]); len(v) > 80 { // shorter: a site's slogan, not an abstract

@@ -4028,6 +4028,7 @@ func isDeletedEntry(key string) bool {
 func deleteBibEntry(key string) {
 	dbExecSave(fmt.Sprintf("deleteBibEntry: bib_entries delete failed for %s", key), `DELETE FROM bib_entries WHERE entry_key = ?`, key)
 	deleteEntryAbstracts(key)
+	deleteKeywordCandidates(key)
 	dbExecSave("deleteBibEntry: bib_entry_keys", `DELETE FROM bib_entry_keys WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: entry_lineage", `DELETE FROM entry_lineage WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: source_field_signatures", `DELETE FROM source_field_signatures WHERE entry_key = ?`, key)

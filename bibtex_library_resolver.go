@@ -55,6 +55,13 @@ func (l *TBibTeXLibrary) ResolveFileReferences(key, otherKey string) string {
 }
 
 func (l *TBibTeXLibrary) ResolveFieldValue(key, challengeKey, field, challengeRaw, currentRaw string) string {
+	if field == KeywordsField { // never a question: others than the entry's are a candidate (keywords.go)
+		source := sourceFromChallengeKey(challengeKey)
+		if source == "" {
+			source = "import: " + challengeKey
+		}
+		return resolveKeywords(key, source, challengeRaw, currentRaw)
+	}
 	current := l.MapFieldValue(field, l.NormaliseFieldValue(field, currentRaw))
 	challenge := l.MapFieldValue(field, l.NormaliseFieldValue(field, challengeRaw))
 

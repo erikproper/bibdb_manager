@@ -44,6 +44,14 @@ func processTitleValue(l *TBibTeXLibrary, key, value string) (string, string) {
 
 
 
+// processKeywordsValue keeps keywords, as "a, b, c" (keywords.go).
+func processKeywordsValue(l *TBibTeXLibrary, key, value string) (string, string) {
+	if value = normaliseKeywords(value); value == "" {
+		return IgnoreField, ""
+	}
+	return KeywordsField, value
+}
+
 func processFieldToIgnoreValue(l *TBibTeXLibrary, key, value string) (string, string) {
 	return IgnoreField, ""
 }
@@ -107,9 +115,9 @@ func init() {
 
 	fieldProcessors[IgnoreField] = processFieldToIgnoreValue
 
-	///// NUANCE when doing syncs ...
-	// abstract: kept (v30.229), in a table of its own (abstracts.go).
-	fieldProcessors["keywords"] = processFieldToIgnoreValue
+	// abstract: kept (v30.229), in a table of its own (abstracts.go). keywords: kept
+	// (v30.425), as "a, b, c"; others than an entry has become a candidate (keywords.go).
+	fieldProcessors[KeywordsField] = processKeywordsValue
 
 	// BibLaTeX-only fields — not stored in our BibTeX library.
 	fieldProcessors["shorttitle"] = processFieldToIgnoreValue

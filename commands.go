@@ -579,6 +579,36 @@ func init() {
 			},
 		},
 		{
+			name:     "use_keywords",
+			kind:     commandWrite,
+			selected: func() bool { return cmdUseKeywords },
+			run:      func(args []string) { decideKeywordsCommand("use", args) },
+		},
+		{
+			name:     "add_keywords",
+			kind:     commandWrite,
+			selected: func() bool { return cmdAddKeywords },
+			run:      func(args []string) { decideKeywordsCommand("add", args) },
+		},
+		{
+			name:     "dismiss_keywords",
+			kind:     commandWrite,
+			selected: func() bool { return cmdDismissKeywords },
+			run:      func(args []string) { decideKeywordsCommand("dismiss", args) },
+		},
+		{
+			name:     "keep_keywords",
+			kind:     commandWrite,
+			selected: func() bool { return cmdKeepKeywords },
+			run: func(args []string) {
+				if len(args) != 3 {
+					messageln("Usage: -keep_keywords <key> <source> <keywords>")
+					endRun(1)
+				}
+				doKeepKeywords(args)
+			},
+		},
+		{
 			name:     "harvest_abstracts",
 			kind:     commandWrite,
 			selected: func() bool { return cmdHarvestAbstracts },

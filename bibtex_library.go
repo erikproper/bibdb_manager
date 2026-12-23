@@ -964,7 +964,8 @@ func (l *TBibTeXLibrary) MergeEntries(sourceRAW, targetRAW string) string {
 				l.AliasToKey.Set(hint, target)
 			}
 
-			mergeAbstract(source, target) // before the source goes (abstracts.go)
+			mergeAbstract(source, target)          // before the source goes (abstracts.go)
+			mergeKeywordCandidates(source, target) // keywords.go
 			mergeDOIChecks(source, target) // its DOI lineage too (doi_check.go)
 			deleteBibEntry(source)
 

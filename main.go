@@ -55,7 +55,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.424"
+const AppVersion = "30.426"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2253,6 +2253,9 @@ func setFieldByHand(key, field, value string) {
 	if field == ToAppearField { // "yes": today's date; empty or "no": not to appear (any more)
 		value = NormaliseToAppear(nil, value)
 	}
+	if field == KeywordsField { // "a, b, c" (keywords.go)
+		value = normaliseKeywords(value)
+	}
 	entry := loadEntryFromDb(key)
 	if value == "" {
 		Library.deleteEntryField(entry, field)
@@ -4317,6 +4320,10 @@ var (
 	cmdAddAbstract              bool
 	cmdChooseAbstract           bool
 	cmdDismissAbstract          bool
+	cmdUseKeywords              bool
+	cmdAddKeywords              bool
+	cmdDismissKeywords          bool
+	cmdKeepKeywords             bool
 	cmdCheckDOIs                bool
 	cmdCheckURLs                bool
 	cmdEditEntry                bool
@@ -4486,8 +4493,12 @@ func main() {
 	flag.BoolVar(&cmdDOICheckFromStart, "doi_check_from_start", false, "with -check_dois: begin at the first DOI, not where the last check stopped")
 	flag.BoolVar(&cmdChooseAbstract, "choose_abstract", false, "make one of an entry's other abstracts its abstract: -choose_abstract <key> <md5> (the old one is kept as a candidate)")
 	flag.BoolVar(&cmdDismissAbstract, "dismiss_abstract", false, "drop one of an entry's other abstracts, or all: -dismiss_abstract <key> <md5|all>")
+	flag.BoolVar(&cmdUseKeywords, "use_keywords", false, "make other keywords of an entry its keywords: -use_keywords <key> <set key> (the old ones are kept as a candidate)")
+	flag.BoolVar(&cmdAddKeywords, "add_keywords", false, "add other keywords of an entry to its keywords: -add_keywords <key> <set key>")
+	flag.BoolVar(&cmdKeepKeywords, "keep_keywords", false, "keep keywords found for an entry as a candidate: -keep_keywords <key> <source> <keywords>")
+	flag.BoolVar(&cmdDismissKeywords, "dismiss_keywords", false, "drop other keywords of an entry, or all: -dismiss_keywords <key> <set key|all>")
 	flag.BoolVar(&cmdAddAbstract, "add_abstract", false, "set an entry's abstract from a file: -add_abstract <key> <file> (the old one is kept as a candidate)")
-	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
+	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts and keywords of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
 	flag.BoolVar(&cmdSetField, "set_field", false, "set a field on an entry: -set_field <key> <field> [<value>] (omit value to clear)")
 	flag.BoolVar(&cmdRenderGroup, "render_group", false, "render all entries in a group to pubs/citations folders")
 	flag.BoolVar(&cmdListGroupAliases, "list_group_aliases", false, "list canonical|alias pairs for all entries in a group")

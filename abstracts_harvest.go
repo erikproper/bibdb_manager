@@ -11,7 +11,9 @@
  * abstract is found by its key (the harvest kept it as a key alias), its title is
  * compared with the library's, and the abstract is kept as an import's (abstracts.go):
  * the entry's abstract when it has none, else a candidate. Nothing else of the entry is
- * read, so the matching of a harvest, and its questions, are not done again.
+ * read, so the matching of a harvest, and its questions, are not done again. Its keywords
+ * likewise (v30.425; until then dropped too): the entry's when it has none, else a
+ * candidate (keywords.go).
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -69,6 +71,7 @@ func doHarvestAbstracts(args []string) {
 	}
 	defer func() { abstractSource = "import" }()
 	var seen, kept, candidates, same, unknown, otherTitle int
+	var kwKept, kwCandidates, kwSame int
 	for _, path := range abstractBibFiles(args) {
 		entries, ok := Library.parseHarvestBib(path)
 		if !ok {
@@ -77,8 +80,8 @@ func doHarvestAbstracts(args []string) {
 		}
 		abstractSource = "harvest again: " + filepath.Base(path)
 		for _, e := range entries {
-			abs := e.Fields[AbstractField]
-			if abs == "" {
+			abs, keywords := e.Fields[AbstractField], normaliseKeywords(e.Fields[KeywordsField])
+			if abs == "" && keywords == "" {
 				continue
 			}
 			seen++
@@ -94,6 +97,21 @@ func doHarvestAbstracts(args []string) {
 					filepath.Base(path), e.Key, key, e.Fields[TitleField], t)
 				continue
 			}
+			if keywords != "" {
+				current := Library.EntryFieldValueity(key, KeywordsField)
+				switch after := resolveKeywords(key, abstractSource, keywords, current); {
+				case after != normaliseKeywords(current):
+					Library.SetEntryFieldValue(key, KeywordsField, after)
+					kwKept++
+				case keywordsWithin(keywords, current):
+					kwSame++
+				default:
+					kwCandidates++
+				}
+			}
+			if abs == "" {
+				continue
+			}
 			before := entryAbstract(nil, key)
 			had := before != ""
 			setEntryAbstract(key, abs)
@@ -107,8 +125,9 @@ func doHarvestAbstracts(args []string) {
 			}
 		}
 	}
-	messagef("Abstracts found: %d; kept: %d; candidates (another abstract was kept already): %d; the same as kept: %d; key not in the library: %d; another title: %d\n",
+	messagef("Entries with an abstract or keywords: %d; abstracts kept: %d; candidates (another abstract was kept already): %d; the same as kept: %d; key not in the library: %d; another title: %d\n",
 		seen, kept, candidates, same, unknown, otherTitle)
+	messagef("Keywords kept: %d; candidates (other keywords were kept already): %d; the same as kept: %d\n", kwKept, kwCandidates, kwSame)
 }
 
 // doAddAbstract sets key's abstract from a file (-add_abstract <key> <file>): by hand,
