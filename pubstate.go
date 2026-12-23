@@ -24,7 +24,7 @@ const MetaPropPubStateSince = "pubstate_since"
 var pubStateWords = map[string]string{
 	"submitted": "submitted", "under review": "submitted", "in review": "submitted", "review": "submitted",
 	"under submission": "submitted",
-	"forthcoming": "forthcoming", "to appear": "forthcoming", "accepted": "forthcoming",
+	"forthcoming":      "forthcoming", "to appear": "forthcoming", "accepted": "forthcoming",
 	"yes": "forthcoming", "y": "forthcoming", "true": "forthcoming", "1": "forthcoming", "on": "forthcoming",
 	"inpress": "inpress", "in press": "inpress",
 	"inpreparation": "inpreparation", "in preparation": "inpreparation", "draft": "inpreparation",
@@ -41,14 +41,18 @@ func NormalisePubState(_ *TBibTeXLibrary, value string) string {
 	return pubStateWords[v]
 }
 
-// pubStateToAppear tells whether a pubstate is "to appear": accepted, not out yet.
-func pubStateToAppear(value string) bool {
-	switch NormalisePubState(nil, value) {
-	case "forthcoming", "inpress":
-		return true
-	}
-	return false
+// pubStateNotes are what a plain bib file says in the note for a pubstate, as biblatex would
+// print it (Erik, 2026-12-23; to_appear_as_note).
+var pubStateNotes = map[string]string{
+	"forthcoming":   "To appear",
+	"inpress":       "In press",
+	"submitted":     "Submitted",
+	"inpreparation": "In preparation",
+	"prepublished":  "Preprint",
 }
+
+// pubStateNote is the note text for a pubstate; "" when published.
+func pubStateNote(value string) string { return pubStateNotes[NormalisePubState(nil, value)] }
 
 // pubStateCheckAfter is how many months a state may last before the check asks about it.
 var pubStateCheckAfter = map[string]int{"forthcoming": 6, "inpress": 6, "submitted": 12}

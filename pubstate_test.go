@@ -14,7 +14,9 @@ func TestNormalisePubState(t *testing.T) {
 			t.Errorf("NormalisePubState(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if !pubStateToAppear("inpress") || pubStateToAppear("submitted") {
-		t.Error("to appear: inpress yes, submitted no")
+	for in, want := range map[string]string{"forthcoming": "To appear", "in press": "In press", "under review": "Submitted", "": ""} {
+		if got := pubStateNote(in); got != want {
+			t.Errorf("pubStateNote(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

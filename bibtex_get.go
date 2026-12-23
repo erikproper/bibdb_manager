@@ -68,7 +68,7 @@ type TBibGetConfig struct {
 	IncludeURL             bool     `json:"include_url"`
 	DefaultLangIDs         []string `json:"default_langids"` // follow: languages whose langid is not written; an entry without one is in the library's default (english)
 	UrldateAsNote          bool     `json:"urldate_as_note"`
-	ToAppearAsNote         bool     `json:"to_appear_as_note"`            // follow: an entry with toappear gets "To appear" in its note
+	ToAppearAsNote         bool     `json:"to_appear_as_note"`            // follow: an entry's pubstate goes into its note ("To appear", "Submitted", …)
 	IgnoreFieldsFile       string   `json:"ignore_fields_file"`           // follow: a CSV next to bib.config, "<type>;<field>" per line (type * for all): such fields are not written
 	ShortenContribInitials bool     `json:"shorten_contributor_initials"` // follow: the First part of authors' and editors' names as initials (name_initials.go)
 	InlineCrossrefs        bool     `json:"inline_crossrefs"`             // follow: an entry gets the fields of its crossref parent, and no crossref (crossref_inline.go)
@@ -987,14 +987,15 @@ func (l *TBibTeXLibrary) entryGetString(
 	result += "@" + entry.EntryType() + "{" + outputKey + ",\n"
 
 	// When urldate_as_note is set, fold urldate into the note field.
-	// When to_appear_as_note is set, an entry with toappear says "To appear" in its note
-	// (Erik, 2026-12-01); before a folded urldate.
+	// When to_appear_as_note is set, an entry with a pubstate says so in its note ("To appear",
+	// "In press", "Submitted", …: pubStateNotes; Erik, 2026-12-01 and 2026-12-23); before a
+	// folded urldate.
 	var urldateNote string // the note as written, when something is folded into it
 	foldedUrldate := false
 	{
 		note, folded := entry.FieldValue("note"), false
-		if cfg.ToAppearAsNote && pubStateToAppear(entry.FieldValue(PubStateField)) {
-			note, folded = joinNote(note, "To appear"), true
+		if text := pubStateNote(entry.FieldValue(PubStateField)); cfg.ToAppearAsNote && text != "" {
+			note, folded = joinNote(note, text), true
 		}
 		if urldate := entry.FieldValue("urldate"); cfg.UrldateAsNote && urldate != "" {
 			note, folded, foldedUrldate = joinNote(note, "Last visited on: "+urldate), true, true
