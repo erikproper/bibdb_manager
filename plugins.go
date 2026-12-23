@@ -107,7 +107,7 @@ func entryPlugins(entryType string, groups []string, value func(field string) st
 	for _, p := range plugins {
 		var tasks []TEntryPluginTask
 		for _, t := range p.Tasks {
-			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
+			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) && t.forType(entryType) {
 				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title, Missing: t.missing(value)})
 			}
 		}
@@ -142,6 +142,14 @@ type TPluginTask struct {
 	// entry moves from one group to another (Erik, 2026-12-23: "Submitted", from
 	// repositum-add to repositum-submitted, pressed by the person once the e-mail is sent).
 	Move *TPluginMove `json:"move,omitempty"`
+	// Types are the entry types it is for, as for a plugin's field (Erik, 2026-12-23: finding
+	// the event of a conference paper); none: all.
+	Types []string `json:"types,omitempty"`
+}
+
+// forType tells whether the task is for an entry of this type.
+func (t TPluginTask) forType(entryType string) bool {
+	return len(t.Types) == 0 || slices.Contains(t.Types, entryType)
 }
 
 // TPluginMove is a move of an entry between groups.
@@ -353,6 +361,8 @@ func checkPluginTask(plugin, task, key string, groups []string, value func(field
 		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is not a task on an entry", plugin, task)
 	case t.OnEntries() && !slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }):
 		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is for the entries in %s; %s is in none of them", plugin, task, strings.Join(t.Groups, ", "), key)
+	case t.OnEntries() && !t.forType(value(EntryTypeField)):
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is for entries of type %s", plugin, task, strings.Join(t.Types, ", "))
 	case t.OnEntries() && t.missing(value) != "":
 		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s %s", plugin, task, t.missing(value))
 	}

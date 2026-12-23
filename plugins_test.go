@@ -177,3 +177,24 @@ func TestPluginTaskMove(t *testing.T) {
 		t.Error("ran the program for a move")
 	}
 }
+
+// A task with types is for entries of those types only, as a field with types is.
+func TestPluginTaskTypes(t *testing.T) {
+	saved := plugins
+	defer func() { plugins = saved }()
+	plugins = []TPlugin{{Name: "Repo", Program: "/bin/sh", Tasks: []TPluginTask{
+		{Label: "Event", Args: []string{"-c", "true"}, Groups: []string{"to-add"}, Types: []string{"inproceedings"}},
+	}}}
+	of := func(entryType string) func(string) string {
+		return func(field string) string { return map[string]string{EntryTypeField: entryType}[field] }
+	}
+	if got := entryPlugins("article", []string{"to-add"}, of("article")); len(got) != 0 {
+		t.Errorf("on an article: %+v", got)
+	}
+	if got := entryPlugins("inproceedings", []string{"to-add"}, of("inproceedings")); len(got) != 1 {
+		t.Errorf("on a paper: %+v", got)
+	}
+	if err := startPluginTask("Repo", "Event", "k1", []string{"to-add"}, of("article"), "test"); err == nil {
+		t.Error("ran on an article")
+	}
+}
