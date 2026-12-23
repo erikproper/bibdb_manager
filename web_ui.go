@@ -111,6 +111,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/frag/status", w.handleStatus)
 	mux.HandleFunc(prefix+"/frag/stats", w.handleStats)
 	mux.HandleFunc(prefix+"/frag/plugins", w.handlePluginsFrag) // web_plugins.go
+	mux.HandleFunc(prefix+"/api/plugingroups", w.handlePluginGroups)
 	mux.HandleFunc(prefix+"/frag/entry/", w.handleEntry)
 	mux.HandleFunc(prefix+"/frag/author/", w.handleAuthor)
 	mux.HandleFunc(prefix+"/api/entries", w.handleEntries)
@@ -688,6 +689,14 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 	if refs, ok := renderReferences([]string{key}); ok {
 		reference = linkReferenceNames(ro, key, refs[key])
 	}
+	entryPluginList := entryPlugins(entryType, groups, func(field string) string { return fieldValue(fields, field) })
+	for i := range entryPluginList { // a field shown as groups: what can be added
+		for j, f := range entryPluginList[i].Fields {
+			if f.Groups {
+				entryPluginList[i].Fields[j].All, _ = pluginFieldValues(ro, f.Name)
+			}
+		}
+	}
 	w.render(rw, "entry", map[string]any{
 		"GroupsField": strings.Join(groups, ", "),
 		"Reference":   reference,
@@ -704,7 +713,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"SplitOpen":   splitOpenCount(ro, key),
 		"Relations":   webEntryRelations(ro, key),
 		"AllGroups":   webGroupNames(ro, groups),
-		"Plugins":       entryPlugins(entryType, groups, func(field string) string { return fieldValue(fields, field) }),
+		"Plugins":       entryPluginList,
 		"Keywords":      splitKeywords(fieldValue(fields, KeywordsField)),
 		"KeywordOthers": entryKeywordCandidates(ro, key),
 	})

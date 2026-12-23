@@ -442,6 +442,7 @@ type TWebRow struct {
 	Tick      int             `json:"t,omitempty"`  // in a Select tab: selectOn, selectKept
 	Local     string          `json:"l,omitempty"`  // in a Select tab: the entry's local key in the .keys file
 	Member    bool            `json:"m,omitempty"`  // in a group's tab: the entry is a member (web_groups.go)
+	Alias     string          `json:"a,omitempty"`  // its preferred alias: the Search tab copies it (v30.450)
 }
 
 // TWebPage is a page of the Search table.
@@ -639,6 +640,9 @@ func webIndexPage(query string, inAbstracts bool, groups []string, sel *TSelectS
 			}
 		}
 		row.Member = members[row.Key]
+		if aliases := x.cols["preferredalias"]; i < int32(len(aliases)) {
+			row.Alias = aliases[i]
+		}
 		if sel != nil {
 			sel.mu.Lock()
 			row.Tick = sel.state(row.Key)

@@ -627,6 +627,12 @@ func init() {
 			},
 		},
 		{
+			name:     "change_value",
+			kind:     commandWrite,
+			selected: func() bool { return cmdChangeValue },
+			run:      doChangeValue,
+		},
+		{
 			name:     "table_edit",
 			kind:     commandWrite,
 			selected: func() bool { return cmdTableEdit },

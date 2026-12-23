@@ -132,7 +132,16 @@ func (w *TWebUI) handleEditFrag(rw http.ResponseWriter, r *http.Request) {
 	webRenderMu.Unlock()
 
 	var fields []webEditField
+	var pluginGroups []TPluginGroups // fields shown as groups: a card of their own, not a field
+	for _, g := range pluginGroupFields() {
+		g.Values = splitPluginValues(st.Fields[g.Name])
+		g.All, _ = pluginFieldValues(ro, g.Name)
+		pluginGroups = append(pluginGroups, g)
+	}
 	for f, v := range st.Fields {
+		if isPluginGroupField(f) {
+			continue
+		}
 		fields = append(fields, webEditField{Name: f, Value: v, Output: outputs[f],
 			Long:     len(v) > 70 || f == "author" || f == "editor" || f == "title" || f == "abstract" || f == "note",
 			Required: FieldIsRequiredForEntry(st.Type, f), FitTypes: strings.Join(typesWithField(f), " ")})
@@ -174,7 +183,7 @@ func (w *TWebUI) handleEditFrag(rw http.ResponseWriter, r *http.Request) {
 	}
 	w.render(rw, "edit", map[string]any{
 		"Key": key, "Type": st.Type, "Types": types, "Fields": fields, "Addable": addable, "AddableByType": string(addableJSON),
-		"Groups": st.Groups, "AllGroups": allGroups, "State": string(state), "Reference": reference,
+		"Groups": st.Groups, "AllGroups": allGroups, "State": string(state), "Reference": reference, "PluginGroups": pluginGroups,
 		"Alias": st.Fields["preferredalias"], "PDFSource": editPDFSource(ro, key),
 	})
 }
@@ -206,6 +215,7 @@ func editAddableFields(entryType string) []string {
 		case strings.HasPrefix(f, "bdsk-"):
 		case f == LocalURLField, f == JabrefFileField, f == EntryTypeField,
 			f == "date-added", f == "date-modified", f == "owner", f == "creationdate", f == "modificationdate", f == "groups":
+		case isPluginGroupField(f): // a card of its own, as groups
 		default:
 			out = append(out, f)
 		}

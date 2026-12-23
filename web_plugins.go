@@ -45,13 +45,18 @@ func pluginsFrag(ro *sql.DB) string {
 	for _, p := range plugins {
 		var lists strings.Builder
 		for _, f := range p.Fields {
-			if !f.Lists || len(f.Values) == 0 {
+			values := f.Values
+			if f.Groups { // shown as groups: a list per value the library has
+				values, _ = pluginFieldValues(ro, f.Name)
+			}
+			if !(f.Lists || f.Groups) || len(values) == 0 {
 				continue
 			}
-			for _, v := range f.Values {
+			for _, v := range values {
 				keys := entriesWithValue(ro, f.Name, v)
-				fmt.Fprintf(&lists, `<details%s><summary><b>%s: %s</b> <span class="muted">(%d)</span></summary>`,
-					map[bool]string{true: " open", false: ""}[len(keys) > 0 && len(keys) <= pluginListOpen],
+				fmt.Fprintf(&lists, `<details data-plfield="%s" data-plvalue="%s"%s><summary><b>%s: %s</b> <span class="muted">(%d)</span></summary>`,
+					html.EscapeString(f.Name), html.EscapeString(v),
+					map[bool]string{true: " open", false: ""}[len(keys) > 0 && len(keys) <= pluginListOpen && !f.Groups],
 					html.EscapeString(f.Label), html.EscapeString(v), len(keys))
 				if len(keys) > 0 {
 					lists.WriteString(`<table class="list">`)
@@ -75,6 +80,37 @@ func pluginsFrag(ro *sql.DB) string {
 		return `<div class="card"><p class="muted">No plugin has a field with lists in the settings.</p></div>`
 	}
 	return b.String()
+}
+
+// handlePluginGroups lists the plugin fields shown as groups, each with its values and how
+// many entries have each (GET /api/plugingroups): the Groups tab's frames of plugins.
+func (w *TWebUI) handlePluginGroups(rw http.ResponseWriter, _ *http.Request) {
+	ro, err := openReadOnly()
+	if err != nil {
+		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer ro.Close()
+	type value struct {
+		Name string `json:"name"`
+		N    int    `json:"n"`
+	}
+	type frame struct {
+		Plugin string  `json:"plugin"`
+		Field  string  `json:"field"`
+		Label  string  `json:"label"`
+		Values []value `json:"values"`
+	}
+	out := []frame{}
+	for _, g := range pluginGroupFields() {
+		values, counts := pluginFieldValues(ro, g.Name)
+		f := frame{Plugin: g.Plugin, Field: g.Name, Label: g.Label, Values: []value{}}
+		for _, v := range values {
+			f.Values = append(f.Values, value{v, counts[v]})
+		}
+		out = append(out, f)
+	}
+	writeJSON(rw, out)
 }
 
 // entriesWithValue are the entries with the value in the field (entry_values), newest key first.

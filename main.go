@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,7 +56,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.449"
+const AppVersion = "30.450"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2236,6 +2237,35 @@ func doSetField(args []string) {
 	}
 }
 
+// doChangeValue is -change_value <key> <field> +<value>|-<value> (v30.450): one value of a field
+// of several values added or taken away, from the values the entry has when it runs (not when
+// the web UI asked: saves wait in a queue), then set as -set_field does.
+func doChangeValue(args []string) {
+	if len(args) != 3 || len(args[2]) < 2 || (args[2][0] != '+' && args[2][0] != '-') {
+		messageln("Usage: -change_value <key> <field> +<value>|-<value>")
+		endRun(1)
+	}
+	if !openLibraryToUpdate() {
+		return
+	}
+	key, field, value := resolveUserKey(args[0]), args[1], strings.TrimSpace(args[2][1:])
+	if !Library.EntryExists(key) {
+		messagef("change_value: entry not found: %s\n", args[0])
+		endRun(1)
+	}
+	values := splitPluginValues(Library.EntryFieldValueity(key, field))
+	had := slices.Contains(values, value)
+	switch {
+	case args[2][0] == '+' && !had:
+		values = append(values, value)
+	case args[2][0] == '-' && had:
+		values = slices.DeleteFunc(values, func(v string) bool { return v == value })
+	default:
+		return // no change
+	}
+	doSetField([]string{key, field, strings.Join(values, ", ")})
+}
+
 // setFieldByHand sets (value "": removes) a field as -set_field does.
 // abstractSourceByHand is the source an abstract set by hand is kept with ("": "edit").
 var abstractSourceByHand string
@@ -4319,6 +4349,7 @@ var (
 	cmdDeleteGroup              bool
 	cmdSetGroups                bool
 	cmdSetField                 bool
+	cmdChangeValue              bool // -change_value: one value of a field of several values added or taken away
 	cmdHarvestAbstracts         bool
 	cmdAddAbstract              bool
 	cmdChooseAbstract           bool
@@ -4503,6 +4534,7 @@ func main() {
 	flag.BoolVar(&cmdAddAbstract, "add_abstract", false, "set an entry's abstract from a file: -add_abstract <key> <file> (the old one is kept as a candidate)")
 	flag.BoolVar(&cmdHarvestAbstracts, "harvest_abstracts", false, "keep the abstracts and keywords of already harvested bib files: -harvest_abstracts [<file or folder> ...] (default: Harvest/Done)")
 	flag.BoolVar(&cmdSetField, "set_field", false, "set a field on an entry: -set_field <key> <field> [<value>] (omit value to clear)")
+	flag.BoolVar(&cmdChangeValue, "change_value", false, "internal (web UI): add a value to a field of several values, or take one away: -change_value <key> <field> +<value>|-<value>")
 	flag.BoolVar(&cmdRenderGroup, "render_group", false, "render all entries in a group to pubs/citations folders")
 	flag.BoolVar(&cmdListGroupAliases, "list_group_aliases", false, "list canonical|alias pairs for all entries in a group")
 	flag.BoolVar(&cmdUseAliases, "use_aliases", false, "use preferred aliases as file names in -render_group")

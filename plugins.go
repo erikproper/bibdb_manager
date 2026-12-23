@@ -28,6 +28,7 @@ package main
 
 import (
 	"bufio"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"fmt"
@@ -76,6 +77,10 @@ type TPluginField struct {
 	Links []TPluginLink `json:"links,omitempty"`
 	// Multi makes it a field of several values (a row per value), such as the kinds of a CV.
 	Multi bool `json:"multi,omitempty"`
+	// Groups shows its values as groups (v30.450; Erik, 2026-12-23: Zotero's collections, by
+	// their path): chips in the plugin's own frame, beside the groups, in the pop-up, the
+	// edit form and the Groups tab, edited as groups are; a field of several values.
+	Groups bool `json:"groups,omitempty"`
 	// FromField and FromGroups move what an earlier setup kept elsewhere into the field,
 	// once (at the opening of the library): a field's values (reposiTUm: "repositum"), and
 	// membership of groups as values ("repositum-add": "add"), the groups then deleted.
@@ -89,7 +94,7 @@ func registerPluginFields() {
 	for _, p := range plugins {
 		for _, f := range p.Fields {
 			valueTableFields[f.Name] = true // entry_values.go
-			if f.Multi {
+			if f.Multi || f.Groups {
 				multiValueFields[f.Name] = true
 			}
 			AddAllowedFields(f.Name)
@@ -214,10 +219,72 @@ type TEntryPlugin struct {
 	Tasks  []TEntryPluginTask
 }
 
-// TEntryPluginField is a plugin field with the entry's value.
+// TEntryPluginField is a plugin field with the entry's value; for a field shown as groups,
+// its values (Chips) and all values the library has (All, to add from).
 type TEntryPluginField struct {
 	TPluginField
 	Value string
+	Chips []string
+	All   []string
+}
+
+// TPluginGroups is a plugin field shown as groups, with values: an entry's, and all the
+// library has.
+type TPluginGroups struct {
+	Plugin string
+	TPluginField
+	Values []string
+	All    []string
+}
+
+// pluginGroupFields are the plugin fields shown as groups, each with its plugin's name.
+func pluginGroupFields() []TPluginGroups {
+	var out []TPluginGroups
+	for _, p := range plugins {
+		for _, f := range p.Fields {
+			if f.Groups {
+				out = append(out, TPluginGroups{Plugin: p.Name, TPluginField: f})
+			}
+		}
+	}
+	return out
+}
+
+// isPluginGroupField tells whether field is a plugin field shown as groups.
+func isPluginGroupField(field string) bool {
+	f, ok := pluginField(field)
+	return ok && f.Groups
+}
+
+// pluginFieldValues are the values of a field in the library (entry_values), each with how
+// many entries have it, sorted.
+func pluginFieldValues(ro *sql.DB, field string) ([]string, map[string]int) {
+	rows, err := ro.Query(`SELECT value, COUNT(*) FROM entry_values WHERE field = ? GROUP BY value ORDER BY value COLLATE NOCASE`, field)
+	if err != nil {
+		return nil, nil
+	}
+	defer rows.Close()
+	var values []string
+	counts := map[string]int{}
+	for rows.Next() {
+		var v string
+		var n int
+		if rows.Scan(&v, &n) == nil {
+			values, counts[v] = append(values, v), n
+		}
+	}
+	return values, counts
+}
+
+// splitPluginValues are the values of a field of several values as one string.
+func splitPluginValues(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // entryPlugins are the plugins with tasks on an entry of this type in these groups, with
@@ -231,13 +298,18 @@ func entryPlugins(entryType string, groups []string, value func(field string) st
 				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title, Missing: t.missing(value)})
 			}
 		}
-		if len(tasks) == 0 {
+		groupsField := slices.ContainsFunc(p.Fields, func(f TPluginField) bool { return f.Groups })
+		if len(tasks) == 0 && !groupsField { // a field shown as groups: on every entry, as groups are
 			continue
 		}
 		entry := TEntryPlugin{Name: p.Name, Tasks: tasks}
 		for _, f := range p.Fields {
-			if len(f.Types) == 0 || slices.Contains(f.Types, entryType) {
-				entry.Fields = append(entry.Fields, TEntryPluginField{TPluginField: f, Value: value(f.Name)})
+			if (len(tasks) > 0 || f.Groups) && (len(f.Types) == 0 || slices.Contains(f.Types, entryType)) {
+				ef := TEntryPluginField{TPluginField: f, Value: value(f.Name)}
+				if f.Groups {
+					ef.Chips = splitPluginValues(ef.Value)
+				}
+				entry.Fields = append(entry.Fields, ef)
 			}
 		}
 		out = append(out, entry)
@@ -626,8 +698,10 @@ func copyLines(r io.Reader, write func(string)) {
 func (w *TWebUI) handlePluginField(rw http.ResponseWriter, r *http.Request) {
 	key := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/pluginfield/")
 	var req struct {
-		Field string `json:"field"`
-		Value string `json:"value"`
+		Field  string `json:"field"`
+		Value  string `json:"value"`
+		Add    string `json:"add"`    // a field of several values: this value added
+		Remove string `json:"remove"` // … or taken away
 	}
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(rw, r.Body, 1<<16)).Decode(&req) != nil || key == "" {
 		http.Error(rw, "not a valid request", http.StatusBadRequest)
@@ -642,8 +716,18 @@ func (w *TWebUI) handlePluginField(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, fmt.Sprintf("%s: not one of its choices: %s", f.Label, req.Value), http.StatusBadRequest)
 		return
 	}
+	cmd := []string{"-set_field", key, req.Field, req.Value}
+	switch { // one value of several: worked out when the save runs (-change_value), after those queued before it
+	case strings.Contains(req.Add, ","):
+		http.Error(rw, "a value has no comma", http.StatusBadRequest)
+		return
+	case strings.TrimSpace(req.Add) != "":
+		cmd = []string{"-change_value", key, req.Field, "+" + strings.TrimSpace(req.Add)}
+	case strings.TrimSpace(req.Remove) != "":
+		cmd = []string{"-change_value", key, req.Field, "-" + strings.TrimSpace(req.Remove)}
+	}
 	cwd, _ := os.Getwd()
-	v := &TWebSave{cmds: [][]string{{"-set_field", key, req.Field, req.Value}}, dir: cwd, out: &collectSink{},
+	v := &TWebSave{cmds: [][]string{cmd}, dir: cwd, out: &collectSink{},
 		outcome: func(codes []int) (bool, string) {
 			if len(codes) == 1 && codes[0] == 0 {
 				return true, f.Label + ": saved."

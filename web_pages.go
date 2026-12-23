@@ -343,7 +343,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
   <section class="panel" id="panel-groups" hidden><div class="narrow">
     <p class="muted" style="font-size:13px;margin:0 0 12px">A group chosen here gets a tab of its own: the entries with a member tick (shift-click ticks a range). A new group is made by giving it a first member.</p>
     <div class="card"><div style="display:flex;gap:6px;align-items:center"><input type="text" id="newgroup" placeholder="New group name" style="flex:1"><button class="action" id="newgroupgo">Open</button></div></div>
-    <div class="card"><h2>Groups</h2><div id="grouplist" style="display:flex;flex-wrap:wrap;gap:6px"><p class="muted">Loading…</p></div></div></div></section>
+    <div class="card"><h2>Groups</h2><div id="grouplist" style="display:flex;flex-wrap:wrap;gap:6px"><p class="muted">Loading…</p></div></div><div id="plugingroups"></div></div></section>
   <section class="panel" id="panel-tasks" hidden><div class="narrow">
     <div class="card"><h2>Checks</h2><div class="actbtns">
         <button class="plain" data-action="check" title="Check the library">Check</button>
@@ -1628,6 +1628,11 @@ onShow.stats = () => { if (!statsLoaded) loadStats(); };
 onShow.plugins = async () => {
   try { $("pluginlists").innerHTML = await get("/frag/plugins"); } catch (e) { lost(e); return; }
   for (const a of $("pluginlists").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
+  if (pluginFocus) { // from the Groups tab: that value's list, open
+    const d = [...$("pluginlists").querySelectorAll("details[data-plfield]")].find((x) => x.dataset.plfield === pluginFocus.field && x.dataset.plvalue === pluginFocus.value);
+    pluginFocus = null;
+    if (d) { d.open = true; d.scrollIntoView({ block: "start" }); }
+  }
 };
 $("statsrefresh").onclick = loadStats;
 
@@ -2032,6 +2037,7 @@ class SearchView {
       const r = this.rows[n];
       html.push('<tr data-key="' + esc(r.k) + '" data-n="' + n + '">' + (this.sel ? '<td class="op">' + this.tickHTML(r.t) + this.copyHTML(r) + "</td>" : "") +
         (this.grp ? '<td class="op">' + this.memberHTML(r.m) + "</td>" : "") + '<td class="op">' +
+        (!this.sel && r.a ? '<button class="copykey" data-copy="' + esc(r.a) + '" title="Copy ' + esc(r.a) + ' (its preferred alias) to the clipboard">' + COPYICON + "</button>" : "") +
         (r.pdf ? '<button class="rowpdf" data-pdf="' + esc(r.k) + '" title="Open the PDF">' + PDFICON + "</button><span></span>"
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
                : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
@@ -2072,7 +2078,7 @@ class SearchView {
         const cells = {}, inh = {};
         layout.cols.forEach((c, i) => { cells[c] = r.c[i]; });
         for (const i of r.i || []) inh[layout.cols[i]] = true;
-        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "", m: !!r.m };
+        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "", m: !!r.m, a: r.a || "" };
       });
       if (reset) this.rows = got; else this.rows.push(...got);
       this.renderRows(reset ? 0 : this.rows.length - got.length);
@@ -2098,7 +2104,7 @@ class SearchView {
         const cells = {}, inh = {};
         layout.cols.forEach((c, i) => { cells[c] = r.c[i]; });
         for (const i of r.i || []) inh[layout.cols[i]] = true;
-        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "", m: !!r.m };
+        return { k: r.k, cells, inh, pdf: !!r.p, get: !!r.g, link: r.lk || null, t: r.t || 0, l: r.l || "", m: !!r.m, a: r.a || "" };
       });
       this.renderRows(0);
       this.el.gridbox.scrollTop = top;
@@ -2418,6 +2424,18 @@ function renderGroupsTab() {
 async function groupsChanged() {
   try { groupList = await get("/api/groups", "json") || []; } catch (e) { return; }
   renderGroupsTab();
+  renderPluginGroups();
+}
+// A plugin's field shown as groups (Zotero's collections, v30.450): a frame of its own in the
+// Groups tab; a value opens its list in the Plugins tab.
+let pluginFocus = null;
+async function renderPluginGroups() {
+  let frames = [];
+  try { frames = await get("/api/plugingroups", "json") || []; } catch (e) { return; }
+  $("plugingroups").innerHTML = frames.map((f) => '<div class="card"><h2>' + esc(f.plugin) + ' <span class="muted" style="font-weight:normal;font-size:13px">' + esc(f.label) + "</span></h2>" +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px">' + (f.values.length ? f.values.map((v) => '<button class="toggle" data-plf="' + esc(f.field) + '" data-plv="' + esc(v.name) + '">' + esc(v.name) +
+    ' <span class="muted">' + v.n + "</span></button>").join("") : '<p class="muted">None yet.</p>') + "</div></div>").join("");
+  for (const b of $("plugingroups").querySelectorAll("button[data-plf]")) b.onclick = () => { pluginFocus = { field: b.dataset.plf, value: b.dataset.plv }; showTab("plugins"); };
 }
 async function setupGroups() {
   for (const g of shownGroups()) addGroupTab(g);
@@ -2818,6 +2836,21 @@ class EditView {
     q("edgroups").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { b.closest(".groupchip").remove(); this.mark(); } });
     q("edgroupadd").onchange = () => { addGroup(q("edgroupadd").value); q("edgroupadd").value = ""; };
     q("edgroupnew").onkeydown = (e) => { if (e.key === "Enter") { addGroup(q("edgroupnew").value); q("edgroupnew").value = ""; } };
+    // A plugin's field shown as groups (Zotero's collections): a card of its own, edited as the groups.
+    for (const card of this.panel.querySelectorAll(".edpcard")) {
+      const box = card.querySelector(".edpgroups");
+      const addValue = (v) => {
+        v = v.trim().replace(/,/g, ";"); if (!v || [...box.querySelectorAll(".groupchip")].some((c) => c.dataset.group === v)) return;
+        const c = document.createElement("span");
+        c.className = "groupchip"; c.dataset.group = v;
+        c.innerHTML = esc(v) + '<button title="Take it out">×</button>';
+        box.appendChild(c); this.mark();
+      };
+      box.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { b.closest(".groupchip").remove(); this.mark(); } });
+      const sel = card.querySelector(".edpgroupadd"), inp = card.querySelector(".edpgroupnew");
+      sel.onchange = () => { addValue(sel.value); sel.value = ""; };
+      inp.onkeydown = (e) => { if (e.key === "Enter") { addValue(inp.value); inp.value = ""; } };
+    }
     q("edabstract").onclick = () => this.showAbstract();
     if (this.wantAbstract) { this.wantAbstract = false; this.showAbstract(); }
     this.mark();
@@ -2829,6 +2862,10 @@ class EditView {
       if (tr.classList.contains("removed")) continue;
       const v = tr.querySelector("textarea").value.trim();
       if (v !== "") st.fields[tr.dataset.field] = v;
+    }
+    for (const card of this.panel.querySelectorAll(".edpcard")) { // a plugin's field shown as groups
+      const v = [...card.querySelectorAll(".edpgroups .groupchip")].map((c) => c.dataset.group).join(", ");
+      if (v !== "") st.fields[card.dataset.pgfield] = v;
     }
     return st;
   }
@@ -3253,7 +3290,7 @@ document.addEventListener("click", async (e) => {
   for (const l of box.querySelectorAll('a[href^="http"]')) { l.target = "_blank"; l.rel = "noopener"; }
 });
 document.addEventListener("click", async (e) => {
-  const el = e.target.closest("[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],[data-keywords],[data-kwfind],[data-ai-keywords],[data-kwout],[data-kwin],#stop");
+  const el = e.target.closest("[data-pgin],[data-pgout],[data-groupin],[data-groupout],[data-entry],[data-dblp],[data-dblpadd],[data-author],[data-pdf],[data-getpdf],[data-pdfremove],[data-edit],[data-edit-abstract],[data-abstracts],[data-ai-abstract],[data-pdfsplit],[data-editauthor],[data-copy],[data-mark],[data-mergenow],[data-start],[data-pkey],[data-keywords],[data-kwfind],[data-ai-keywords],[data-kwout],[data-kwin],#stop");
   if (!el) return;
   e.preventDefault();
   if (el.dataset.editAbstract) { openEdit(el.dataset.editAbstract, true); return; }
@@ -3361,6 +3398,34 @@ document.addEventListener("click", async (e) => {
   // An entry's groups (its pop-up): a chip's × takes the entry out, and the chip stays,
   // unselected, with + to put it back (Erik, 2026-12-08); the field and Add put it in a
   // group, and the pop-up then shows the entry again. Saved as the Groups tab does.
+  // A plugin's field shown as groups (Zotero's collections, v30.450), as the groups: × takes
+  // the entry out (the chip stays, with + to put it back), the field and Add put it in one.
+  if (el.dataset.pgin || el.dataset.pgout) {
+    const chip = el.closest(".chip"), out = chip ? !chip.classList.contains("off") : false;
+    const inp = chip ? null : el.parentElement.querySelector("input.pgadd");
+    const key = chip ? el.dataset.key : el.dataset.pgin;
+    const v = chip ? el.dataset.pgout : (inp ? inp.value.trim().replace(/,/g, ";") : "");
+    if (!v) { if (inp) inp.focus(); return; }
+    el.disabled = true;
+    try {
+      const r = await fetch(BASE + "/api/pluginfield/" + encodeURIComponent(key), { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(out ? { field: el.dataset.pgfield, remove: v } : { field: el.dataset.pgfield, add: v }) });
+      if (!r.ok) throw new Error(await r.text());
+      const d = await awaitSave(await r.json(), () => {});
+      if (!d.ok) throw new Error(d.message || "not saved");
+      toast(d.message || "Saved.");
+      if (chip) {
+        chip.classList.toggle("off", out);
+        el.textContent = out ? "+" : "×";
+        el.title = out ? "Put this entry back in " + v : "Take this entry out of " + v + " (the chip stays: put it back with +)";
+        el.disabled = false;
+      } else {
+        const top = stack[stack.length - 1];
+        if ($("overlay").classList.contains("open") && top) show(top);
+      }
+    } catch (err) { el.disabled = false; toast(String(err.message || err)); }
+    return;
+  }
   if (el.dataset.groupin || el.dataset.groupout) {
     const chip = el.closest(".chip"), out = chip ? !chip.classList.contains("off") : false;
     const inp = chip ? null : el.parentElement.querySelector("input.groupadd");
@@ -3553,7 +3618,8 @@ else showTab(location.hash.slice(1) || "search");
 <div class="val more abscmp" hidden></div>
 </div></div>
 {{$pk := .Key}}{{range .Plugins}}<div class="card"><div class="egrid"><span class="label"><b>{{.Name}}</b></span><div class="val"></div>
-{{range .Fields}}<span class="label" title="{{.Title}}">{{.Label}}</span><div class="val">{{if .Values}}<select data-pfield="{{.Name}}" data-key="{{$pk}}"><option value="">{{if .Default}}(default: {{.Default}}){{else}}—{{end}}</option>{{$v := .Value}}{{range .Values}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input data-pfield="{{.Name}}" data-key="{{$pk}}" value="{{.Value}}" placeholder="{{if .Default}}{{.Default}}{{else}}none{{end}}" autocomplete="off" style="width:280px">{{end}}</div>
+{{range .Fields}}<span class="label" title="{{.Title}}">{{.Label}}</span><div class="val">{{if .Groups}}{{$f := .Name}}{{range .Chips}}<span class="chip gchip">{{.}}<button class="chipx" data-pgout="{{.}}" data-pgfield="{{$f}}" data-key="{{$pk}}" title="Take this entry out of {{.}} (the chip stays: put it back with +)">×</button></span>{{else}}<span class="muted">none</span>{{end}}</div>
+<div class="val more"><input class="pgadd" list="pg-{{.Name}}" placeholder="add ({{.Label}})" autocomplete="off" style="width:280px"><button class="plain" data-pgin="{{$pk}}" data-pgfield="{{.Name}}" title="Add this entry to the one typed (a new name makes a new one)">Add</button><datalist id="pg-{{.Name}}">{{range .All}}<option value="{{.}}">{{end}}</datalist>{{else if .Values}}<select data-pfield="{{.Name}}" data-key="{{$pk}}"><option value="">{{if .Default}}(default: {{.Default}}){{else}}—{{end}}</option>{{$v := .Value}}{{range .Values}}<option{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}</select>{{else}}<input data-pfield="{{.Name}}" data-key="{{$pk}}" value="{{.Value}}" placeholder="{{if .Default}}{{.Default}}{{else}}none{{end}}" autocomplete="off" style="width:280px">{{end}}</div>
 {{end}}<span class="label"></span><div class="val">{{range .Tasks}}<button class="action" data-plugin="{{.Plugin}}" data-task="{{.Label}}" data-pkey="{{$pk}}"{{if .Missing}} disabled{{end}} title="{{.Title}} ({{.Plugin}}; its run is in the Activity tab)">{{.Label}}</button>{{if .Missing}}<span class="muted">{{.Missing}}</span>{{end}}{{end}}</div>
 </div></div>{{end}}
 {{if or .Authors .Editors}}<details class="card" style="font-size:14px"><summary class="muted" style="cursor:pointer">One of the authors or editors is someone else</summary>
@@ -3586,6 +3652,11 @@ else showTab(location.hash.slice(1) || "search");
   <div class="line"><select class="edgroupadd"><option value="">Add to a group…</option>{{range .AllGroups}}<option>{{.}}</option>{{end}}</select>
     <input class="edgroupnew" placeholder="or a new group" style="font-size:13px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)"></div>
 </div>
+{{range .PluginGroups}}<div class="card edpcard" data-pgfield="{{.Name}}"><h2>{{.Plugin}}</h2>
+  <div class="edpgroups" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">{{range .Values}}<span class="groupchip" data-group="{{.}}">{{.}}<button title="Take it out">×</button></span>{{end}}</div>
+  <div class="line"><select class="edpgroupadd"><option value="">Add ({{.Label}})…</option>{{range .All}}<option>{{.}}</option>{{end}}</select>
+    <input class="edpgroupnew" placeholder="or a new one" style="font-size:13px;padding:4px 8px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text)"></div>
+</div>{{end}}
 {{end}}
 
 {{define "editauthor"}}
