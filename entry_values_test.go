@@ -22,7 +22,7 @@ func TestEntryValues(t *testing.T) {
 	ensureBibEntryKeysTableExists()
 	ensureBibTablesExist()
 	ensureEntryKeywordsTableExists()
-	db.Exec(`INSERT INTO bib_entry_keys VALUES ('EP-1')`)                                                     //nolint:errcheck
+	db.Exec(`INSERT INTO bib_entry_keys VALUES ('EP-1')`)                                                                //nolint:errcheck
 	db.Exec(`INSERT INTO bib_entries VALUES ('EP-1', 'entrytype', 'article'), ('EP-1', 'keywords', 'Zeta; alpha, DSS')`) //nolint:errcheck
 
 	ensureEntryValuesTableExists() // moves the keywords
@@ -72,5 +72,75 @@ func TestEntryValues(t *testing.T) {
 	db.QueryRow(`SELECT COUNT(*) FROM entry_values`).Scan(&n) //nolint:errcheck
 	if n != 0 {
 		t.Errorf("%d values kept of a deleted entry", n)
+	}
+}
+
+// A plugin's fields are kept in entry_values: a single value as one row (commas and all), a
+// "multi" one a row per value; from_field and from_groups move the old field and groups in
+// once (ARCHITECTURE §14.11).
+func TestPluginValues(t *testing.T) {
+	var err error
+	db, err = sql.Open(sqliteDatabaseDriver, sqliteDSN(filepath.Join(t.TempDir(), "p.sqlite3")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedCache, savedPlugins := entryCache, plugins
+	defer func() {
+		db.Close()
+		db = nil
+		entryCache, plugins = savedCache, savedPlugins
+		for _, f := range []string{"rp_handle", "rp_status", "rp_place", "rp_kinds"} {
+			delete(valueTableFields, f)
+			delete(multiValueFields, f)
+		}
+	}()
+	entryCache = nil
+	plugins = []TPlugin{{Name: "RP", Fields: []TPluginField{
+		{Name: "rp_handle", FromField: "rp"},
+		{Name: "rp_status", Values: []string{"add", "submitted", "done"}, FromGroups: map[string]string{"rp-add": "add", "rp-done": "done"}},
+		{Name: "rp_place"},
+		{Name: "rp_kinds", Multi: true},
+	}}}
+	registerPluginFields()
+	configureDatabasePragmas()
+	ensureBibEntryKeysTableExists()
+	ensureBibTablesExist()
+	ensureEntryKeywordsTableExists()
+	db.Exec(`INSERT INTO bib_entry_keys VALUES ('EP-1'), ('EP-2')`)                                                                                //nolint:errcheck
+	db.Exec(`INSERT INTO bib_entries VALUES ('EP-1', 'entrytype', 'article'), ('EP-2', 'entrytype', 'article'), ('EP-2', 'rp', '20.500.12708/1')`) //nolint:errcheck
+	db.Exec(`INSERT INTO bib_groups VALUES ('rp-add', 'EP-1'), ('rp-done', 'EP-2'), ('to read', 'EP-1')`)                                          //nolint:errcheck
+
+	ensureEntryValuesTableExists() // moves rp and the groups
+	if got := Library.EntryFieldValueity("EP-2", "rp_handle"); got != "20.500.12708/1" {
+		t.Errorf("handle: %q", got)
+	}
+	if a, d := Library.EntryFieldValueity("EP-1", "rp_status"), Library.EntryFieldValueity("EP-2", "rp_status"); a != "add" || d != "done" {
+		t.Errorf("status: %q %q", a, d)
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM bib_groups WHERE group_name LIKE 'rp-%'`).Scan(&n) //nolint:errcheck
+	if n != 0 {
+		t.Error("the moved groups are left")
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM bib_groups`).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Error("another group is gone")
+	}
+	db.QueryRow(`SELECT COUNT(*) FROM bib_entries WHERE field = 'rp'`).Scan(&n) //nolint:errcheck
+	if n != 0 {
+		t.Error("the old field is left in bib_entries")
+	}
+
+	upsertBibEntryField("EP-1", "rp_place", "Verona, Italy")
+	if got := entryFieldValues(bibQuery, "EP-1", "rp_place"); !slices.Equal(got, []string{"Verona, Italy"}) {
+		t.Errorf("single value split: %q", got)
+	}
+	upsertBibEntryField("EP-1", "rp_kinds", "journal, presentation")
+	if got := entryFieldValues(bibQuery, "EP-1", "rp_kinds"); !slices.Equal(got, []string{"journal", "presentation"}) {
+		t.Errorf("multi: %q", got)
+	}
+	upsertBibEntryField("EP-1", "rp_status", "submitted")
+	if got := entryFieldValues(bibQuery, "EP-1", "rp_status"); !slices.Equal(got, []string{"submitted"}) {
+		t.Errorf("status set: %q", got)
 	}
 }

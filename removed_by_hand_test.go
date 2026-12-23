@@ -61,7 +61,7 @@ func TestTypesWithField(t *testing.T) {
 		}
 	}
 	all := len(BibTeXAllowedEntries.Set().ElementsSorted())
-	for _, field := range []string{"repositum", "abstract", PreferredAliasField} {
+	for _, field := range []string{"researchgate", "abstract", PreferredAliasField} { // repositum: a plugin field since v30.443
 		if n := len(typesWithField(field)); n != all {
 			t.Errorf("%s fits %d of %d types", field, n, all)
 		}

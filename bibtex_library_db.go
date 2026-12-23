@@ -3414,7 +3414,7 @@ func closeEntry(entry *TBibTeXEntry) bool {
 				delete(entry.Fields, field)
 				continue
 			}
-			if multiValueFields[field] { // a row per value (entry_values.go)
+			if valueTableFields[field] { // a row per value (entry_values.go)
 				setEntryValues(entry.Key, field, value)
 				continue
 			}
@@ -3478,7 +3478,7 @@ func closeEntry(entry *TBibTeXEntry) bool {
 	for field := range snapshot {
 		if _, exists := entry.Fields[field]; !exists {
 			changed = true
-			if multiValueFields[field] { // entry_values.go
+			if valueTableFields[field] { // entry_values.go
 				setEntryValues(entry.Key, field, "")
 				continue
 			}
@@ -3853,7 +3853,7 @@ func upsertBibEntryField(key, field, value string) {
 		setEntryAbstract(key, value)
 		return
 	}
-	if multiValueFields[field] { // a row per value (entry_values.go)
+	if valueTableFields[field] { // a row per value (entry_values.go)
 		setEntryValues(key, field, value)
 		if entryCache != nil {
 			e, ok := entryCache[key]
@@ -3992,7 +3992,7 @@ func deleteBibEntryField(key, field string) {
 		setEntryAbstract(key, "") // by hand only (abstracts.go)
 		return
 	}
-	if multiValueFields[field] { // entry_values.go
+	if valueTableFields[field] { // entry_values.go
 		setEntryValues(key, field, "")
 		return
 	}

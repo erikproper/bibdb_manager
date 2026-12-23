@@ -6,8 +6,9 @@ package main
 // contributors (contributor_roles). In memory, and in a bib file, the field is one string:
 // its values in alphabetical order, joined with ", ".
 //
-// The first is keywords; the plugins' fields with several values follow, and the groups
-// later (once they are fewer: the plugins' state moved into their own fields).
+// The first is keywords. The plugins' fields are kept here too (v30.443, ARCHITECTURE
+// §14.11): out of bib_entries, a single-valued one as one row (not split at commas), a
+// multi-valued one ("multi") a row per value. The groups follow later.
 
 import (
 	"database/sql"
@@ -15,14 +16,24 @@ import (
 	"strings"
 )
 
-// multiValueFields are the fields kept in entry_values.
+// multiValueFields are the fields of several values, a row per value in entry_values.
 var multiValueFields = map[string]bool{KeywordsField: true}
 
-// splitFieldValues are the values of a multi-valued field's string: distinct, in order.
+// valueTableFields are all fields kept in entry_values: the multi-valued ones and the plugins'
+// (registerPluginFields).
+var valueTableFields = map[string]bool{KeywordsField: true}
+
+// splitFieldValues are the values of a field of entry_values: distinct, in order; a
+// single-valued field's value as it is.
 func splitFieldValues(field, value string) []string {
 	var values []string
-	switch field {
-	case KeywordsField:
+	switch {
+	case !multiValueFields[field]:
+		if v := strings.TrimSpace(value); v != "" {
+			values = []string{v}
+		}
+		return values
+	case field == KeywordsField:
 		values = splitKeywords(value)
 	default:
 		for _, v := range strings.Split(value, ",") {
@@ -58,14 +69,16 @@ func ensureEntryValuesTableExists() {
 		  PRIMARY KEY (entry_key, field, value)
 		);
 		CREATE INDEX IF NOT EXISTS entry_values_value ON entry_values(field, value);`)
-	for field := range multiValueFields {
-		migrateFieldToEntryValues(field)
+	for field := range valueTableFields {
+		migrateFieldToEntryValues(field, field)
 	}
+	migratePluginFields() // plugins.go: from_field and from_groups
 }
 
-// migrateFieldToEntryValues moves a field's values from bib_entries into entry_values.
-func migrateFieldToEntryValues(field string) {
-	rows, err := db.Query(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, field)
+// migrateFieldToEntryValues moves a field's values from bib_entries into entry_values, as the
+// field into (the same, or a plugin field's new name).
+func migrateFieldToEntryValues(from, field string) {
+	rows, err := db.Query(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, from)
 	if err != nil {
 		return
 	}
@@ -92,12 +105,12 @@ func migrateFieldToEntryValues(field string) {
 			tx.Exec(`INSERT OR IGNORE INTO entry_values (entry_key, field, value) VALUES (?, ?, ?)`, r.key, field, v) //nolint:errcheck
 		}
 	}
-	tx.Exec(`DELETE FROM bib_entries WHERE field = ?`, field) //nolint:errcheck
+	tx.Exec(`DELETE FROM bib_entries WHERE field = ?`, from) //nolint:errcheck
 	if err := tx.Commit(); err != nil {
 		dbInteraction.Warning("entry_values: cannot move the field %s: %s", field, err)
 		return
 	}
-	dbInteraction.Progress("Moved the field %s of %d entries to entry_values (one row per value)", field, len(found))
+	dbInteraction.Progress("Moved the field %s of %d entries to entry_values, as %s", from, len(found), field)
 }
 
 // setEntryValues stores a multi-valued field of an entry: its rows replaced by those of value

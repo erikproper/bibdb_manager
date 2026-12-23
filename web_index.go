@@ -290,7 +290,7 @@ func (x *TWebIndex) build(fp string) error {
 		fRows.Close()
 	}
 	x.fields = append(x.fields, AbstractField) // a column (abstracts.go)
-	for _, f := range slices.Sorted(maps.Keys(multiValueFields)) { // entry_values.go
+	for _, f := range slices.Sorted(maps.Keys(valueTableFields)) { // entry_values.go
 		x.fields = append(x.fields, f)
 	}
 	sort.Strings(x.fields)
@@ -376,7 +376,7 @@ func (x *TWebIndex) loadColumn(ro *sql.DB, field string) error {
 			return nil
 		}
 	default:
-		if multiValueFields[field] { // a row per value (entry_values.go)
+		if valueTableFields[field] { // a row per value (entry_values.go)
 			rows, err = ro.Query(`SELECT entry_key, value FROM entry_values WHERE field = ? ORDER BY entry_key, lower(value)`, field)
 		} else {
 			rows, err = ro.Query(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, field)

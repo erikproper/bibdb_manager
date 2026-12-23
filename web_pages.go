@@ -320,6 +320,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <button data-tab="tables">Tables</button>
     <button data-tab="dblp">Search DBLP</button>
     <button data-tab="groups">Groups</button>
+    <button data-tab="plugins">Plugins</button>
     <button data-tab="dialogue">Dialogue<span class="waiting idle" title="No question waiting"></span></button>
     <button data-tab="tasks">Tasks</button>
     <button data-tab="activity">Activity<span class="led" id="led" title=""></span></button>
@@ -408,6 +409,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <div class="card" id="appcard" hidden><h2>Problems with the app, reported by agents <span class="muted" style="font-size:12px">(for a development session, with your go-ahead)</span></h2><div id="appprobs"></div></div>
     <div class="card" id="proprecentcard" hidden><h2>Recent proposals</h2><table class="list" id="proprecent"></table></div>
   </div></section>
+  <section class="panel" id="panel-plugins" hidden><div class="narrow"><div id="pluginlists"><p class="muted">Loading…</p></div></div></section>
   <section class="panel" id="panel-stats" hidden><div class="narrow"><div class="card"><h2>Library statistics <button class="plain" id="statsrefresh">Refresh</button></h2><div id="stats"><p class="muted">Loading…</p></div></div>
     <div class="card"><h2>Homework</h2><div id="homework"><p class="muted">Loading…</p></div></div></div></section>
   <section class="panel fill" id="panel-activity" hidden>
@@ -1621,6 +1623,12 @@ async function loadStats() {
   } catch (e) { lost(e); }
 }
 onShow.stats = () => { if (!statsLoaded) loadStats(); };
+
+// ---- plugins: per plugin, the entries per value of its fields with choices (web_plugins.go) ----
+onShow.plugins = async () => {
+  try { $("pluginlists").innerHTML = await get("/frag/plugins"); } catch (e) { lost(e); return; }
+  for (const a of $("pluginlists").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
+};
 $("statsrefresh").onclick = loadStats;
 
 // ---- search: a BibDesk-like table, filtered, sorted and paged by the service ----

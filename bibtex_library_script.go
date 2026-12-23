@@ -822,9 +822,17 @@ func scriptEvalStmt(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scr
 		return
 	}
 	if prog.groupsOnly {
-		switch stmt.(type) {
-		case *sIssueWarning, *sRemoveField, *sMoveField, *sSetField:
+		switch s := stmt.(type) {
+		case *sIssueWarning, *sMoveField:
 			return
+		case *sRemoveField: // a plugin's field is its state, as groups were: it follows at once
+			if _, ok := pluginField(s.field); !ok {
+				return
+			}
+		case *sSetField:
+			if _, ok := pluginField(s.field); !ok {
+				return
+			}
 		}
 	}
 	switch s := stmt.(type) {
@@ -927,9 +935,10 @@ var scriptDeleteField = func(l *TBibTeXLibrary, entry *TBibTeXEntry, field strin
 }
 
 // applyGroupRules evaluates the group rules of the entry_actions script for one entry, after
-// its fields changed, so that its groups follow at once (e.g. out of "repositum-add" once it
-// has its handle). Rules that change fields or warn wait for the check, as do the errors of a
-// script that does not parse. The kept groups are those the person set in the same edit.
+// its fields changed, so that its groups follow at once (e.g. hu-add once it has reposiTUm
+// status add), and so do the plugins' fields, their state (repositum_status done once it has
+// its handle; v30.443). Rules that change other fields or warn wait for the check, as do the
+// errors of a script that does not parse. The kept groups are those the person set in the same edit.
 func (l *TBibTeXLibrary) applyGroupRules(key string, kept ...string) {
 	src, err := os.ReadFile(libraryBase() + ScriptFilePath)
 	if err != nil {

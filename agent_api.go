@@ -60,6 +60,10 @@ type TAgentArgs struct {
 	Query     string `json:"query,omitempty"`
 	Abstracts bool   `json:"abstracts,omitempty"` // search: also in the abstracts
 	Group     string `json:"group,omitempty"`
+	// search: the entries with this value in the field (a plugin field, keywords: entry_values),
+	// instead of a query; a plugin finds its to-do lists so (ARCHITECTURE §14.11).
+	Field string `json:"field,omitempty"`
+	Value string `json:"value,omitempty"`
 	Offset    int    `json:"offset,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
 	Name      string `json:"name,omitempty"`
@@ -516,6 +520,18 @@ func agentSearch(_ *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		limit = agentSearchLimit
 	}
 	limit = min(limit, agentSearchLimitMax)
+	if a.Field != "" {
+		if !valueTableFields[a.Field] {
+			return nil, fmt.Errorf("search: %s is not a field of several values or a plugin's", a.Field)
+		}
+		keys := entriesWithValue(ro, a.Field, a.Value) // web_plugins.go
+		offset := min(max(a.Offset, 0), len(keys))
+		hits := make([]TAgentRef, 0, limit)
+		for _, k := range keys[offset:min(offset+limit, len(keys))] {
+			hits = append(hits, agentRef(ro, k))
+		}
+		return map[string]any{"total": len(keys), "offset": offset, "entries": hits}, nil
+	}
 	var groups []string
 	if a.Group != "" {
 		groups = []string{a.Group}

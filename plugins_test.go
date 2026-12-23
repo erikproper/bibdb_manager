@@ -198,3 +198,18 @@ func TestPluginTaskTypes(t *testing.T) {
 		t.Error("ran on an article")
 	}
 }
+
+// A task is for the entries with a value in a field ("when"), and one that sets fields is the
+// manager's own.
+func TestPluginTaskWhen(t *testing.T) {
+	task := TPluginTask{Label: "Submitted", When: map[string][]string{"rp_status": {"add"}}, Set: map[string]string{"rp_status": "submitted"}}
+	fields := map[string]string{"rp_status": "add"}
+	value := func(f string) string { return fields[f] }
+	if !task.OnEntries() || !task.ManagerDoes() || !task.appliesTo(nil, value) {
+		t.Error("not a task on the entries with add, done by the manager")
+	}
+	fields["rp_status"] = "done"
+	if task.appliesTo(nil, value) {
+		t.Error("applies to a done entry")
+	}
+}

@@ -15,6 +15,10 @@
  * A plugin can also declare fields of its own (Erik, 2026-12-23: "a plug-in specific data
  * element"), such as reposiTUm's open access and projects: allowed in every entry, never
  * exported, and set in the pop-up of the entries its tasks are for. The core names none.
+ * Its fields are kept in entry_values, out of bib_entries (v30.443, ARCHITECTURE §14.11), and
+ * a plugin's state of an entry is a field of its own (reposiTUm: repositum_status), not
+ * groups: its tasks are for the entries with a value ("when"), and the Plugins tab lists
+ * the entries per value.
  *
  * Creator: Henderik A. Proper (e.proper@acm.org), Luxembourg, in collaboration with Claude.ai
  *
@@ -28,6 +32,7 @@ import (
 	"net/http"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -60,6 +65,16 @@ type TPluginField struct {
 	// Types are the entry types it applies to, e.g. a presentation for inproceedings; none:
 	// all.
 	Types []string `json:"types,omitempty"`
+	// Lists shows it in the Plugins tab: per value (of Values), the entries with it, as a
+	// plugin's to-do lists (reposiTUm's status).
+	Lists bool `json:"lists,omitempty"`
+	// Multi makes it a field of several values (a row per value), such as the kinds of a CV.
+	Multi bool `json:"multi,omitempty"`
+	// FromField and FromGroups move what an earlier setup kept elsewhere into the field,
+	// once (at the opening of the library): a field's values (reposiTUm: "repositum"), and
+	// membership of groups as values ("repositum-add": "add"), the groups then deleted.
+	FromField  string            `json:"from_field,omitempty"`
+	FromGroups map[string]string `json:"from_groups,omitempty"`
 }
 
 // registerPluginFields allows the plugins' fields in every entry, and keeps them out of
@@ -67,11 +82,68 @@ type TPluginField struct {
 func registerPluginFields() {
 	for _, p := range plugins {
 		for _, f := range p.Fields {
+			valueTableFields[f.Name] = true // entry_values.go
+			if f.Multi {
+				multiValueFields[f.Name] = true
+			}
 			AddAllowedFields(f.Name)
 			bibGetNonExportFields.Add(f.Name)
 			renderNonExportFields.Add(f.Name)
 		}
 	}
+}
+
+// migratePluginFields moves into the plugins' fields what their from_field and from_groups
+// name, once: after it, those are gone (ensureEntryValuesTableExists).
+func migratePluginFields() {
+	for _, p := range plugins {
+		for _, f := range p.Fields {
+			if f.FromField != "" && f.FromField != f.Name {
+				migrateFieldToEntryValues(f.FromField, f.Name)
+			}
+			for _, group := range slices.Sorted(maps.Keys(f.FromGroups)) {
+				migrateGroupToField(group, f.Name, f.FromGroups[group])
+			}
+		}
+	}
+}
+
+// migrateGroupToField makes the members of the group have the value in the field, and
+// deletes the group. An entry with a value already keeps it.
+func migrateGroupToField(group, field, value string) {
+	rows, err := db.Query(`SELECT entry_key FROM bib_groups WHERE group_name = ?`, group)
+	if err != nil {
+		return
+	}
+	var keys []string
+	for rows.Next() {
+		var k string
+		if rows.Scan(&k) == nil {
+			keys = append(keys, k)
+		}
+	}
+	rows.Close()
+	if len(keys) == 0 {
+		return
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		dbInteraction.Warning("plugin field %s: cannot move the group %s: %s", field, group, err)
+		return
+	}
+	for _, k := range keys {
+		var has int
+		tx.QueryRow(`SELECT count(*) FROM entry_values WHERE entry_key = ? AND field = ?`, k, field).Scan(&has) //nolint:errcheck
+		if has == 0 || multiValueFields[field] {
+			tx.Exec(`INSERT OR IGNORE INTO entry_values (entry_key, field, value) VALUES (?, ?, ?)`, k, field, value) //nolint:errcheck
+		}
+	}
+	tx.Exec(`DELETE FROM bib_groups WHERE group_name = ?`, group) //nolint:errcheck
+	if err := tx.Commit(); err != nil {
+		dbInteraction.Warning("plugin field %s: cannot move the group %s: %s", field, group, err)
+		return
+	}
+	dbInteraction.Progress("Moved the group %s (%d entries) to the field %s: %s", group, len(keys), field, value)
 }
 
 // pluginField is the plugin field of that name.
@@ -107,7 +179,7 @@ func entryPlugins(entryType string, groups []string, value func(field string) st
 	for _, p := range plugins {
 		var tasks []TEntryPluginTask
 		for _, t := range p.Tasks {
-			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) && t.forType(entryType) {
+			if t.appliesTo(groups, value) && t.forType(entryType) {
 				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title, Missing: t.missing(value)})
 			}
 		}
@@ -135,6 +207,12 @@ type TPluginTask struct {
 	// Groups make it a task on an entry: a button on each entry in one of them, not in
 	// the Tasks tab.
 	Groups []string `json:"groups,omitempty"`
+	// When makes it a task on an entry as well: a button on each entry with one of these
+	// values in the field (reposiTUm: {"repositum_status": ["add", "submitted"]}).
+	When map[string][]string `json:"when,omitempty"`
+	// Set makes it a task the manager does itself: it sets these fields of the entry
+	// (Erik, 2026-12-23: "Submitted" sets repositum_status to submitted).
+	Set map[string]string `json:"set,omitempty"`
 	// Needs are what an entry must have for it: per field, how many values (keywords:
 	// how many keywords; another field: 1 when it is filled in).
 	Needs map[string]int `json:"needs,omitempty"`
@@ -145,6 +223,32 @@ type TPluginTask struct {
 	// Types are the entry types it is for, as for a plugin's field (Erik, 2026-12-23: finding
 	// the event of a conference paper); none: all.
 	Types []string `json:"types,omitempty"`
+}
+
+// appliesTo tells whether the task is one on this entry, with these groups and fields (value).
+func (t TPluginTask) appliesTo(groups []string, value func(field string) string) bool {
+	if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
+		return true
+	}
+	for field, values := range t.When {
+		have := splitFieldValues(field, value(field))
+		if slices.ContainsFunc(values, func(v string) bool { return slices.Contains(have, v) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// whenText says which entries a task on entries is for.
+func (t TPluginTask) whenText() string {
+	var parts []string
+	if len(t.Groups) > 0 {
+		parts = append(parts, "the entries in "+strings.Join(t.Groups, ", "))
+	}
+	for _, field := range slices.Sorted(maps.Keys(t.When)) {
+		parts = append(parts, "the entries with "+field+" "+strings.Join(t.When[field], " or "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // forType tells whether the task is for an entry of this type.
@@ -205,7 +309,10 @@ func (p TPlugin) TabTasks() []TPluginTask {
 }
 
 // OnEntries tells whether the task is one on an entry.
-func (t TPluginTask) OnEntries() bool { return len(t.Groups) > 0 }
+func (t TPluginTask) OnEntries() bool { return len(t.Groups) > 0 || len(t.When) > 0 }
+
+// ManagerDoes tells whether the manager does the task itself, without the plugin's program.
+func (t TPluginTask) ManagerDoes() bool { return t.Move != nil || len(t.Set) > 0 }
 
 // TEntryPluginTask is a plugin's task on an entry, as its pop-up shows it.
 type TEntryPluginTask struct {
@@ -218,7 +325,7 @@ func entryPluginTasks(groups []string, value func(field string) string) []TEntry
 	var tasks []TEntryPluginTask
 	for _, p := range plugins {
 		for _, t := range p.Tasks {
-			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
+			if t.appliesTo(groups, value) {
 				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title, Missing: t.missing(value)})
 			}
 		}
@@ -274,8 +381,8 @@ func startPluginTask(plugin, task, key string, groups []string, value func(field
 	if err != nil {
 		return err
 	}
-	if t.Move != nil {
-		return fmt.Errorf("%s: %s moves the entry: the manager does it (pluginMove)", plugin, task)
+	if t.ManagerDoes() {
+		return fmt.Errorf("%s: %s changes the entry: the manager does it (pluginMove)", plugin, task)
 	}
 	id, title := plugin+"/"+task, plugin+": "+task
 	if key != "" {
@@ -331,20 +438,30 @@ func pluginMove(plugin, task, key string, groups []string, value func(field stri
 	switch {
 	case err != nil:
 		return nil, err
-	case t.Move == nil:
+	case !t.ManagerDoes():
 		return nil, fmt.Errorf("%s: %s is not a move", plugin, task)
-	case !slices.Contains(groups, t.Move.From):
+	case t.Move != nil && !slices.Contains(groups, t.Move.From):
 		return nil, fmt.Errorf("%s: %s: %s is not in %s", plugin, task, key, t.Move.From)
 	}
-	edit, _ := json.Marshal(map[string]any{"set": map[string]string{}, "join": []string{t.Move.To}, "leave": []string{t.Move.From},
-		"source": "plugin " + plugin + ": " + task})
+	set, join, leave, done := map[string]string{}, []string{}, []string{}, ""
+	if t.Move != nil {
+		join, leave, done = []string{t.Move.To}, []string{t.Move.From}, fmt.Sprintf("moved from %s to %s", t.Move.From, t.Move.To)
+	}
+	for _, field := range slices.Sorted(maps.Keys(t.Set)) {
+		set[field] = t.Set[field]
+		if done != "" {
+			done += "; "
+		}
+		done += fmt.Sprintf("%s set to %s", field, t.Set[field])
+	}
+	edit, _ := json.Marshal(map[string]any{"set": set, "join": join, "leave": leave, "source": "plugin " + plugin + ": " + task})
 	cwd, _ := os.Getwd()
 	return &TWebSave{cmds: [][]string{{"-edit_entry", key, string(edit)}}, dir: cwd, out: &collectSink{}, from: "plugin " + plugin,
 		outcome: func(codes []int) (bool, string) {
 			if len(codes) == 1 && codes[0] == 0 {
-				return true, fmt.Sprintf("%s: moved from %s to %s.", task, t.Move.From, t.Move.To)
+				return true, fmt.Sprintf("%s: %s.", task, done)
 			}
-			return false, "Not moved: see the task's report in the Activity tab."
+			return false, "Not done: see the task's report in the Activity tab."
 		}}, nil
 }
 
@@ -359,8 +476,8 @@ func checkPluginTask(plugin, task, key string, groups []string, value func(field
 		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is a task on an entry", plugin, task)
 	case !t.OnEntries() && key != "":
 		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is not a task on an entry", plugin, task)
-	case t.OnEntries() && !slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }):
-		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is for the entries in %s; %s is in none of them", plugin, task, strings.Join(t.Groups, ", "), key)
+	case t.OnEntries() && !t.appliesTo(groups, value):
+		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is for %s; %s is not one of them", plugin, task, t.whenText(), key)
 	case t.OnEntries() && !t.forType(value(EntryTypeField)):
 		return TPlugin{}, TPluginTask{}, fmt.Errorf("%s: %s is for entries of type %s", plugin, task, strings.Join(t.Types, ", "))
 	case t.OnEntries() && t.missing(value) != "":

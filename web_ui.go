@@ -110,6 +110,7 @@ func (w *TWebUI) start() {
 	mux.HandleFunc(prefix+"/", w.handleShell)
 	mux.HandleFunc(prefix+"/frag/status", w.handleStatus)
 	mux.HandleFunc(prefix+"/frag/stats", w.handleStats)
+	mux.HandleFunc(prefix+"/frag/plugins", w.handlePluginsFrag) // web_plugins.go
 	mux.HandleFunc(prefix+"/frag/entry/", w.handleEntry)
 	mux.HandleFunc(prefix+"/frag/author/", w.handleAuthor)
 	mux.HandleFunc(prefix+"/api/entries", w.handleEntries)

@@ -249,10 +249,6 @@ func init() {
 	// Needed for what?? Legacy? Import??
 	//BibTeXImportFields.Unite(BibTeXAllowedFields)
 
-	// Handle for repositum of TU Wien
-	AddAllowedFields(
-		"repositum")
-
 	// Jabref
 	AddAllowedFields(
 		"owner", "creationdate", "modificationdate", "groups", JabrefFileField)
