@@ -77,6 +77,7 @@ const (
 	URLsIgnoreFilePath            = tablesFolderSuffix + "/urls_ignore.csv"
 	IgnoreTitlesFilePath          = tablesFolderSuffix + "/ignore_titles.csv"
 	BibEntriesFilePath            = tablesFolderSuffix + "/bib_entries.csv"
+	EntryValuesFilePath           = tablesFolderSuffix + "/entry_values.csv" // entry_values.go
 	FoldersCSVFilePath            = tablesFolderSuffix + "/folders.csv"
 	ConfigCSVFilePath             = tablesFolderSuffix + "/config.csv"
 

@@ -96,6 +96,9 @@ func init() {
 		{"bib_entries", BibEntriesFilePath,
 			exportBibEntries, importBibEntriesReplace,
 			func(l *TBibTeXLibrary) { cascadeRenormaliseAllFields(l) }},
+		// The multi-valued fields (keywords), a row per value: with bib_entries, the
+		// entries' fields (entry_values.go).
+		{"entry_values", EntryValuesFilePath, exportEntryValues, importEntryValuesReplace, nil},
 
 		// Booktitle country bracing — post-pass after bib_entries normalisation.
 		{"booktitle_country_names", BooktitleCountryNamesFilePath,

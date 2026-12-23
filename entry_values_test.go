@@ -52,6 +52,17 @@ func TestEntryValues(t *testing.T) {
 		t.Errorf("cache: %+v", cache["EP-1"])
 	}
 
+	// -export and -import: the rows as they are, back after the table was emptied.
+	folder, base := bibTeXFolder, bibTeXBaseName
+	defer func() { bibTeXFolder, bibTeXBaseName = folder, base }()
+	bibTeXFolder, bibTeXBaseName = t.TempDir()+"/", "T"
+	exportEntryValues()
+	db.Exec(`DELETE FROM entry_values`) //nolint:errcheck
+	importEntryValuesReplace()
+	if got := entryFieldValues(bibQuery, "EP-1", KeywordsField); !slices.Equal(got, []string{"alpha", "beta"}) {
+		t.Errorf("exported and imported: %q", got)
+	}
+
 	deleteBibEntryField("EP-1", KeywordsField)
 	if got := entryFieldValues(bibQuery, "EP-1", KeywordsField); len(got) != 0 {
 		t.Errorf("after the delete: %q", got)

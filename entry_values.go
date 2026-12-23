@@ -231,3 +231,30 @@ func entryFieldList(query tQuery, key string) ([]TFieldValue, error) {
 	slices.SortFunc(list, func(a, b TFieldValue) int { return strings.Compare(a.Field, b.Field) })
 	return list, nil
 }
+
+// exportEntryValues writes entry_values to its CSV file (-export): key;field;value.
+func exportEntryValues() {
+	ensureTablesDir()
+	path := tablesFilePath(EntryValuesFilePath)
+	rows, err := db.Query(`SELECT entry_key, field, value FROM entry_values ORDER BY entry_key, field, lower(value)`)
+	if err != nil {
+		dbInteraction.Warning("Could not query entry_values: %s", err)
+		return
+	}
+	defer rows.Close()
+	writeCSVExport(path, rows, 3)
+}
+
+// importEntryValuesReplace replaces entry_values by its CSV file (-import).
+func importEntryValuesReplace() {
+	path := tablesFilePath(EntryValuesFilePath)
+	validate := func(f []string) bool { return len(f) >= 3 && f[0] != "" && f[1] != "" && f[2] != "" }
+	clearFn := func() { bibExec(`DELETE FROM entry_values`) } //nolint:errcheck
+	n, ok := importTwoPhase(path, validate, clearFn, func(tx *sql.Tx, f []string) {
+		tx.Exec(`INSERT OR IGNORE INTO bib_entry_keys (entry_key) VALUES (?)`, f[0])                         //nolint:errcheck
+		tx.Exec(`INSERT OR IGNORE INTO entry_values (entry_key, field, value) VALUES (?, ?, ?)`, f[0], f[1], f[2]) //nolint:errcheck
+	})
+	if ok {
+		importReport("Imported", path, n)
+	}
+}
