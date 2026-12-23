@@ -108,7 +108,7 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 	var key, field string
 	var oldValue, newValue string
 	hasOld, hasNew := data.Op != sqlite3.SQLITE_INSERT, data.Op != sqlite3.SQLITE_DELETE
-	if data.TableName == "bib_entries" || data.TableName == "contributor_roles" {
+	if data.TableName == "bib_entries" || data.TableName == "contributor_roles" || data.TableName == "entry_values" {
 		values := make([]any, data.Count())
 		var err error
 		if data.Op == sqlite3.SQLITE_DELETE {
@@ -123,6 +123,18 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 		// The value written: a field's value; a role position's contributor (its row's
 		// role and position belong to what is written, as the field's name does).
 		valueAt := 2
+		if data.TableName == "entry_values" { // a row per value: the value is part of what is written
+			if len(values) >= 3 {
+				field = fmt.Sprint(values[1]) + "#" + fmt.Sprint(values[2])
+			}
+			if hasOld && !hasNew {
+				old := make([]any, data.Count())
+				if data.Old(old...) == nil && len(old) >= 3 {
+					field = fmt.Sprint(old[1]) + "#" + fmt.Sprint(old[2])
+				}
+			}
+			valueAt = len(values) // no value of its own: being there is what is written
+		}
 		if data.TableName == "contributor_roles" {
 			valueAt = 3
 			if len(values) >= 4 {
@@ -151,8 +163,8 @@ func recordDbWrite(data sqlite.SQLitePreUpdateData) {
 		if dbWrites.entries[key] == nil {
 			dbWrites.entries[key] = map[string]bool{}
 		}
-		if data.TableName == "contributor_roles" {
-			dbWrites.entries[key][strings.SplitN(field, "#", 2)[0]] = true // the role, as before
+		if data.TableName == "contributor_roles" || data.TableName == "entry_values" {
+			dbWrites.entries[key][strings.SplitN(field, "#", 2)[0]] = true // the role or field, as before
 		} else {
 			dbWrites.entries[key][field] = true
 		}
@@ -303,7 +315,7 @@ func refreshAfterWrites(w TDbWrites) (bool, string) {
 		case tablesNotInMemory[table], w.kept[table]:
 		case inPlace:
 			read[i] = true
-		case table == "bib_entries" || table == "contributor_roles":
+		case table == "bib_entries" || table == "contributor_roles" || table == "entry_values":
 		default:
 			return false, "wrote " + table
 		}

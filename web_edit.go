@@ -56,6 +56,7 @@ func readEditState(ro *sql.DB, key string) (TEditState, bool) {
 	if st.Type == "" {
 		return st, false
 	}
+	addEntryValueFields(ro.Query, key, st.Fields) // the multi-valued fields (entry_values.go)
 	for _, role := range []string{"author", "editor"} {
 		var names []string
 		for _, p := range webContributors(ro, key, role) {

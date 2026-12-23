@@ -620,18 +620,15 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ro.Close()
-	rows, err := ro.Query(`SELECT field, value FROM bib_entries WHERE entry_key = ? ORDER BY field`, key)
+	stored, err := entryFieldList(ro.Query, key) // with the multi-valued fields (entry_values.go)
 	if err != nil {
 		http.Error(rw, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	var fields []webField
 	entryType := ""
-	for rows.Next() {
-		var f, v string
-		if rows.Scan(&f, &v) != nil {
-			continue
-		}
+	for _, fv := range stored {
+		f, v := fv.Field, fv.Value
 		switch f {
 		case "entrytype":
 			entryType = v
@@ -649,7 +646,6 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		}
 		fields = append(fields, field)
 	}
-	rows.Close()
 	if entryType == "" && len(fields) == 0 {
 		http.NotFound(rw, r)
 		return
@@ -750,14 +746,10 @@ func entryGroupsAndFields(key string) ([]string, func(field string) string, erro
 		return nil, nil, err
 	}
 	fields := map[string]string{}
-	if rows, err := ro.Query(`SELECT field, value FROM bib_entries WHERE entry_key = ?`, key); err == nil {
-		for rows.Next() {
-			var f, v string
-			if rows.Scan(&f, &v) == nil {
-				fields[f] = v
-			}
+	if stored, err := entryFieldList(ro.Query, key); err == nil { // with the multi-valued fields
+		for _, fv := range stored {
+			fields[fv.Field] = fv.Value
 		}
-		rows.Close()
 	}
 	return groups, func(field string) string { return fields[field] }, nil
 }

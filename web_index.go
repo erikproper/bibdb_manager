@@ -17,7 +17,9 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -288,6 +290,9 @@ func (x *TWebIndex) build(fp string) error {
 		fRows.Close()
 	}
 	x.fields = append(x.fields, AbstractField) // a column (abstracts.go)
+	for _, f := range slices.Sorted(maps.Keys(multiValueFields)) { // entry_values.go
+		x.fields = append(x.fields, f)
+	}
 	sort.Strings(x.fields)
 	x.groups = map[string]map[int32]bool{}
 	if gRows, err := ro.Query(`SELECT group_name, entry_key FROM bib_groups`); err == nil {
@@ -371,14 +376,18 @@ func (x *TWebIndex) loadColumn(ro *sql.DB, field string) error {
 			return nil
 		}
 	default:
-		rows, err = ro.Query(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, field)
+		if multiValueFields[field] { // a row per value (entry_values.go)
+			rows, err = ro.Query(`SELECT entry_key, value FROM entry_values WHERE field = ? ORDER BY entry_key, lower(value)`, field)
+		} else {
+			rows, err = ro.Query(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, field)
+		}
 	}
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	sep := " and "
-	if field == "groups" {
+	if field == "groups" || multiValueFields[field] {
 		sep = ", "
 	}
 	for rows.Next() {

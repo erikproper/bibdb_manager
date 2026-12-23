@@ -88,37 +88,8 @@ func lowerKeyword(keyword string) string {
 	return strings.Join(words, " ")
 }
 
-// doLowerKeywords puts the keywords of every entry as kept now (-lower_keywords; once, for
-// those kept before v30.430).
-func doLowerKeywords() {
-	if !openLibraryToUpdate() {
-		return
-	}
-	type tChange struct{ key, value string }
-	var changes []tChange
-	rows, err := bibQuery(`SELECT entry_key, value FROM bib_entries WHERE field = ?`, KeywordsField)
-	if err != nil {
-		messagef("lower_keywords: %s\n", err)
-		endRun(1)
-	}
-	for rows.Next() {
-		var key, value string
-		if rows.Scan(&key, &value) == nil && normaliseKeywords(value) != value {
-			changes = append(changes, tChange{key, normaliseKeywords(value)})
-		}
-	}
-	rows.Close()
-	for _, c := range changes {
-		Library.SetEntryFieldValue(c.key, KeywordsField, c.value)
-	}
-	if len(changes) > 0 {
-		bibEntriesModified = true
-	}
-	messagef("Keywords put in lower case: %d entries\n", len(changes))
-}
-
 // normaliseKeywords is a value of keywords as kept: "a, b, c".
-func normaliseKeywords(value string) string { return strings.Join(splitKeywords(value), ", ") }
+func normaliseKeywords(value string) string { return joinFieldValues(splitKeywords(value)) }
 
 // keywordLetters is a keyword as compared: lower case, letters and digits only.
 func keywordLetters(keyword string) string {
@@ -313,7 +284,7 @@ func (w *TWebUI) handleKeywords(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer ro.Close()
 	var current string
-	ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, key, KeywordsField).Scan(&current) //nolint:errcheck // none
+	current = joinFieldValues(entryFieldValues(ro.Query, key, KeywordsField)) // entry_values.go
 	others := []TWebKeywords{}
 	if rows, err := ro.Query(`SELECT set_key, keywords, source, added FROM entry_keyword_candidates WHERE entry_key = ? ORDER BY added DESC`, key); err == nil {
 		for rows.Next() {
@@ -347,7 +318,7 @@ func (w *TWebUI) changeKeywords(rw http.ResponseWriter, key string, remove bool,
 		return
 	}
 	var current string
-	ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, key, KeywordsField).Scan(&current) //nolint:errcheck // none
+	current = joinFieldValues(entryFieldValues(ro.Query, key, KeywordsField)) // entry_values.go
 	ro.Close()
 	value, said := addKeywords(current, keyword), "Added."
 	if remove {
@@ -388,7 +359,7 @@ func (w *TWebUI) findKeywords(rw http.ResponseWriter, key, lookup string) {
 		return
 	}
 	var current string
-	ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, key, KeywordsField).Scan(&current) //nolint:errcheck // none
+	current = joinFieldValues(entryFieldValues(ro.Query, key, KeywordsField)) // entry_values.go
 	sources := lookupKeywords(ro, key, lookup)
 	ro.Close()
 	var said []string
@@ -438,7 +409,7 @@ func agentProposeKeywords(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 		return nil, fmt.Errorf("propose_keywords: only the service keeps keywords")
 	}
 	var current string
-	ro.QueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, key, KeywordsField).Scan(&current) //nolint:errcheck // none
+	current = joinFieldValues(entryFieldValues(ro.Query, key, KeywordsField)) // entry_values.go
 	var lacking []string
 	for _, keyword := range splitKeywords(a.Keywords) {
 		if !keywordsWithin(keyword, current) {

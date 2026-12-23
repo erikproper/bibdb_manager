@@ -1344,6 +1344,9 @@ func (l *TBibTeXLibrary) EntryFieldValueity(entry, field string) string {
 			return value
 		}
 	}
+	if multiValueFields[field] { // entry_values.go
+		return joinFieldValues(entryFieldValues(bibQuery, entry, field))
+	}
 	row := bibQueryRow(`SELECT value FROM bib_entries WHERE entry_key = ? AND field = ?`, entry, field)
 	var value string
 	row.Scan(&value)

@@ -198,6 +198,7 @@ func initEntryCache() {
 		e.Fields[field] = value
 	}
 	ticker.Done()
+	addEntryValuesToCache(cache) // the multi-valued fields (entry_values.go)
 
 	// When contributor_roles is populated, reconstruct author/editor fields.
 	// Rows arrive in (entry_key, role, position) order so appending gives the
@@ -3413,6 +3414,10 @@ func closeEntry(entry *TBibTeXEntry) bool {
 				delete(entry.Fields, field)
 				continue
 			}
+			if multiValueFields[field] { // a row per value (entry_values.go)
+				setEntryValues(entry.Key, field, value)
+				continue
+			}
 			if contributorRolesActive && (field == "author" || field == "editor") {
 				if value != "" {
 					// Same reasoning as upsertBibEntryField's matching guard: this
@@ -3473,6 +3478,10 @@ func closeEntry(entry *TBibTeXEntry) bool {
 	for field := range snapshot {
 		if _, exists := entry.Fields[field]; !exists {
 			changed = true
+			if multiValueFields[field] { // entry_values.go
+				setEntryValues(entry.Key, field, "")
+				continue
+			}
 			if contributorRolesActive && (field == "author" || field == "editor") {
 				upsertContributorRolesForField(&Library, entry.Key, field, "")
 			} else {
@@ -3844,6 +3853,23 @@ func upsertBibEntryField(key, field, value string) {
 		setEntryAbstract(key, value)
 		return
 	}
+	if multiValueFields[field] { // a row per value (entry_values.go)
+		setEntryValues(key, field, value)
+		if entryCache != nil {
+			e, ok := entryCache[key]
+			switch {
+			case value == "" && ok:
+				delete(e.Fields, field)
+			case value != "":
+				if !ok {
+					e = &TBibTeXEntry{Key: key, Fields: map[string]string{}}
+					entryCache[key] = e
+				}
+				e.Fields[field] = joinFieldValues(splitFieldValues(field, value))
+			}
+		}
+		return
+	}
 	if field == "doi" && value != "" && !doiAcceptable(key, value) { // doi_check.go
 		return
 	}
@@ -3966,6 +3992,10 @@ func deleteBibEntryField(key, field string) {
 		setEntryAbstract(key, "") // by hand only (abstracts.go)
 		return
 	}
+	if multiValueFields[field] { // entry_values.go
+		setEntryValues(key, field, "")
+		return
+	}
 	if contributorRolesActive && (field == "author" || field == "editor") {
 		upsertContributorRolesForField(&Library, key, field, "")
 	} else {
@@ -4029,6 +4059,7 @@ func deleteBibEntry(key string) {
 	dbExecSave(fmt.Sprintf("deleteBibEntry: bib_entries delete failed for %s", key), `DELETE FROM bib_entries WHERE entry_key = ?`, key)
 	deleteEntryAbstracts(key)
 	deleteKeywordCandidates(key)
+	dbExecSave("deleteBibEntry: entry_values", `DELETE FROM entry_values WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: bib_entry_keys", `DELETE FROM bib_entry_keys WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: entry_lineage", `DELETE FROM entry_lineage WHERE entry_key = ?`, key)
 	dbExecSave("deleteBibEntry: source_field_signatures", `DELETE FROM source_field_signatures WHERE entry_key = ?`, key)
@@ -4104,6 +4135,7 @@ func loadEntryFromDbDirect(key string) *TBibTeXEntry {
 		}
 		fields[field] = value
 	}
+	addEntryValueFields(bibQuery, key, fields) // the multi-valued fields (entry_values.go)
 
 	// When contributor_roles is active, author/editor are absent from bib_entries.
 	// Reconstruct them directly from contributor_roles so that checks which read

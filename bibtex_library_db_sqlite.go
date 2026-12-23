@@ -109,6 +109,7 @@ func connectToDatabase() {
 	ensureOldKeysTableExists()
 	ensureEntryAbstractsTablesExist()
 	ensureEntryKeywordsTableExists()
+	ensureEntryValuesTableExists() // entry_values.go: keywords moved there from bib_entries
 	ensureDOIChecksTableExists()
 	ensureURLShortTableExists()
 	ensureURLChecksTableExists()
@@ -339,6 +340,7 @@ func reopenDb(path string) {
 	ensureOldKeysTableExists()
 	ensureEntryAbstractsTablesExist()
 	ensureEntryKeywordsTableExists()
+	ensureEntryValuesTableExists() // entry_values.go: keywords moved there from bib_entries
 	ensureDOIChecksTableExists()
 	ensureURLShortTableExists()
 	ensureURLChecksTableExists()

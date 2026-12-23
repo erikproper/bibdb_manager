@@ -8,8 +8,8 @@ import (
 
 func TestNormaliseKeywords(t *testing.T) {
 	for in, want := range map[string]string{
-		"Domain modeling;  digital\n twins, {LLM}":   "domain modeling, digital twins, LLM",
-		"Digital Twins, DSS, SAP LeanIX, Human-Computer Interaction, K\\\"onig": "digital twins, DSS, SAP LeanIX, human-computer interaction, K\\\"onig",
+		"Domain modeling;  digital\n twins, {LLM}":   "digital twins, domain modeling, LLM",
+		"Digital Twins, DSS, SAP LeanIX, Human-Computer Interaction, K\\\"onig": "digital twins, DSS, human-computer interaction, K\\\"onig, SAP LeanIX",
 		"a, A, a.;, b · c":                           "a, b, c",
 		" , ; ":                                      "",
 		`Enterprise Architecture, enterprise-architecture`: "enterprise architecture",
@@ -43,13 +43,13 @@ func TestResolveKeywords(t *testing.T) {
 		return n
 	}
 
-	if got := resolveKeywords("EP-1", "dblp", "B; a", ""); got != "b, a" {
+	if got := resolveKeywords("EP-1", "dblp", "B; a", ""); got != "a, b" {
 		t.Errorf("empty field: %q", got)
 	}
-	if got := resolveKeywords("EP-1", "dblp", "A", "b, a"); got != "b, a" || count("EP-1") != 0 {
+	if got := resolveKeywords("EP-1", "dblp", "A", "b, a"); got != "a, b" || count("EP-1") != 0 {
 		t.Errorf("fewer: %q, %d candidates", got, count("EP-1"))
 	}
-	if got := resolveKeywords("EP-1", "import: x", "a, c", "b, a"); got != "b, a" || count("EP-1") != 1 {
+	if got := resolveKeywords("EP-1", "import: x", "a, c", "b, a"); got != "a, b" || count("EP-1") != 1 {
 		t.Errorf("others: %q, %d candidates", got, count("EP-1"))
 	}
 	resolveKeywords("EP-1", "import: y", "c; A", "b, a") // the same set again
