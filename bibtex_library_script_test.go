@@ -74,6 +74,42 @@ if the entry is of type misc and the howpublished field equals "online" then
 	}
 }
 
+// TestScriptValueActions: a value added to or taken out of a field of several values, and the
+// conditions has and does not have; a single-valued field is left, with a warning.
+func TestScriptValueActions(t *testing.T) {
+	scriptFixture(t, map[string]map[string]string{
+		"a": {EntryTypeField: "article", KeywordsField: "beta, gamma", "note": "x"},
+		"b": {EntryTypeField: "article", KeywordsField: "alpha"},
+	})
+	prog := parseTestScript(t, `
+if the keywords field has "gamma" then
+  begin
+    add "alpha" to the keywords field;
+    remove "beta" from the keywords field;
+  end;
+if the keywords field does not have "gamma" then
+  remove "alpha" from the keywords field;
+add "y" to the note field;
+`)
+	for _, key := range []string{"a", "b"} {
+		for _, rule := range prog.rules {
+			scriptEvalStmt(&Library, key, prog, rule)
+		}
+	}
+	if got := entryCache["a"].Fields[KeywordsField]; got != "alpha, gamma" {
+		t.Errorf("a: %q", got)
+	}
+	if got := entryCache["b"].Fields[KeywordsField]; got != "" {
+		t.Errorf("b: %q", got)
+	}
+	if got := entryCache["a"].Fields["note"]; got != "x" {
+		t.Errorf("note changed: %q", got)
+	}
+	if prog.fieldChanges != 3 {
+		t.Errorf("field changes = %d, want 3", prog.fieldChanges)
+	}
+}
+
 // TestScriptParseErrors: a bad pattern and a field action without "field" are reported.
 func TestScriptParseErrors(t *testing.T) {
 	for _, src := range []string{

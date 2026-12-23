@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -202,6 +203,11 @@ type sIssueWarning struct{ msg string }
 type sRemoveField struct{ field string }
 type sMoveField struct{ from, to string }
 type sSetField struct{ field, value string }
+
+// Values of a field of several values (v30.444; keywords, a plugin's "multi" field): one
+// value added or taken out, the others kept.
+type sAddValue struct{ field, value string }
+type sRemoveValue struct{ field, value string }
 type sIf struct {
 	cond   scriptCond
 	then   scriptStmt
@@ -223,6 +229,8 @@ func (*sIf) isStmt()              {}
 func (*sRemoveField) isStmt()     {}
 func (*sMoveField) isStmt()       {}
 func (*sSetField) isStmt()        {}
+func (*sAddValue) isStmt()        {}
+func (*sRemoveValue) isStmt()     {}
 
 type scriptCond interface{ isCond() }
 
@@ -239,6 +247,10 @@ type sCondInGroup struct {
 }
 type sCondFieldIncludes struct{ field, value string }
 type sCondFieldEquals struct{ field, value string }
+type sCondFieldHas struct {
+	field, value string
+	negated      bool
+}
 type sCondFieldEmpty struct {
 	field   string
 	negated bool
@@ -259,6 +271,7 @@ func (*sCondGroupSetMultiple) isCond() {}
 func (*sCondInGroup) isCond()          {}
 func (*sCondFieldIncludes) isCond()    {}
 func (*sCondFieldEquals) isCond()      {}
+func (*sCondFieldHas) isCond()         {}
 func (*sCondFieldEmpty) isCond()       {}
 func (*sCondFieldNumCmp) isCond()      {}
 func (*sCondFieldMatches) isCond()     {}
@@ -449,6 +462,17 @@ func (p *scriptParser) parseBlock() scriptStmt {
 
 func (p *scriptParser) parseAdd() scriptStmt {
 	p.eat("add")
+	if p.lx.peek().kind == stokString {
+		// add "<value>" to the <field> field
+		value, _ := p.eatString()
+		p.eat("to")
+		p.eat("the")
+		field, ok := p.eatFieldName()
+		if !ok {
+			return nil
+		}
+		return &sAddValue{field, value}
+	}
 	p.eat("it")
 	p.eat("to")
 	p.eat("the")
@@ -459,6 +483,17 @@ func (p *scriptParser) parseAdd() scriptStmt {
 
 func (p *scriptParser) parseRemove() scriptStmt {
 	p.eat("remove")
+	if p.lx.peek().kind == stokString {
+		// remove "<value>" from the <field> field
+		value, _ := p.eatString()
+		p.eat("from")
+		p.eat("the")
+		field, ok := p.eatFieldName()
+		if !ok {
+			return nil
+		}
+		return &sRemoveValue{field, value}
+	}
 	if p.is("the") {
 		// remove the <field> field
 		p.lx.next()
@@ -662,6 +697,20 @@ func (p *scriptParser) parseEntryCond() scriptCond {
 }
 
 func (p *scriptParser) parseFieldCond(field string) scriptCond {
+	if p.is("has") {
+		// the <field> field has "<value>": one of its values (a field of several values)
+		p.lx.next()
+		val, _ := p.eatString()
+		return &sCondFieldHas{field: field, value: val}
+	}
+	if p.is("does") {
+		// the <field> field does not have "<value>"
+		p.lx.next()
+		p.eat("not")
+		p.eat("have")
+		val, _ := p.eatString()
+		return &sCondFieldHas{field: field, value: val, negated: true}
+	}
 	if p.is("includes") {
 		p.lx.next()
 		val, _ := p.eatString()
@@ -791,6 +840,8 @@ func scriptEvalCond(l *TBibTeXLibrary, key string, prog *scriptProgram, cond scr
 		return strings.Contains(val, c.value)
 	case *sCondFieldEquals:
 		return scriptFieldValue(l, key, c.field) == c.value
+	case *sCondFieldHas:
+		return slices.Contains(splitFieldValues(c.field, scriptFieldValue(l, key, c.field)), c.value) != c.negated
 	case *sCondFieldEmpty:
 		return (scriptFieldValue(l, key, c.field) == "") != c.negated
 	case *sCondFieldMatches:
@@ -830,6 +881,14 @@ func scriptEvalStmt(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scr
 				return
 			}
 		case *sSetField:
+			if _, ok := pluginField(s.field); !ok {
+				return
+			}
+		case *sAddValue:
+			if _, ok := pluginField(s.field); !ok {
+				return
+			}
+		case *sRemoveValue:
 			if _, ok := pluginField(s.field); !ok {
 				return
 			}
@@ -898,6 +957,8 @@ func scriptEvalStmt(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scr
 			SpinnerInterrupt()
 			l.Progress("%s: set %s {%s} (was {%s})", key, s.field, s.value, old)
 		}
+	case *sAddValue, *sRemoveValue:
+		scriptChangeValue(l, key, prog, stmt)
 	case *sIf:
 		if scriptEvalCond(l, key, prog, s.cond) {
 			scriptEvalStmt(l, key, prog, s.then)
@@ -912,6 +973,43 @@ func scriptEvalStmt(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scr
 		if s.else_ != nil {
 			scriptEvalStmt(l, key, prog, s.else_)
 		}
+	}
+}
+
+// scriptChangeValue adds a value to a field of several values, or takes it out.
+func scriptChangeValue(l *TBibTeXLibrary, key string, prog *scriptProgram, stmt scriptStmt) {
+	field, value, add := "", "", false
+	switch s := stmt.(type) {
+	case *sAddValue:
+		field, value, add = s.field, s.value, true
+	case *sRemoveValue:
+		field, value = s.field, s.value
+	}
+	if !multiValueFields[field] {
+		l.Warning("%s: %s is not a field of several values: cannot add or remove %q", key, field, value)
+		return
+	}
+	entry := loadEntryFromDb(key)
+	values := splitFieldValues(field, entry.Fields[field])
+	switch has := slices.Contains(values, value); {
+	case add && !has:
+		values = append(values, value)
+	case !add && has:
+		values = slices.DeleteFunc(values, func(v string) bool { return v == value })
+	default:
+		return
+	}
+	if len(values) == 0 {
+		scriptDeleteField(l, entry, field)
+	} else {
+		scriptSetField(l, entry, field, joinFieldValues(values))
+	}
+	prog.fieldChanges++
+	SpinnerInterrupt()
+	if add {
+		l.Progress("%s: added %q to %s", key, value, field)
+	} else {
+		l.Progress("%s: removed %q from %s", key, value, field)
 	}
 }
 
