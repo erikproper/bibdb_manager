@@ -703,7 +703,7 @@ func (w *TWebUI) handleEntry(rw http.ResponseWriter, r *http.Request) {
 		"SplitOpen":   splitOpenCount(ro, key),
 		"Relations":   webEntryRelations(ro, key),
 		"AllGroups":   webGroupNames(ro, groups),
-		"PluginTasks": entryPluginTasks(groups),
+		"PluginTasks": entryPluginTasks(groups, func(field string) string { return fieldValue(fields, field) }),
 		"Keywords":      splitKeywords(fieldValue(fields, KeywordsField)),
 		"KeywordOthers": entryKeywordCandidates(ro, key),
 	})
@@ -736,14 +736,29 @@ func groupsOfEntry(ro *sql.DB, key string) ([]string, error) {
 	return groups, rows.Err()
 }
 
-// entryGroups are the groups of the entry key, read from a connection of its own.
-func entryGroups(key string) ([]string, error) {
+// entryGroupsAndFields are the groups of the entry key, and its fields (value), read from
+// a connection of its own.
+func entryGroupsAndFields(key string) ([]string, func(field string) string, error) {
 	ro, err := openReadOnly()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer ro.Close()
-	return groupsOfEntry(ro, key)
+	groups, err := groupsOfEntry(ro, key)
+	if err != nil {
+		return nil, nil, err
+	}
+	fields := map[string]string{}
+	if rows, err := ro.Query(`SELECT field, value FROM bib_entries WHERE entry_key = ?`, key); err == nil {
+		for rows.Next() {
+			var f, v string
+			if rows.Scan(&f, &v) == nil {
+				fields[f] = v
+			}
+		}
+		rows.Close()
+	}
+	return groups, func(field string) string { return fields[field] }, nil
 }
 
 // webFieldURLs are the built-in field links; the settings' field_urls add to them.

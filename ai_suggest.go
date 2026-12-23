@@ -129,6 +129,39 @@ Task: give the library entry %s a good abstract.
 End with one line: the proposal's id, or why you proposed nothing.`, key, key)
 }
 
+// aiKeywordsPrompt is the task: keywords for key, as printed in its PDF ("pdf"), or
+// suggested from its abstract and content ("suggest"; Erik, 2026-12-23).
+func aiKeywordsPrompt(key, how string) string {
+	task := `Task: find the keywords that the authors of the library entry %[1]s gave it themselves.
+
+1. Read the entry with bib_entry: title, authors, venue, year, DOI, its keywords (if any).
+2. Read the first pages of its PDF with bib_pdf_text, and find the keywords printed there: after "Keywords", "Key words", "Index Terms" or the like, usually under the abstract. Take them verbatim, in their order. Do not rely on the PDF's metadata, and do not make keywords up: if the publication prints none (or the entry has no PDF), propose nothing and say so.`
+	if how == "suggest" {
+		task = `Task: suggest keywords for the library entry %[1]s, as its authors might have given them.
+
+1. Read the entry with bib_entry: title, authors, venue, year, DOI, its abstract and its keywords (if any).
+2. Read the first pages of its PDF with bib_pdf_text, if it has one. If the publication prints its own keywords, take those (verbatim) and say so.
+3. Otherwise suggest 3 to 6 keywords from the abstract and the content: specific to this publication (its topic, method, domain), in English, in the style of author keywords (short noun phrases, not sentences, not the title's words only). Say in the reason that they are suggested by you, not the authors'.`
+	}
+	return fmt.Sprintf(`You help maintain a BibTeX library through its tools (bib_entry, bib_pdf_text, bib_search, bib_propose, bib_proposal). You change nothing yourself: you propose, and the owner decides.
+
+`+task+`
+
+Then propose them with bib_propose: one change {key: "%[1]s", field: "keywords", value: …}. The value: the entry's current keywords, followed by the new ones that are not yet among them, separated by commas (when the entry has none: the new ones only). Write LaTeX, not HTML or Unicode markup: escape %%, & and _ as \%%, \& and \_. Give a reason (which keywords are new, and where they come from) and the evidence (the PDF's page, or what you based them on). If nothing is new, propose nothing. Change nothing else.
+
+End with one line: the proposal's id, or why you proposed nothing.`, key)
+}
+
+// startAIKeywords asks the AI for key's keywords (how: "pdf" or "suggest"), in the
+// background.
+func startAIKeywords(agentID, key, how string) (*TAIRequest, error) {
+	what := map[string]string{"pdf": "Keywords printed in the PDF of ", "suggest": "Keywords suggested for "}[how]
+	if what == "" {
+		return nil, fmt.Errorf("no such way to ask for keywords: %q", how)
+	}
+	return startAI(agentID, key, "keywords-"+how, what+key, aiKeywordsPrompt(key, how), KeywordsField)
+}
+
 // tAIAsk asks an AI and returns its last words; also with an error, when it has them.
 type tAIAsk func(ctx context.Context) (string, error)
 
@@ -298,11 +331,21 @@ func lastLine(s string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-// handleAI starts a request (POST /api/ai/abstract/<key>), or lists them (GET /api/ai) or
+// handleAI starts a request (POST /api/ai/abstract/<key>, /api/ai/keywords/<key>), or lists them (GET /api/ai) or
 // the AIs that can be asked now (GET /api/ai/agents).
 func (w *TWebUI) handleAI(rw http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/ai")
 	if r.Method == http.MethodPost {
+		if key, ok := strings.CutPrefix(rest, "/keywords/"); ok && key != "" { // POST /api/ai/keywords/<key>?how=pdf|suggest
+			req, err := startAIKeywords(r.URL.Query().Get("agent"), key, r.URL.Query().Get("how"))
+			if err != nil {
+				http.Error(rw, err.Error(), http.StatusConflict)
+				return
+			}
+			writeJSON(rw, map[string]any{"ok": true, "id": req.ID,
+				"message": fmt.Sprintf("Asked %s for keywords of %s. What it finds comes to the Dialogue tab as a proposal (usually within a few minutes); its progress is in the Activity tab.", req.Agent, key)})
+			return
+		}
 		key, ok := strings.CutPrefix(rest, "/abstract/")
 		if !ok || key == "" {
 			http.NotFound(rw, r)

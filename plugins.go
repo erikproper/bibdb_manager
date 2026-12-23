@@ -51,6 +51,40 @@ type TPluginTask struct {
 	// Groups make it a task on an entry: a button on each entry in one of them, not in
 	// the Tasks tab.
 	Groups []string `json:"groups,omitempty"`
+	// Needs are what an entry must have for it: per field, how many values (keywords:
+	// how many keywords; another field: 1 when it is filled in).
+	Needs map[string]int `json:"needs,omitempty"`
+}
+
+// missing says what an entry lacks of the task's needs ("" when nothing); value gives the
+// entry's fields.
+func (t TPluginTask) missing(value func(field string) string) string {
+	var lacks []string
+	fields := make([]string, 0, len(t.Needs))
+	for field := range t.Needs {
+		fields = append(fields, field)
+	}
+	slices.Sort(fields)
+	for _, field := range fields {
+		need, has := t.Needs[field], 0
+		switch v := value(field); {
+		case field == KeywordsField:
+			has = len(splitKeywords(v))
+		case strings.TrimSpace(v) != "":
+			has = 1
+		}
+		if has < need {
+			if need == 1 {
+				lacks = append(lacks, field)
+			} else {
+				lacks = append(lacks, fmt.Sprintf("at least %d %s (has %d)", need, field, has))
+			}
+		}
+	}
+	if len(lacks) == 0 {
+		return ""
+	}
+	return "needs " + strings.Join(lacks, ", ")
 }
 
 // TabTasks are the plugin's tasks of the Tasks tab.
@@ -70,15 +104,16 @@ func (t TPluginTask) OnEntries() bool { return len(t.Groups) > 0 }
 // TEntryPluginTask is a plugin's task on an entry, as its pop-up shows it.
 type TEntryPluginTask struct {
 	Plugin, Label, Title string
+	Missing              string // what the entry lacks for it: the button waits
 }
 
-// entryPluginTasks are the tasks on an entry in these groups.
-func entryPluginTasks(groups []string) []TEntryPluginTask {
+// entryPluginTasks are the tasks on an entry in these groups; value gives its fields.
+func entryPluginTasks(groups []string, value func(field string) string) []TEntryPluginTask {
 	var tasks []TEntryPluginTask
 	for _, p := range plugins {
 		for _, t := range p.Tasks {
 			if slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }) {
-				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title})
+				tasks = append(tasks, TEntryPluginTask{Plugin: p.Name, Label: t.Label, Title: t.Title, Missing: t.missing(value)})
 			}
 		}
 	}
@@ -127,8 +162,8 @@ func pluginCommand(p TPlugin, t TPluginTask, key string) (string, []string) {
 }
 
 // startPluginTask runs a plugin's task, its output going to a record in the Activity tab. A
-// task on entries is given the entry's key and groups; another one neither.
-func startPluginTask(plugin, task, key string, groups []string, from string) error {
+// task on entries is given the entry's key, groups and fields (value); another one none.
+func startPluginTask(plugin, task, key string, groups []string, value func(field string) string, from string) error {
 	p, t, ok := pluginTask(plugin, task)
 	switch {
 	case !ok:
@@ -139,6 +174,8 @@ func startPluginTask(plugin, task, key string, groups []string, from string) err
 		return fmt.Errorf("%s: %s is not a task on an entry", plugin, task)
 	case t.OnEntries() && !slices.ContainsFunc(t.Groups, func(g string) bool { return slices.Contains(groups, g) }):
 		return fmt.Errorf("%s: %s is for the entries in %s; %s is in none of them", plugin, task, strings.Join(t.Groups, ", "), key)
+	case t.OnEntries() && t.missing(value) != "":
+		return fmt.Errorf("%s: %s %s", plugin, task, t.missing(value))
 	}
 	id, title := plugin+"/"+task, plugin+": "+task
 	if key != "" {
