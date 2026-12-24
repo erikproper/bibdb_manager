@@ -277,6 +277,7 @@ ul.notes { margin: 0; padding-left: 20px; } ul.notes li { margin: 4px 0; }
 pre.log { flex: 1; min-height: 0; overflow: auto; margin: 0; white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; }
 
 /* Pop-ups */
+table.choose .chc { width: 1.6em; padding: 2px; text-align: center; font-size: 15px; }
 #overlay { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; z-index: 10;
            align-items: flex-start; justify-content: center; padding: 24px 16px; } /* top: under the header (placeOverlay) */
 #overlay.open { display: flex; }
@@ -1425,12 +1426,13 @@ async function openChoose(plugin, task) {
   popup(plugin + ": " + task, '<p class="muted">Asking ' + esc(plugin) + "…</p>");
   let d;
   try { d = await get(url, "json"); } catch (e) { popup(plugin + ": " + task, '<p class="muted">' + esc(e.message || e) + "</p>"); return; }
-  const rows = d.rows || [], cs = d.choices || [];
+  const rows = d.rows || [], cs = d.choices || [], icons = d.icons || {}, titles = d.titles || {};
+  const tip = (c) => esc(titles[c] || c);
   let html = (d.title ? '<p class="muted">' + esc(d.title) + "</p>" : "") + '<table class="list choose"><tr>' +
-    cs.map((c) => "<th>" + esc(c) + "</th>").join("") + "<th></th></tr>", group = null;
+    cs.map((c) => '<th class="chc" title="' + tip(c) + '">' + esc(icons[c] || c) + "</th>").join("") + "<th></th></tr>", group = null;
   rows.forEach((r, i) => {
     if (r.group && r.group !== group) { group = r.group; html += '<tr><td colspan="' + (cs.length + 1) + '"><b>' + esc(group) + "</b></td></tr>"; }
-    html += "<tr>" + cs.map((c) => '<td><input type="checkbox" data-row="' + i + '" data-c="' + esc(c) + '"' + (r.choice === c ? " checked" : "") + "></td>").join("") +
+    html += "<tr>" + cs.map((c) => '<td class="chc"><input type="checkbox" title="' + tip(c) + '" data-row="' + i + '" data-c="' + esc(c) + '"' + (r.choice === c ? " checked" : "") + "></td>").join("") +
       "<td>" + esc(r.label || r.id) + ' <span class="muted cwarn" data-row="' + i + '"></span></td></tr>';
   });
   html += '</table><div class="line"><button class="action" id="chsave">Save</button><span class="muted" id="chmsg"></span></div>';

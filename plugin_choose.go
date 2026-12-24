@@ -30,6 +30,10 @@ type TPluginChoose struct {
 	Save []string `json:"save"`
 	// Choices are the ticks of each row, in their order (harvest, sync, control).
 	Choices []string `json:"choices"`
+	// Icons and Titles show a choice as an icon, its column's heading, with its title as
+	// the tooltip (Erik, 2026-12-24: compact columns); none: the choice itself.
+	Icons  map[string]string `json:"icons,omitempty"`
+	Titles map[string]string `json:"titles,omitempty"`
 	// Field and Open: a row's id is a value of the field (Zotero: zotero_collections), and
 	// a fixed field's value is changed here after all when its row (or one of a path above
 	// it) has one of these choices (Zotero: sync, control).
@@ -179,5 +183,5 @@ func (w *TWebUI) handlePluginChoose(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	keepChoices(id, rows.Rows)
-	writeJSON(rw, map[string]any{"title": t.Title, "choices": t.Choose.Choices, "rows": rows.Rows})
+	writeJSON(rw, map[string]any{"title": t.Title, "choices": t.Choose.Choices, "icons": t.Choose.Icons, "titles": t.Choose.Titles, "rows": rows.Rows})
 }
