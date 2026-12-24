@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -384,28 +385,44 @@ func (l *TBibTeXLibrary) CheckOldKeyAliasOverlap() {
 // run creates a second entry for a key already present in the library.
 // Same DBLP key = same paper, so duplicates are merged without prompting.
 func (l *TBibTeXLibrary) CheckDblpDuplicates() {
+	// The DBLP keys of more than one entry, grouped: one pass, whatever plan SQLite picks
+	// (v30.464: the self-join's plan turned quadratic once an index on crossref existed,
+	// and the library's loading hung here).
 	rows, err := db.Query(`
-		SELECT a.entry_key, b.entry_key
-		FROM bib_entries a
-		JOIN bib_entries b ON a.value = b.value AND a.entry_key < b.entry_key
-		WHERE a.field = ? AND b.field = ?
-		  AND EXISTS (SELECT 1 FROM bib_entries WHERE entry_key = a.entry_key AND field = ?)
-		  AND EXISTS (SELECT 1 FROM bib_entries WHERE entry_key = b.entry_key AND field = ?)`,
-		DBLPField, DBLPField, EntryTypeField, EntryTypeField)
+		SELECT group_concat(entry_key, char(10))
+		FROM bib_entries
+		WHERE field = ?
+		GROUP BY value
+		HAVING COUNT(*) > 1`, DBLPField)
 	if err != nil {
 		dbInteraction.Warning("CheckDblpDuplicates: %s", err)
 		return
 	}
-	defer rows.Close()
+	var groups [][]string
+	for rows.Next() {
+		var keys string
+		if rows.Scan(&keys) == nil {
+			groups = append(groups, strings.Split(keys, "\n"))
+		}
+	}
+	rows.Close()
 
 	type pair struct{ a, b string }
 	var pairs []pair
-	for rows.Next() {
-		var a, b string
-		if err := rows.Scan(&a, &b); err != nil {
-			continue
+	for _, keys := range groups {
+		var typed []string // those with a type: an entry, not a leftover
+		for _, k := range keys {
+			var one int
+			if db.QueryRow(`SELECT 1 FROM bib_entries WHERE entry_key = ? AND field = ?`, k, EntryTypeField).Scan(&one) == nil {
+				typed = append(typed, k)
+			}
 		}
-		pairs = append(pairs, pair{a, b})
+		sort.Strings(typed)
+		for i, a := range typed {
+			for _, b := range typed[i+1:] {
+				pairs = append(pairs, pair{a, b})
+			}
+		}
 	}
 
 	for _, p := range pairs {
