@@ -895,6 +895,9 @@ func doiHasSupersededRecord(doi string) bool {
 func ensureDOILookupIndexes() {
 	tryCreateTableIfNeeded(`CREATE INDEX IF NOT EXISTS bib_entries_doi_lower ON bib_entries(lower(value)) WHERE field = 'doi'`)
 	tryCreateTableIfNeeded(`CREATE INDEX IF NOT EXISTS superseded_doi_lower ON superseded_field_values(lower(value)) WHERE field = 'doi'`)
+	// An entry's children, by their crossref (v30.462): the agent calls entry and resolve
+	// read them, about 0.7 s each without (a Zotero harvest makes hundreds of these calls).
+	tryCreateTableIfNeeded(`CREATE INDEX IF NOT EXISTS bib_entries_crossref ON bib_entries(value) WHERE field = 'crossref'`)
 }
 
 // --- entry_doi_aliases table ---

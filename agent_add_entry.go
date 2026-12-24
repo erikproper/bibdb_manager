@@ -253,6 +253,25 @@ func newEntrySave(p *TProposal, chosen []TProposalRow, chosenAt []int, dir strin
 	return v
 }
 
+// checkAddedEntry runs the usual checks on an entry just added, as a harvest does on what it
+// adds (v30.463; Erik, 2026-12-24: a plugin's new entry gets the double-entry and DBLP
+// checks too); it is the entry's key after them (merged into another, as a double).
+func checkAddedEntry(key string) string {
+	if Library.QuitWasRequested() {
+		return key
+	}
+	Library.ReadKeyNonDoublesFile()
+	Library.Progress("  Checking %s", key)
+	doAllChecks(key)
+	key = Library.MapEntryKey(key)
+	if dblpKey := Library.EntryFieldValueity(key, DBLPField); dblpKey != "" { // as a harvest's fixEntry
+		Library.MaybeMergeDBLPEntry(dblpKey, key, true)
+	} else if !findLibraryEqualWithDblp(key) {
+		maybeFindDBLPCandidates(key)
+	}
+	return Library.MapEntryKey(key)
+}
+
 // doAddEntry is -add_entry <json {type, alias, fields, source}>: a new entry (a new key),
 // its source key kept as a key alias; says "Added entry: <key>".
 func doAddEntry(args []string) {
@@ -298,9 +317,10 @@ func doAddEntry(args []string) {
 	if e.Alias != "" {
 		maybeCollectKeyAlias(&Library, e.Alias, key)
 	}
-	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(key)) // the checks do not run here
+	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(key))
 	Library.applyGroupRules(key)
 	bibEntriesModified = true
+	key = checkAddedEntry(key)
 	resultf("%s%s\n", addedEntryPrefix, key)
 }
 
@@ -339,8 +359,9 @@ func doAddEntryFromDblp(e TEntryNew) {
 	if e.Alias != "" {
 		maybeCollectKeyAlias(&Library, e.Alias, key)
 	}
-	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(key)) // the checks do not run here
+	Library.CheckAndEnforcePreferredAlias(Library.buildEntry(key))
 	Library.applyGroupRules(key)
 	bibEntriesModified = true
+	key = checkAddedEntry(key)
 	resultf("%s%s\n", addedEntryPrefix, key)
 }

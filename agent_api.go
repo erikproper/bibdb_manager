@@ -352,6 +352,7 @@ type TAgentRef struct {
 	Type  string `json:"type,omitempty"`
 	Year  string `json:"year,omitempty"`
 	Title string `json:"title,omitempty"`
+	DOI   string `json:"doi,omitempty"` // v30.461: a plugin matches by it without reading the entry
 }
 
 const agentChildrenShown = 100
@@ -483,7 +484,7 @@ func agentReadEntry(s *TService, ro *sql.DB, key string, full bool) (*TAgentEntr
 func agentRef(ro *sql.DB, key string) TAgentRef {
 	r := TAgentRef{Key: key}
 	var parent string
-	if rows, err := ro.Query(`SELECT field, value FROM bib_entries WHERE entry_key = ? AND field IN ('entrytype', 'year', 'title', 'crossref', ?)`, key, PreferredAliasField); err == nil {
+	if rows, err := ro.Query(`SELECT field, value FROM bib_entries WHERE entry_key = ? AND field IN ('entrytype', 'year', 'title', 'doi', 'crossref', ?)`, key, PreferredAliasField); err == nil {
 		for rows.Next() {
 			var f, v string
 			if rows.Scan(&f, &v) != nil {
@@ -496,6 +497,8 @@ func agentRef(ro *sql.DB, key string) TAgentRef {
 				r.Year = v
 			case "title":
 				r.Title = v
+			case "doi":
+				r.DOI = v
 			case "crossref":
 				parent = v
 			case PreferredAliasField:
