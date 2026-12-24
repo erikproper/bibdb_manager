@@ -210,6 +210,24 @@ func jobLogLines(lines []string) []string {
 	return out
 }
 
+// retainJobs drops the oldest jobs that have ended, down to jobsRetained (jobsMu held): one
+// still running is kept, however many came after it (v30.460: a Zotero harvest's agent
+// calls, hundreds of jobs, pushed out the harvest's own while it asked, and its answers and
+// Stop went to a job no longer found: 404).
+func retainJobs() {
+	for i := 0; len(jobs) > jobsRetained && i < len(jobs); {
+		j := jobs[i]
+		j.mu.Lock()
+		running := j.state == jobRunning || j.state == jobAsking
+		j.mu.Unlock()
+		if running {
+			i++
+			continue
+		}
+		jobs = append(jobs[:i], jobs[i+1:]...)
+	}
+}
+
 // newJob registers a job.
 func newJob(title, from string) *TJob {
 	jobsMu.Lock()
@@ -218,9 +236,7 @@ func newJob(title, from string) *TJob {
 	j := &TJob{id: fmt.Sprintf("j%d", jobCount), title: title, from: from, started: time.Now(), state: jobRunning, log: &TWebLog{}}
 	logJob.Store(j)
 	jobs = append(jobs, j)
-	if len(jobs) > jobsRetained {
-		jobs = jobs[len(jobs)-jobsRetained:]
-	}
+	retainJobs()
 	return j
 }
 
@@ -232,9 +248,7 @@ func newRecordJob(title, from string, started time.Time) *TJob {
 	jobCount++
 	j := &TJob{id: fmt.Sprintf("j%d", jobCount), title: title, from: from, started: started, state: jobRunning, log: &TWebLog{}}
 	jobs = append(jobs, j)
-	if len(jobs) > jobsRetained {
-		jobs = jobs[len(jobs)-jobsRetained:]
-	}
+	retainJobs()
 	return j
 }
 
