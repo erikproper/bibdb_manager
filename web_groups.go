@@ -126,7 +126,7 @@ func (w *TWebUI) handleGroupMembers(rw http.ResponseWriter, r *http.Request) {
 	req.From = strings.TrimSpace(req.From)
 	if field, value, ok := pluginGroupOf(req.Group); ok { // a plugin's collection: its field's value
 		f, _ := pluginField(field)
-		if f.Fixed || req.From != "" {
+		if valueFixed(f, value) || req.From != "" {
 			http.Error(rw, "this collection's members are set where it comes from, not here", http.StatusBadRequest)
 			return
 		}

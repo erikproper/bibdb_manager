@@ -186,3 +186,40 @@ func TestScriptGroupsOnly(t *testing.T) {
 		t.Errorf("a field rule ran: %v", f)
 	}
 }
+
+// TestScriptPrefixRefs: a plugin field's value named as a group, `zotero:"…"`, in the
+// conditions and in add and remove it.
+func TestScriptPrefixRefs(t *testing.T) {
+	savedPlugins, savedMulti := plugins, multiValueFields["zotero_collections"]
+	t.Cleanup(func() { plugins, multiValueFields["zotero_collections"] = savedPlugins, savedMulti })
+	plugins = []TPlugin{{Name: "Zotero", Fields: []TPluginField{{Name: "zotero_collections", Groups: true, Prefix: "zotero"}}}}
+	multiValueFields["zotero_collections"] = true
+	scriptFixture(t, map[string]map[string]string{
+		"a": {EntryTypeField: "article", "zotero_collections": "FDM/Own papers"},
+		"b": {EntryTypeField: "article"},
+	})
+	prog := parseTestScript(t, `
+if the entry is in zotero:"FDM/Own papers" then
+  add it to zotero:"FDM/Read";
+if the entry is not a member of zotero:"FDM/Own papers" then
+  add it to zotero:"FDM/Others";
+if the entry is a member of zotero:"FDM/Read" then
+  remove it from zotero:"FDM/Own papers";
+`)
+	for _, key := range []string{"a", "b"} {
+		for _, rule := range prog.rules {
+			scriptEvalStmt(&Library, key, prog, rule)
+		}
+	}
+	if got := entryCache["a"].Fields["zotero_collections"]; got != "FDM/Read" {
+		t.Errorf("a: %q", got)
+	}
+	if got := entryCache["b"].Fields["zotero_collections"]; got != "FDM/Others" {
+		t.Errorf("b: %q", got)
+	}
+	p := &scriptParser{lx: newScriptLexer(`if the entry is of type misc then add it to nothere:"x";`)}
+	p.parseProgram()
+	if len(p.errors) == 0 {
+		t.Error("no error for an unknown prefix")
+	}
+}

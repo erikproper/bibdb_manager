@@ -30,11 +30,11 @@ import (
 	"bufio"
 	"database/sql"
 	"encoding/json"
-	"net/http"
 	"fmt"
 	"html/template"
 	"io"
 	"maps"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -86,7 +86,10 @@ type TPluginField struct {
 	// done); Groups implies it. Fixed: its members are set where they come from (Zotero's
 	// collections in a harvest): the tab shows them, and does not change them.
 	Collections bool `json:"collections,omitempty"`
-	Fixed       bool `json:"fixed,omitempty"`
+	// Prefix names its values in the rules as groups are named: `<prefix>:"<value>"`
+	// (v30.457; Erik, 2026-12-24: zotero:"Foundations of Domain Modelling/Own papers").
+	Prefix string `json:"prefix,omitempty"`
+	Fixed  bool   `json:"fixed,omitempty"`
 	// FromField and FromGroups move what an earlier setup kept elsewhere into the field,
 	// once (at the opening of the library): a field's values (reposiTUm: "repositum"), and
 	// membership of groups as values ("repositum-add": "add"), the groups then deleted.
@@ -243,6 +246,18 @@ type TPluginGroups struct {
 	All    []string
 }
 
+// pluginPrefixField is the plugin field with this prefix (groupRef).
+func pluginPrefixField(prefix string) (string, bool) {
+	for _, p := range plugins {
+		for _, f := range p.Fields {
+			if f.Prefix != "" && strings.EqualFold(f.Prefix, prefix) {
+				return f.Name, true
+			}
+		}
+	}
+	return "", false
+}
+
 // pluginGroupFields are the plugin fields shown as groups, each with its plugin's name.
 func pluginGroupFields() []TPluginGroups {
 	var out []TPluginGroups
@@ -366,6 +381,9 @@ type TPluginTask struct {
 	// Types are the entry types it is for, as for a plugin's field (Erik, 2026-12-23: finding
 	// the event of a conference paper); none: all.
 	Types []string `json:"types,omitempty"`
+	// Choose makes it a task of choosing: a pop-up with the rows the plugin lists, each with
+	// a tick per choice (plugin_choose.go; Zotero's Subscribe).
+	Choose *TPluginChoose `json:"choose,omitempty"`
 }
 
 // appliesTo tells whether the task is one on this entry, with these groups and fields (value).

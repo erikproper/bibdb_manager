@@ -342,6 +342,38 @@ func (p *scriptParser) eatString() (string, bool) {
 	return t.val, true
 }
 
+// groupRef reads a group, after "in", "of", "to" or "from": `the group "<name>"`, or a
+// plugin field's value as a collection, `<prefix>:"<value>"` (v30.457; Erik, 2026-12-24:
+// zotero:"Foundations of Domain Modelling/Own papers"), then field is the plugin's field.
+func (p *scriptParser) groupRef() (name, field string) {
+	if t := p.lx.peek(); t.kind == stokIdent && !strings.EqualFold(t.val, "the") {
+		p.lx.next()
+		f, ok := pluginPrefixField(t.val)
+		if !ok {
+			p.errorf(t.line, "%q is no plugin field's prefix (as zotero:\"…\")", t.val)
+		}
+		if c := p.lx.peek(); c.kind != stokColon {
+			p.errorf(c.line, "expected \":\" after %q, got %q", t.val, c.val)
+		} else {
+			p.lx.next()
+		}
+		name, _ = p.eatString()
+		return name, f
+	}
+	p.eat("the")
+	p.eat("group")
+	name, _ = p.eatString()
+	return name, ""
+}
+
+// inGroup is the condition of being in a group, or having a plugin field's value (groupRef).
+func inGroup(name, field string, negated bool) scriptCond {
+	if field != "" {
+		return &sCondFieldHas{field: field, value: name, negated: negated}
+	}
+	return &sCondInGroup{group: name, negated: negated}
+}
+
 func (p *scriptParser) optSemi() {
 	if p.lx.peek().kind == stokSemi {
 		p.lx.next()
@@ -475,9 +507,10 @@ func (p *scriptParser) parseAdd() scriptStmt {
 	}
 	p.eat("it")
 	p.eat("to")
-	p.eat("the")
-	p.eat("group")
-	group, _ := p.eatString()
+	group, field := p.groupRef()
+	if field != "" {
+		return &sAddValue{field, group}
+	}
 	return &sAddToGroup{group}
 }
 
@@ -505,9 +538,10 @@ func (p *scriptParser) parseRemove() scriptStmt {
 	}
 	p.eat("it")
 	p.eat("from")
-	p.eat("the")
-	p.eat("group")
-	group, _ := p.eatString()
+	group, field := p.groupRef()
+	if field != "" {
+		return &sRemoveValue{field, group}
+	}
 	return &sRemoveFromGroup{group}
 }
 
@@ -615,12 +649,10 @@ func (p *scriptParser) parseEntryCond() scriptCond {
 			p.lx.next()
 			p.eat("member")
 			p.eat("of")
-			if p.is("the") {
-				// the entry is not a member of the group "<name>"
-				p.lx.next()
-				p.eat("group")
-				name, _ := p.eatString()
-				return &sCondInGroup{group: name, negated: true}
+			if !p.is("a") {
+				// the entry is not a member of the group "<name>" (or of <prefix>:"<value>")
+				name, field := p.groupRef()
+				return inGroup(name, field, true)
 			}
 			// the entry is not a member of a group in the group set "<name>"
 			p.eat("a")
@@ -634,10 +666,8 @@ func (p *scriptParser) parseEntryCond() scriptCond {
 		}
 		if p.is("in") {
 			p.lx.next()
-			p.eat("the")
-			p.eat("group")
-			name, _ := p.eatString()
-			return &sCondInGroup{group: name, negated: true}
+			name, field := p.groupRef()
+			return inGroup(name, field, true)
 		}
 		t := p.lx.peek()
 		p.errorf(t.line, "unexpected token after \"not\" in entry condition: %q", t.val)
@@ -647,12 +677,10 @@ func (p *scriptParser) parseEntryCond() scriptCond {
 		p.lx.next()
 		p.eat("member")
 		p.eat("of")
-		if p.is("the") {
-			// the entry is a member of the group "<name>"
-			p.lx.next()
-			p.eat("group")
-			name, _ := p.eatString()
-			return &sCondInGroup{group: name, negated: false}
+		if !p.is("a") {
+			// the entry is a member of the group "<name>" (or of <prefix>:"<value>")
+			name, field := p.groupRef()
+			return inGroup(name, field, false)
 		}
 		// the entry is a member of a group in the group set "<name>"
 		p.eat("a")
@@ -680,10 +708,8 @@ func (p *scriptParser) parseEntryCond() scriptCond {
 	}
 	if p.is("in") {
 		p.lx.next()
-		p.eat("the")
-		p.eat("group")
-		name, _ := p.eatString()
-		return &sCondInGroup{group: name, negated: false}
+		name, field := p.groupRef()
+		return inGroup(name, field, false)
 	}
 	if p.is("of") {
 		p.lx.next()

@@ -94,26 +94,26 @@ func (w *TWebUI) handlePluginGroups(rw http.ResponseWriter, _ *http.Request) {
 	}
 	defer ro.Close()
 	type value struct {
-		Name string `json:"name"`
-		N    int    `json:"n"`
+		Name  string `json:"name"`
+		N     int    `json:"n"`
+		Fixed bool   `json:"fixed,omitempty"` // its members are set where they come from
 	}
 	type frame struct {
 		Plugin string  `json:"plugin"`
 		Field  string  `json:"field"`
 		Label  string  `json:"label"`
-		Fixed  bool    `json:"fixed,omitempty"` // its members are set where they come from
 		Values []value `json:"values"`
 	}
 	out := []frame{}
 	for _, g := range pluginCollectionFields() {
 		values, counts := pluginFieldValues(ro, g.Name)
-		f := frame{Plugin: g.Plugin, Field: g.Name, Label: g.Label, Fixed: g.Fixed, Values: []value{}}
+		f := frame{Plugin: g.Plugin, Field: g.Name, Label: g.Label, Values: []value{}}
 		for _, v := range g.Values { // its choices first, in their order, also those no entry has
-			f.Values = append(f.Values, value{v, counts[v]})
+			f.Values = append(f.Values, value{v, counts[v], valueFixed(g.TPluginField, v)})
 		}
 		for _, v := range values {
 			if !slices.Contains(g.Values, v) {
-				f.Values = append(f.Values, value{v, counts[v]})
+				f.Values = append(f.Values, value{v, counts[v], valueFixed(g.TPluginField, v)})
 			}
 		}
 		out = append(out, f)

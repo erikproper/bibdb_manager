@@ -387,7 +387,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
         <button class="plain" id="dblplookup" title="Find an entry in the local DBLP cache, and add it to the library">Lookup</button></div>
     </div>
 {{range .Plugins}}{{if .TabTasks}}    <div class="card"><h2>{{.Name}} <span class="muted" style="font-size:12px">(plugin)</span></h2><div class="actbtns">
-{{$p := .Name}}{{range .TabTasks}}        <button class="plain" data-plugin="{{$p}}" data-task="{{.Label}}" title="{{.Title}}">{{.Label}}</button>
+{{$p := .Name}}{{range .TabTasks}}        <button class="plain" data-plugin="{{$p}}" data-task="{{.Label}}"{{if .Choose}} data-choose="1"{{end}} title="{{.Title}}">{{.Label}}</button>
 {{end}}    </div></div>
 {{end}}{{end}}    <div class="card"><h2>Other</h2><div class="actbtns">
         <button class="plain" data-action="entry_actions" title="Run the group assignment rules (entry_actions)">Entry actions</button>
@@ -1410,12 +1410,53 @@ for (const b of document.querySelectorAll("[data-action]")) b.onclick = async ()
   setTimeout(loadActions, 300);
 };
 for (const b of document.querySelectorAll("[data-plugin]:not([data-pkey])")) b.onclick = async () => {
+  if (b.dataset.choose) { openChoose(b.dataset.plugin, b.dataset.task); return; }
   try {
     const r = await fetch(BASE + "/api/actions/plugin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plugin: b.dataset.plugin, task: b.dataset.task }) });
     if (!r.ok) { alert(await r.text()); return; }
   } catch (e) { lost(e); }
   showTab("activity");
 };
+// ---- a plugin's task of choosing (Zotero's Subscribe): a table of the rows the plugin
+// lists, a tick per choice up front; at most one ticked per row (a tick clears the others,
+// a ticked one clicked clears itself); a choice's warning shown when it is ticked ----
+async function openChoose(plugin, task) {
+  const url = "/api/pluginchoose?plugin=" + encodeURIComponent(plugin) + "&task=" + encodeURIComponent(task);
+  popup(plugin + ": " + task, '<p class="muted">Asking ' + esc(plugin) + "…</p>");
+  let d;
+  try { d = await get(url, "json"); } catch (e) { popup(plugin + ": " + task, '<p class="muted">' + esc(e.message || e) + "</p>"); return; }
+  const rows = d.rows || [], cs = d.choices || [];
+  let html = (d.title ? '<p class="muted">' + esc(d.title) + "</p>" : "") + '<table class="list choose"><tr>' +
+    cs.map((c) => "<th>" + esc(c) + "</th>").join("") + "<th></th></tr>", group = null;
+  rows.forEach((r, i) => {
+    if (r.group && r.group !== group) { group = r.group; html += '<tr><td colspan="' + (cs.length + 1) + '"><b>' + esc(group) + "</b></td></tr>"; }
+    html += "<tr>" + cs.map((c) => '<td><input type="checkbox" data-row="' + i + '" data-c="' + esc(c) + '"' + (r.choice === c ? " checked" : "") + "></td>").join("") +
+      "<td>" + esc(r.label || r.id) + ' <span class="muted cwarn" data-row="' + i + '"></span></td></tr>';
+  });
+  html += '</table><div class="line"><button class="action" id="chsave">Save</button><span class="muted" id="chmsg"></span></div>';
+  popup(plugin + ": " + task, html);
+  const box = $("mbody");
+  const warn = (i) => { const w = rows[i].warn || {}; box.querySelector('.cwarn[data-row="' + i + '"]').textContent = rows[i].choice && w[rows[i].choice] ? "⚠ " + w[rows[i].choice] : ""; };
+  rows.forEach((r, i) => warn(i));
+  for (const cb of box.querySelectorAll("input[data-row]")) cb.onchange = () => {
+    const i = +cb.dataset.row;
+    rows[i].choice = cb.checked ? cb.dataset.c : "";
+    for (const o of box.querySelectorAll('input[data-row="' + i + '"]')) if (o !== cb) o.checked = false;
+    warn(i);
+  };
+  $("chsave").onclick = async () => {
+    const say = (m) => { $("chmsg").textContent = m; };
+    say("Saving…");
+    try {
+      const r = await fetch(BASE + url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: rows.map((x) => ({ id: x.id, choice: x.choice || "" })) }) });
+      if (!r.ok) { say(await r.text()); return; }
+      const res = await r.json();
+      say(res.message || "Saved.");
+      toast(res.message || "Saved.");
+      renderPluginGroups();
+    } catch (e) { lost(e); say(String(e.message || e)); }
+  };
+}
 // ---- Search DBLP: the local DBLP store, only what a search finds (it is not in memory).
 // 200 at a time, "Show more" for the next; ticks are queued (dblpAdds) and turn green ----
 let dblpState = { q: "", records: [], more: false, note: "" }, dblpTimer = 0;
@@ -2481,7 +2522,7 @@ async function renderPluginGroups() {
   let frames = [];
   try { frames = await get("/api/plugingroups", "json") || []; } catch (e) { return; }
   pluginCollections = {};
-  for (const f of frames) for (const v of f.values) pluginCollections[f.field + "=" + v.name] = { plugin: f.plugin, label: f.label, fixed: !!f.fixed, n: v.n };
+  for (const f of frames) for (const v of f.values) pluginCollections[f.field + "=" + v.name] = { plugin: f.plugin, label: f.label, fixed: !!v.fixed, n: v.n };
   const shown = new Set(shownGroups());
   $("plugingroups").innerHTML = frames.map((f) => '<div class="card"><h2>' + esc(f.plugin) + ' <span class="muted" style="font-weight:normal;font-size:13px">' + esc(f.label) +
     (f.fixed ? " (members set in " + esc(f.plugin) + ")" : "") + "</span></h2>" +
