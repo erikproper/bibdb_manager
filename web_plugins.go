@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"html"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -82,8 +83,9 @@ func pluginsFrag(ro *sql.DB) string {
 	return b.String()
 }
 
-// handlePluginGroups lists the plugin fields shown as groups, each with its values and how
-// many entries have each (GET /api/plugingroups): the Groups tab's frames of plugins.
+// handlePluginGroups lists the plugin fields whose values are collections, each with its
+// values (its choices first) and how many entries have each (GET /api/plugingroups): the
+// Collections tab's frames of plugins.
 func (w *TWebUI) handlePluginGroups(rw http.ResponseWriter, _ *http.Request) {
 	ro, err := openReadOnly()
 	if err != nil {
@@ -99,14 +101,20 @@ func (w *TWebUI) handlePluginGroups(rw http.ResponseWriter, _ *http.Request) {
 		Plugin string  `json:"plugin"`
 		Field  string  `json:"field"`
 		Label  string  `json:"label"`
+		Fixed  bool    `json:"fixed,omitempty"` // its members are set where they come from
 		Values []value `json:"values"`
 	}
 	out := []frame{}
-	for _, g := range pluginGroupFields() {
+	for _, g := range pluginCollectionFields() {
 		values, counts := pluginFieldValues(ro, g.Name)
-		f := frame{Plugin: g.Plugin, Field: g.Name, Label: g.Label, Values: []value{}}
-		for _, v := range values {
+		f := frame{Plugin: g.Plugin, Field: g.Name, Label: g.Label, Fixed: g.Fixed, Values: []value{}}
+		for _, v := range g.Values { // its choices first, in their order, also those no entry has
 			f.Values = append(f.Values, value{v, counts[v]})
+		}
+		for _, v := range values {
+			if !slices.Contains(g.Values, v) {
+				f.Values = append(f.Values, value{v, counts[v]})
+			}
 		}
 		out = append(out, f)
 	}

@@ -319,7 +319,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
     <button data-tab="search">Search</button>
     <button data-tab="tables">Tables</button>
     <button data-tab="dblp">Search DBLP</button>
-    <button data-tab="groups">Groups</button>
+    <button data-tab="groups">Collections</button>
     <button data-tab="plugins">Plugins</button>
     <button data-tab="dialogue">Dialogue<span class="waiting idle" title="No question waiting"></span></button>
     <button data-tab="tasks">Tasks</button>
@@ -341,9 +341,9 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
       <p class="muted" style="font-size:13px;margin:8px 0 0">Searches the local DBLP store. A tick: in the library; tick an open box to add the record (preferred key, checks).</p></div>
     <div id="dblpresults"></div></div></section>
   <section class="panel" id="panel-groups" hidden><div class="narrow">
-    <p class="muted" style="font-size:13px;margin:0 0 12px">A group chosen here gets a tab of its own: the entries with a member tick (shift-click ticks a range). A new group is made by giving it a first member.</p>
+    <p class="muted" style="font-size:13px;margin:0 0 12px">A collection chosen here gets a tab of its own: the entries with a member tick (shift-click ticks a range). Groups are the library's own (BibTeX groups); a new group is made by giving it a first member. The others are a plugin's: Zotero's collections, reposiTUm's status.</p>
     <div class="card"><div style="display:flex;gap:6px;align-items:center"><input type="text" id="newgroup" placeholder="New group name" style="flex:1"><button class="action" id="newgroupgo">Open</button></div></div>
-    <div class="card"><h2>Groups</h2><div id="grouplist" style="display:flex;flex-wrap:wrap;gap:6px"><p class="muted">Loading…</p></div></div><div id="plugingroups"></div></div></section>
+    <div class="card"><h2>Groups <span class="muted" style="font-weight:normal;font-size:13px">BibTeX groups</span></h2><div id="grouplist" style="display:flex;flex-wrap:wrap;gap:6px"><p class="muted">Loading…</p></div></div><div id="plugingroups"></div></div></section>
   <section class="panel" id="panel-tasks" hidden><div class="narrow">
     <div class="card"><h2>Checks</h2><div class="actbtns">
         <button class="plain" data-action="check" title="Check the library">Check</button>
@@ -1655,11 +1655,6 @@ onShow.stats = () => { if (!statsLoaded) loadStats(); };
 onShow.plugins = async () => {
   try { $("pluginlists").innerHTML = await get("/frag/plugins"); } catch (e) { lost(e); return; }
   for (const a of $("pluginlists").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
-  if (pluginFocus) { // from the Groups tab: that value's list, open
-    const d = [...$("pluginlists").querySelectorAll("details[data-plfield]")].find((x) => x.dataset.plfield === pluginFocus.field && x.dataset.plvalue === pluginFocus.value);
-    pluginFocus = null;
-    if (d) { d.open = true; d.scrollIntoView({ block: "start" }); }
-  }
 };
 $("statsrefresh").onclick = loadStats;
 
@@ -1783,15 +1778,17 @@ class SearchView {
       el.selbar.hidden = false; el.selonly.hidden = false;
       el.selonly.textContent = "Members"; el.selonly.title = "Show only the members of " + grp;
       for (const c of ["selsave", "selsync", "selgit"]) q(c).hidden = true;
-      el.selname.textContent = "Group: " + grp;
+      el.selname.textContent = (isPluginCollection(grp) ? "Collection: " + collectionValue(grp) : "Group: " + grp);
       this.only = true; el.selonly.classList.add("on"); // opens on its members; off: the whole library, to add to it
       el.selonly.onclick = () => { this.only = !this.only; el.selonly.classList.toggle("on", this.only); this.reload(); };
       el.grid.addEventListener("click", (e) => { const t = e.target.closest(".mtick"); if (t) { e.stopPropagation(); this.memberClick(t, e.shiftKey); } });
       q("selclose").onclick = () => this.closeSelect();
-      const del = document.createElement("button"); del.className = "plain"; del.textContent = "Delete group";
-      del.title = "Delete this group: its entries are taken out of it (they stay in the library), and the rules no longer mention it";
-      q("selclose").before(del);
-      del.onclick = () => this.deleteGroup();
+      if (!isPluginCollection(grp)) { // a plugin's collection is its field's value: not deleted here
+        const del = document.createElement("button"); del.className = "plain"; del.textContent = "Delete group";
+        del.title = "Delete this group: its entries are taken out of it (they stay in the library), and the rules no longer mention it";
+        q("selclose").before(del);
+        del.onclick = () => this.deleteGroup();
+      } else this.collectionState();
       this.memberInfo();
     }
     this.restoreState();
@@ -1998,10 +1995,26 @@ class SearchView {
     return '<button class="copykey" data-copy="' + esc(r.l) + '" title="Copy ' + esc(r.l) + ' to the clipboard">' + COPYICON + "</button>";
   }
   // ---- a group's tab: the member ticks ----
-  memberHTML(on) { return '<span class="tick mtick' + (on ? " on" : "") + '" title="' + (on ? "Member; click to take it out" : "Not a member; click to add it") + ' (shift-click: the range from the last one clicked)">✓</span>'; }
+  memberHTML(on) {
+    if (this.fixedMembers) return '<span class="tick mtick' + (on ? " on" : "") + '" style="cursor:default;opacity:.6" title="' + (on ? "Member" : "Not a member") + ': set in ' + esc(this.fixedMembers) + ', not here">✓</span>';
+    return '<span class="tick mtick' + (on ? " on" : "") + '" title="' + (on ? "Member; click to take it out" : "Not a member; click to add it") + ' (shift-click: the range from the last one clicked)">✓</span>';
+  }
+  // collectionState: a plugin's collection (pluginCollections): its plugin and label in the
+  // bar; fixed, its member ticks only show (Erik, 2026-12-24: "a warning that we cannot
+  // remove/add entries").
+  collectionState() {
+    const c = pluginCollections[this.grp];
+    if (!c) return;
+    this.el.selname.textContent = c.plugin + ": " + collectionValue(this.grp);
+    const was = this.fixedMembers;
+    this.fixedMembers = c.fixed ? c.plugin : "";
+    if (c.fixed) this.el.selmsg.textContent = "Members are set in " + c.plugin + " (harvested): not added or taken out here.";
+    if (was !== this.fixedMembers && this.started) this.renderRows(0);
+  }
   // memberClick adds the row to the group or takes it out; with shift, the rows from the
   // last one clicked to this one all get this row's new state.
   async memberClick(tick, shift) {
+    if (this.fixedMembers) { this.el.selmsg.textContent = "Members are set in " + this.fixedMembers + " (harvested): not added or taken out here."; return; }
     const n = +tick.closest("tr[data-n]").dataset.n, want = !this.rows[n].m;
     let from = n, to = n;
     if (shift && this.lastTick >= 0 && this.lastTick < this.rows.length) { from = Math.min(n, this.lastTick); to = Math.max(n, this.lastTick); }
@@ -2049,6 +2062,11 @@ class SearchView {
     for (const i of list) { const t = this.el.grid.querySelector('tr[data-n="' + i + '"] .mtick'); if (t) t.outerHTML = this.memberHTML(this.rows[i].m); }
   }
   async memberInfo() {
+    if (isPluginCollection(this.grp)) {
+      try { const f = (await get("/api/plugingroups", "json") || []).find((x) => this.grp.startsWith(x.field + "="));
+            const v = f && f.values.find((x) => f.field + "=" + x.name === this.grp); this.el.selinfo.textContent = (v ? v.n : 0) + " members"; } catch (e) { /* shown next time */ }
+      return;
+    }
     try { const g = (await get("/api/groups", "json") || []).find((x) => x.name === this.grp); this.el.selinfo.textContent = (g ? g.n : 0) + " members"; } catch (e) { /* shown next time */ }
   }
   tickHTML(state) {
@@ -2417,7 +2435,7 @@ function addGroupTab(g) {
   if (views[name]) return;
   const b = document.createElement("button");
   b.dataset.tab = name; b.className = "seltab";
-  b.innerHTML = "Group: " + esc(g) + '<span class="tabx" title="Close this tab (it can be opened again in the Groups tab)">×</span>';
+  b.innerHTML = (isPluginCollection(g) ? "Collection: " + esc(collectionValue(g)) : "Group: " + esc(g)) + '<span class="tabx" title="Close this tab (it can be opened again in the Groups tab)">×</span>';
   $("tabs").appendChild(b);
   const panel = document.createElement("section");
   panel.className = "panel fill"; panel.id = "panel-" + name; panel.hidden = true;
@@ -2437,7 +2455,7 @@ function openGroupTab(g) {
   g = g.trim();
   if (!g) return;
   if (!shownGroups().includes(g)) save("grouptabs", [...shownGroups(), g]);
-  addGroupTab(g); arrangeTabs(); renderGroupsTab(); showTab(groupTabName(g));
+  addGroupTab(g); arrangeTabs(); renderGroupsTab(); renderPluginGroups(); showTab(groupTabName(g));
 }
 function renderGroupsTab() {
   const shown = new Set(shownGroups());
@@ -2453,16 +2471,27 @@ async function groupsChanged() {
   renderGroupsTab();
   renderPluginGroups();
 }
-// A plugin's field shown as groups (Zotero's collections, v30.450): a frame of its own in the
-// Groups tab; a value opens its list in the Plugins tab.
-let pluginFocus = null;
+// A plugin's collections (Zotero's collections, reposiTUm's status; v30.456): a frame per
+// field in the Collections tab; a value opens as a group's tab, its name "<field>=<value>"
+// (web_groups.go, pluginGroupOf). Fixed: its members are set where they come from.
+let pluginCollections = {}; // "<field>=<value>" → {plugin, label, fixed, n}
+const isPluginCollection = (g) => /^[a-z0-9_]+=./.test(g);
+const collectionValue = (g) => g.slice(g.indexOf("=") + 1);
 async function renderPluginGroups() {
   let frames = [];
   try { frames = await get("/api/plugingroups", "json") || []; } catch (e) { return; }
-  $("plugingroups").innerHTML = frames.map((f) => '<div class="card"><h2>' + esc(f.plugin) + ' <span class="muted" style="font-weight:normal;font-size:13px">' + esc(f.label) + "</span></h2>" +
-    '<div style="display:flex;flex-wrap:wrap;gap:6px">' + (f.values.length ? f.values.map((v) => '<button class="toggle" data-plf="' + esc(f.field) + '" data-plv="' + esc(v.name) + '">' + esc(v.name) +
-    ' <span class="muted">' + v.n + "</span></button>").join("") : '<p class="muted">None yet.</p>') + "</div></div>").join("");
-  for (const b of $("plugingroups").querySelectorAll("button[data-plf]")) b.onclick = () => { pluginFocus = { field: b.dataset.plf, value: b.dataset.plv }; showTab("plugins"); };
+  pluginCollections = {};
+  for (const f of frames) for (const v of f.values) pluginCollections[f.field + "=" + v.name] = { plugin: f.plugin, label: f.label, fixed: !!f.fixed, n: v.n };
+  const shown = new Set(shownGroups());
+  $("plugingroups").innerHTML = frames.map((f) => '<div class="card"><h2>' + esc(f.plugin) + ' <span class="muted" style="font-weight:normal;font-size:13px">' + esc(f.label) +
+    (f.fixed ? " (members set in " + esc(f.plugin) + ")" : "") + "</span></h2>" +
+    '<div style="display:flex;flex-wrap:wrap;gap:6px">' + (f.values.length ? f.values.map((v) => { const ref = f.field + "=" + v.name;
+      return '<button class="toggle' + (shown.has(ref) ? " on" : "") + '" data-pg="' + esc(ref) + '">' + esc(v.name) + ' <span class="muted">' + v.n + "</span></button>"; }).join("") : '<p class="muted">None yet.</p>') + "</div></div>").join("");
+  for (const b of $("plugingroups").querySelectorAll("button[data-pg]")) b.onclick = () => {
+    const g = b.dataset.pg;
+    views[groupTabName(g)] ? showTab(groupTabName(g)) : openGroupTab(g);
+  };
+  for (const v of Object.values(views)) if (v instanceof SearchView && v.grp && isPluginCollection(v.grp)) v.collectionState();
 }
 async function setupGroups() {
   for (const g of shownGroups()) addGroupTab(g);

@@ -57,7 +57,11 @@ func groupMemberSet(group string) map[string]bool {
 		return set
 	}
 	defer ro.Close()
-	rows, err := ro.Query(`SELECT entry_key FROM bib_groups WHERE group_name = ?`, group)
+	query, args := `SELECT entry_key FROM bib_groups WHERE group_name = ?`, []any{group}
+	if field, value, ok := pluginGroupOf(group); ok { // a plugin's field shown as groups
+		query, args = `SELECT entry_key FROM entry_values WHERE field = ? AND value = ?`, []any{field, value}
+	}
+	rows, err := ro.Query(query, args...)
 	if err != nil {
 		return set
 	}
@@ -69,6 +73,15 @@ func groupMemberSet(group string) map[string]bool {
 		}
 	}
 	return set
+}
+
+// pluginGroupOf tells whether a group tab's name is a value of a plugin's field shown as
+// groups ("<field>=<value>", e.g. zotero_collections=Foundations of Domain Modeling/Own
+// papers; Erik, 2026-12-24: a Zotero collection opens as a group's tab), and which.
+func pluginGroupOf(group string) (field, value string, ok bool) {
+	field, value, ok = strings.Cut(group, "=")
+	f, known := pluginField(field)
+	return field, value, ok && value != "" && known && f.IsCollection()
 }
 
 // handleGroups lists the groups with their sizes (GET /api/groups).
@@ -111,6 +124,32 @@ func (w *TWebUI) handleGroupMembers(rw http.ResponseWriter, r *http.Request) {
 	}
 	req.Group = strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/"+w.token+"/api/group/"))
 	req.From = strings.TrimSpace(req.From)
+	if field, value, ok := pluginGroupOf(req.Group); ok { // a plugin's collection: its field's value
+		f, _ := pluginField(field)
+		if f.Fixed || req.From != "" {
+			http.Error(rw, "this collection's members are set where it comes from, not here", http.StatusBadRequest)
+			return
+		}
+		var cmds [][]string
+		for _, k := range req.Add {
+			cmds = append(cmds, []string{"-change_value", k, field, "+" + value})
+		}
+		for _, k := range req.Remove {
+			cmds = append(cmds, []string{"-change_value", k, field, "-" + value})
+		}
+		cwd, _ := os.Getwd()
+		what := strings.Replace(req.String(), req.Group, f.Label+" "+value, 1)
+		w.answerSave(rw, &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, outcome: func(codes []int) (bool, string) {
+			groupMembersVersion.Add(1)
+			for _, c := range codes {
+				if c != 0 {
+					return false, "Not saved (" + what + "): see the Activity tab."
+				}
+			}
+			return true, "Saved: " + what + "."
+		}})
+		return
+	}
 	switch {
 	case req.Group == "" || len(req.Add)+len(req.Remove) == 0:
 		http.Error(rw, "give the group and the entries", http.StatusBadRequest)

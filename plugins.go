@@ -81,6 +81,12 @@ type TPluginField struct {
 	// their path): chips in the plugin's own frame, beside the groups, in the pop-up, the
 	// edit form and the Groups tab, edited as groups are; a field of several values.
 	Groups bool `json:"groups,omitempty"`
+	// Collections shows each of its values as a collection in the Collections tab, opened
+	// as a group's tab (v30.456; Erik, 2026-12-24: reposiTUm's status, add, submitted,
+	// done); Groups implies it. Fixed: its members are set where they come from (Zotero's
+	// collections in a harvest): the tab shows them, and does not change them.
+	Collections bool `json:"collections,omitempty"`
+	Fixed       bool `json:"fixed,omitempty"`
 	// FromField and FromGroups move what an earlier setup kept elsewhere into the field,
 	// once (at the opening of the library): a field's values (reposiTUm: "repositum"), and
 	// membership of groups as values ("repositum-add": "add"), the groups then deleted.
@@ -243,6 +249,23 @@ func pluginGroupFields() []TPluginGroups {
 	for _, p := range plugins {
 		for _, f := range p.Fields {
 			if f.Groups {
+				out = append(out, TPluginGroups{Plugin: p.Name, TPluginField: f})
+			}
+		}
+	}
+	return out
+}
+
+// IsCollection tells whether the field's values are collections (the Collections tab).
+func (f TPluginField) IsCollection() bool { return f.Collections || f.Groups }
+
+// pluginCollectionFields are the plugin fields whose values are collections, each with its
+// plugin's name.
+func pluginCollectionFields() []TPluginGroups {
+	var out []TPluginGroups
+	for _, p := range plugins {
+		for _, f := range p.Fields {
+			if f.IsCollection() {
 				out = append(out, TPluginGroups{Plugin: p.Name, TPluginField: f})
 			}
 		}

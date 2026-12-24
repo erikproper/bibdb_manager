@@ -56,7 +56,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.455"
+const AppVersion = "30.456"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -2252,6 +2252,16 @@ func doChangeValue(args []string) {
 	if !Library.EntryExists(key) {
 		messagef("change_value: entry not found: %s\n", args[0])
 		endRun(1)
+	}
+	if !multiValueFields[field] { // one value: + sets it, - takes it away when it is this one (v30.456)
+		current := strings.TrimSpace(Library.EntryFieldValueity(key, field))
+		switch {
+		case args[2][0] == '+' && current != value:
+			doSetField([]string{key, field, value})
+		case args[2][0] == '-' && current == value:
+			doSetField([]string{key, field, ""})
+		}
+		return
 	}
 	values := splitPluginValues(Library.EntryFieldValueity(key, field))
 	had := slices.Contains(values, value)
