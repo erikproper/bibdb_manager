@@ -2,7 +2,7 @@ package main
 
 // A plugin's task of choosing (v30.457; Erik, 2026-12-24: Zotero's Subscribe): a pop-up
 // with a table of what the plugin lists, each row with ticks up front, one per choice
-// (harvest, sync, control), of which at most one is ticked. The plugin lists the rows and
+// (harvest, sync, lead), of which at most one is ticked. The plugin lists the rows and
 // saves what is chosen; the manager keeps a copy of the last choices, for the values of a
 // fixed field that may still be changed here (TPluginChoose.Open).
 
@@ -28,7 +28,7 @@ type TPluginChoose struct {
 	// Save are the arguments with which the plugin saves the choices, given as JSON on its
 	// standard input: {"rows": [{"id", "choice"}]}, "" for none.
 	Save []string `json:"save"`
-	// Choices are the ticks of each row, in their order (harvest, sync, control).
+	// Choices are the ticks of each row, in their order (harvest, sync, lead).
 	Choices []string `json:"choices"`
 	// Icons and Titles show a choice as an icon, its column's heading, with its title as
 	// the tooltip (Erik, 2026-12-24: compact columns); none: the choice itself.
@@ -36,7 +36,7 @@ type TPluginChoose struct {
 	Titles map[string]string `json:"titles,omitempty"`
 	// Field and Open: a row's id is a value of the field (Zotero: zotero_collections), and
 	// a fixed field's value is changed here after all when its row (or one of a path above
-	// it) has one of these choices (Zotero: sync, control).
+	// it) has one of these choices (Zotero: sync, lead).
 	Field string   `json:"field,omitempty"`
 	Open  []string `json:"open,omitempty"`
 }
@@ -47,7 +47,7 @@ type TChooseRow struct {
 	Group  string `json:"group,omitempty"` // a heading the rows come under (Zotero's library)
 	Label  string `json:"label,omitempty"` // as shown; the id when none
 	Choice string `json:"choice"`          // one of the choices, or ""
-	// Warn are warnings per choice, shown when it is ticked (Erik, 2026-12-24: control of a
+	// Warn are warnings per choice, shown when it is ticked (Erik, 2026-12-24: leading a
 	// Zotero collection never synced with may override what is there).
 	Warn map[string]string `json:"warn,omitempty"`
 }
