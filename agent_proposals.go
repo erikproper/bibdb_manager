@@ -107,6 +107,7 @@ func openProposalCount() int {
 type TProposal struct {
 	ID          string                `json:"id"`
 	Client      string                `json:"client"`
+	By          string                `json:"by,omitempty"` // as shown: "plugin Zotero", or the agent (clientLabel; not kept)
 	Created     time.Time             `json:"created"`
 	Headline    string                `json:"headline,omitempty"` // a few words naming it, from the agent
 	Reason      string                `json:"reason"`
@@ -291,6 +292,7 @@ func findProposal(id string) *TProposal {
 func copyProposal(p *TProposal) TProposal {
 	c := *p
 	c.Rows = append([]TProposalRow{}, p.Rows...)
+	c.By = clientLabel(p.Client)
 	return c
 }
 
@@ -879,14 +881,14 @@ func proposalSave(id string, accept []bool, values []string) (*TWebSave, *tPropo
 	client := p.Client
 	proposalsMu.Unlock()
 
-	source := fmt.Sprintf("agent: %s (proposal %s)", client, id)
+	source := fmt.Sprintf("%s (proposal %s)", clientSource(client), id)
 	cmds := proposalEdits(chosen, source, func(r TProposalRow) string { return r.Value })
 	cwd, _ := os.Getwd()
 	asks := false
 	for _, c := range cmds {
 		asks = asks || c[0] == "-link_dblp"
 	}
-	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: "agent: " + client + ", proposal " + id, asks: asks,
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: clientSource(client) + ", proposal " + id, asks: asks,
 		check: func() string {
 			if stale := proposalStale(chosen, func(r TProposalRow) string { return r.Old }); stale != "" {
 				return "Not applied: changed while the proposal waited: " + stale

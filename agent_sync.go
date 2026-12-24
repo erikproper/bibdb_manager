@@ -170,7 +170,7 @@ func (s *TService) agentSync(folder, name, client string) (*TAgentSync, error) {
 	var bibBefore os.FileInfo
 	selected, refused := 0, ""
 	done := make(chan int, 1)
-	step := tWebStep{args: []string{"-sync", "-pull", name}, from: "agent: " + agentDisplayName(client),
+	step := tWebStep{args: []string{"-sync", "-pull", name}, from: clientSource(client),
 		check: func() string { // the mode may have changed while this waited
 			if _, err := agentSyncFile(folder, name); err != nil {
 				refused = err.Error()

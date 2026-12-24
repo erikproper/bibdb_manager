@@ -241,7 +241,7 @@ func proposalAnswer(s *TService, a TAgentArgs, out TProposal, review string) map
 // a row whether the library has it now, and what it holds.
 func proposalCommandsSave(p *TProposal, cmds [][]string, asks bool, chosen []TProposalRow, chosenAt []int, done func(*sql.DB, TProposalRow) (bool, string)) *TWebSave {
 	cwd, _ := os.Getwd()
-	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, asks: asks, from: "agent: " + p.Client + ", proposal " + p.ID}
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, asks: asks, from: clientSource(p.Client) + ", proposal " + p.ID}
 	v.outcome = func(codes []int) (bool, string) {
 		ok, stored := make([]bool, len(chosen)), make([]string, len(chosen))
 		if ro, err := openReadOnly(); err == nil {

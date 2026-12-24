@@ -56,7 +56,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.464"
+const AppVersion = "30.466"
 
 // Run-state flags consumed by the write tail in main.
 var (

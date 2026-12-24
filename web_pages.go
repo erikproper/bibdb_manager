@@ -404,7 +404,7 @@ pre.dblpbib { white-space: pre-wrap; font-size: 13px; margin: 8px 0 0; }
         <button class="action" id="dlgopen" hidden>Answer the question</button>
         <button class="action danger" id="dlgstop" hidden title="Stop the job, as Ctrl-C does">Stop</button></div>
     </div>
-    <div class="card" id="propcard" hidden><h2>Proposals from agents <span class="muted" style="font-size:12px">(nothing changes until you apply)</span></h2><div id="props"></div></div>
+    <div class="card" id="propcard" hidden><h2>Proposals <span class="muted" style="font-size:12px">(from agents and plugins; nothing changes until you apply)</span></h2><div id="props"></div></div>
     <div class="card" id="suscard" hidden><h2>Suspected errors, reported by agents <span class="muted" style="font-size:12px">(with their evidence: decide on each)</span></h2><div id="sus"></div></div>
     <div class="card" id="dlghistcard" hidden><h2>Answers</h2><table class="list" id="dlghist"></table></div>
     <div class="card" id="appcard" hidden><h2>Problems with the app, reported by agents <span class="muted" style="font-size:12px">(for a development session, with your go-ahead)</span></h2><div id="appprobs"></div></div>
@@ -781,9 +781,9 @@ async function pollState() {
   const waitTitle = st.asking ? "A question waits for your answer here"
     : (st.answer && !st.busy) ? "The library is not loaded: it needed an answer. Run Check here, or bib.manager in a terminal."
     : (st.proposals || st.suspects) ? [st.proposals ? st.proposals + " proposal" + (st.proposals === 1 ? "" : "s") : "",
-        st.suspects ? st.suspects + " suspected error" + (st.suspects === 1 ? "" : "s") : ""].filter(Boolean).join(" and ") + " from agents wait for your decision here" : "";
+        st.suspects ? st.suspects + " suspected error" + (st.suspects === 1 ? "" : "s") : ""].filter(Boolean).join(" and ") + " wait for your decision here" : "";
   // A new proposal from an agent: a heads-up (Erik, 2026-12-04: one came in unnoticed).
-  if (st.proposals > seenProposals) { toast("A proposal from an agent waits for your review in the Dialogue tab."); if (current === "dialogue") { propSig = ""; loadProposals(); } }
+  if (st.proposals > seenProposals) { toast("A proposal waits for your review in the Dialogue tab."); if (current === "dialogue") { propSig = ""; loadProposals(); } }
   seenProposals = st.proposals || 0;
   // A new suspected error from an agent: a heads-up too (Erik, 2026-12-11: they waited
   // unseen in the Dialogue tab, below the proposals). At the first poll, the open ones.
@@ -808,6 +808,10 @@ async function pollState() {
   // The Activity tab's light: red, blinking, while work is underway (a job, the library or
   // the lists being brought up to date), green when idle and up to date.
   const what = st.busy ? "Running: " + (st.job || "a job") : st.unloaded ? "Loading the library" : st.indexing ? "Bringing the lists up to date" : "";
+  // What the service does without a task is shown in the Activity tab too (v30.465; Erik,
+  // 2026-12-24: the light is never red without the tab saying why).
+  const bg = st.busy ? "" : what;
+  if (bg !== serviceWork) { serviceWork = bg; if (current === "activity") loadActivity(); }
   $("led").className = what ? "led busy" : "led";
   $("led").title = what || ("Idle, up to date" + (st.unpushed ? " (changes not pushed yet)" : ""));
   // The number of cases on the action buttons ("Fix duplicates (1784)").
@@ -858,7 +862,7 @@ async function loadProposals() {
   }
   $("proprecentcard").hidden = !d.recent.length;
   $("proprecent").innerHTML = d.recent.map((p) => '<tr><td class="year">' + esc(new Date(p.decided || p.created).toLocaleString()) + "</td><td><b>" + esc(p.id) + "</b> " + esc(p.headline || p.reason) +
-    '<br><span class="muted">' + esc(p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
+    '<br><span class="muted">' + esc(p.by || p.client) + " — " + esc(p.message || p.state) + "</span></td><td>" +
     (p.state === "applied" && p.new_entry ? '<a href="#" data-entry="' + esc(p.new_entry.key) + '">' + esc(p.new_entry.key) + "</a>" : p.state === "applied" && !p.merge && !p.table && !p.email ? '<button class="plain" data-undo="'  + esc(p.id) + '" title="Set the old values back">Undo</button>' : esc(p.state)) + "</td></tr>").join("");
   for (const a of $("proprecent").querySelectorAll("[data-entry]")) a.onclick = (e) => { e.preventDefault(); openEntry(a.dataset.entry); };
   for (const b of $("proprecent").querySelectorAll("[data-undo]")) b.onclick = () => proposalPost(b.dataset.undo, "undo", null, (m) => { b.textContent = m; });
@@ -894,7 +898,7 @@ function proposedPDFRow(p, r, i) { // a PDF that an agent contributes: next to t
 function proposedMailHTML(p) {
   const m = p.email, box = (c, on, label) => '<label><input type="checkbox" class="' + c + '"' + (on ? " checked" : "") + "> " + label + "</label>";
   const lines = Math.min(30, Math.max(6, m.text.split("\n").reduce((n, l) => n + 1 + Math.floor(l.length / 110), 1)));
-  return '<div class="prop" data-id="' + esc(p.id) + '" data-mail="' + esc(p.id + " " + m.keys.join(",")) + '"><div><b>' + esc(p.id) + "</b> <b>e-mail</b> from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + (p.headline ? "<b>" + esc(p.headline) + "</b>: " : "") + esc(p.reason) + "</div>" +
+  return '<div class="prop" data-id="' + esc(p.id) + '" data-mail="' + esc(p.id + " " + m.keys.join(",")) + '"><div><b>' + esc(p.id) + "</b> <b>e-mail</b> from " + esc(p.by || p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + (p.headline ? "<b>" + esc(p.headline) + "</b>: " : "") + esc(p.reason) + "</div>" +
     (p.evidence ? '<details><summary>Evidence</summary><div style="white-space:pre-wrap">' + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
     '<table class="edit"><tr><td class="field">to</td><td><input type="text" class="mto" placeholder="Addresses, with commas between them (may stay empty)" value="' + esc(m.to) + '"></td></tr>' +
@@ -944,7 +948,7 @@ function proposalHTML(p) {
       '<td class="field">' + esc(r.field) + '</td><td class="pold' + (long ? " long" : "") + '">' + (r.old ? esc(r.old) : '<span class="muted">(none)</span>') + '</td><td class="pnew' + (long ? " long" : "") + '">' + input +
       ((r.problems || []).length ? '<div class="pprob">' + r.problems.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
   }).join("");
-  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + (p.contributor ? " <b>contributors</b>" : "") + (p.relation ? " <b>relation</b> (a kind, or none)" : "") + (p.alias ? " <b>alias</b> " + esc(p.alias.alias) : "") + " from " + esc(p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + (p.headline ? "<b>" + esc(p.headline) + "</b>: " : "") + esc(p.reason) + "</div>" +
+  return '<div class="prop" data-id="' + esc(p.id) + '"><div><b>' + esc(p.id) + "</b>" + (p.new_entry ? " <b>new entry</b> @" + esc(p.new_entry.type) + (p.new_entry.alias ? " (" + esc(p.new_entry.alias) + ")" : "") : "") + (p.merge ? " <b>merge</b> " + esc(p.merge.other) + " into " + esc(p.merge.keep) : "") + (p.table ? " <b>rows for</b> " + esc(p.table.title) : "") + (p.contributor ? " <b>contributors</b>" : "") + (p.relation ? " <b>relation</b> (a kind, or none)" : "") + (p.alias ? " <b>alias</b> " + esc(p.alias.alias) : "") + " from " + esc(p.by || p.client) + ", " + esc(new Date(p.created).toLocaleString()) + "<br>" + (p.headline ? "<b>" + esc(p.headline) + "</b>: " : "") + esc(p.reason) + "</div>" +
     (p.evidence ? "<details><summary>Evidence</summary><div style=\"white-space:pre-wrap\">" + esc(p.evidence) + "</div></details>" : "") +
     (p.message ? '<div class="pprob">' + esc(p.message) + "</div>" : "") +
     '<table class="list"><tr><th></th><th>' + (p.table ? "table" : p.contributor ? "contributor" : "entry") + '</th><th>' + (p.table ? "key" : "field") + '</th><th>now</th><th>proposed' + (p.pdf ? "" : " (you may adjust it)") + '</th></tr>' + rows + "</table>" +
@@ -1557,6 +1561,7 @@ async function awaitSave(d, say) {
 const sourceOf = (j) => j.from === "web UI" ? "web UI" : j.from === "service" ? "service" : j.from === "Tasks tab" ? "web UI, Tasks tab" : j.from;
 const triggerOf = (j) => j.from === "web UI" ? "the web UI" : j.from === "service" ? "the service" : j.from === "Tasks tab" ? "the Tasks tab" : j.from;
 let actSel = "", actShown = "", actNext = -1, actCurrent = ""; // actSel: a task clicked ("" follows the current one)
+let serviceWork = ""; // what the service does without a task (loading the library, the lists): the state poll sets it
 function stateOf(x) { return x.waiting ? "Waiting: runs when the running task ends" : !x.ended ? (x.question ? "Waits for your answer (Dialogue tab)" : "Running") : x.status && x.status.state === "stopped" ? "Stopped" : x.exit ? "Ended with code " + x.exit : "Done"; }
 async function loadActivity() {
   let list;
@@ -1568,6 +1573,11 @@ async function loadActivity() {
   $("acttitle").textContent = j ? j.title : "No task yet";
   $("actstate").textContent = j ? stateOf(j) + " — started from " + triggerOf(j) : "Start one in the Tasks tab.";
   $("actdot").className = "dot " + (j && j.waiting ? "warn" : !live ? "ok" : j.question ? "warn" : "busy");
+  if (!live && !actSel && serviceWork) { // the service at work without a task: what the light shows
+    $("acttitle").textContent = serviceWork + "…";
+    $("actstate").textContent = "The service does this itself" + (j ? "; the last task: " + j.title + " (" + stateOf(j) + ")" : "");
+    $("actdot").className = "dot busy";
+  }
   $("actstop").hidden = !live;
   $("actstop").dataset.job = live ? j.job : "";
   $("actanswer").hidden = !(live && j.question);

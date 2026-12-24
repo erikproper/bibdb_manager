@@ -200,13 +200,13 @@ func agentAddEntry(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 // newEntrySave makes the save that adds a new-entry proposal's accepted rows as an entry.
 func newEntrySave(p *TProposal, chosen []TProposalRow, chosenAt []int, dir string) *TWebSave {
 	e := TEntryNew{Type: p.New.Type, Alias: p.New.Alias, DBLP: p.New.DBLP, Fields: map[string]string{},
-		Source: fmt.Sprintf("agent: %s (proposal %s)", p.Client, p.ID)}
+		Source: fmt.Sprintf("%s (proposal %s)", clientSource(p.Client), p.ID)}
 	for _, row := range chosen {
 		e.Fields[row.Field] = row.Value
 	}
 	data, _ := json.Marshal(e)
 	v := &TWebSave{cmds: [][]string{{"-add_entry", string(data)}}, dir: dir, out: &collectSink{},
-		from: "agent: " + p.Client + ", proposal " + p.ID}
+		from: clientSource(p.Client) + ", proposal " + p.ID}
 	v.outcome = func(codes []int) (bool, string) {
 		ok := len(codes) == 1 && codes[0] == 0
 		key := ""
@@ -258,6 +258,10 @@ func newEntrySave(p *TProposal, chosen []TProposalRow, chosenAt []int, dir strin
 // checks too); it is the entry's key after them (merged into another, as a double).
 func checkAddedEntry(key string) string {
 	if Library.QuitWasRequested() {
+		return key
+	}
+	if !userIO.IsInteractive() { // a proposal applied: no one to answer the checks' questions here (v30.465)
+		messagef("  %s: the checks wait for a run with someone to answer (Check, or the Tasks tab's DBLP candidates and duplicates)\n", key)
 		return key
 	}
 	Library.ReadKeyNonDoublesFile()

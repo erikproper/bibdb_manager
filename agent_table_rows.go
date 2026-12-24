@@ -278,7 +278,7 @@ func tableSave(p *TProposal, chosen []TProposalRow, chosenAt []int) *TWebSave {
 		cmds = append([][]string{{"-table_edit", t.Name, string(data)}}, cmds...)
 	}
 	cwd, _ := os.Getwd()
-	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: "agent: " + p.Client + ", proposal " + p.ID}
+	v := &TWebSave{cmds: cmds, dir: cwd, out: &collectSink{}, from: clientSource(p.Client) + ", proposal " + p.ID}
 	v.outcome = func(codes []int) (bool, string) {
 		there := tableRowsThere(t, rows)
 		proposalsMu.Lock()

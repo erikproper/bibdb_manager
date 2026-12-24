@@ -80,7 +80,7 @@ func agentRunAndWait(s *TService, title string, args []string, client string) (s
 	s.mu.Unlock()
 	id := ""
 	if job != nil {
-		job.setFrom("agent: " + client)
+		job.setFrom(clientSource(client))
 		id = job.id
 	}
 	code := <-ended

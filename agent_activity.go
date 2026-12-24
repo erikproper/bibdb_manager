@@ -8,7 +8,7 @@
  * What the agents do, in the web UI (Erik, 2026-12-01: the Activity tab shows ALL
  * activities with their source: the web UI, a command line, or an AI agent, and which).
  * Each agent call (agent_api.go) is an entry of the Activity tab's "Tasks so far", as any
- * task is: its source "agent: <the agent>" (Claude Code, Claude desktop, ChatGPT, …), its
+ * task is: its source "agent: <the agent>" (Claude Code, Claude desktop, ChatGPT, …; a plugin: "plugin <name>"), its
  * title the call and what it was about, its report what it answered. Every call is also
  * appended to <local DB folder>/<library>.agents.log.
  *
@@ -23,6 +23,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -46,6 +47,39 @@ type TAgentCall struct {
 }
 
 func agentLogPath() string { return localDBFolder + bibTeXBaseName + agentLogExtension }
+
+// clientPlugin is the plugin whose program makes calls under this client's name
+// (bibagent.NewClient: zotero_sync, repositum_sync); "" for an agent.
+func clientPlugin(client string) string {
+	name, _, _ := strings.Cut(strings.TrimSpace(client), " ")
+	if name == "" {
+		return ""
+	}
+	for _, p := range plugins {
+		if strings.EqualFold(strings.TrimSuffix(filepath.Base(p.Program), ".exe"), name) {
+			return p.Name
+		}
+	}
+	return ""
+}
+
+// clientLabel names who made a call or proposal: a plugin as "plugin <name>" (v30.466; Erik,
+// 2026-12-24: zotero_sync is no agent), an agent by its display name.
+func clientLabel(client string) string {
+	if p := clientPlugin(client); p != "" {
+		return "plugin " + p
+	}
+	return agentDisplayName(client)
+}
+
+// clientSource is where a job or a value comes from, for a call or proposal: "plugin
+// <name>", or "agent: <name>".
+func clientSource(client string) string {
+	if p := clientPlugin(client); p != "" {
+		return "plugin " + p
+	}
+	return "agent: " + agentDisplayName(client)
+}
 
 // agentDisplayName is how the Activity tab names an agent (its MCP client's name).
 func agentDisplayName(client string) string {
@@ -91,7 +125,7 @@ func recordAgentCall(c TAgentCall) {
 	if c.What != "" {
 		title += ": " + c.What
 	}
-	j := newRecordJob(title, "agent: "+agentDisplayName(c.Client), c.Time)
+	j := newRecordJob(title, clientSource(c.Client), c.Time)
 	j.log.write(fmt.Sprintf("%s (%s) called %s", agentDisplayName(c.Client), c.Client, c.Call))
 	if c.What != "" {
 		j.log.write(" about " + c.What)

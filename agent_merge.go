@@ -86,7 +86,7 @@ func mergeSave(p *TProposal) *TWebSave {
 	cwd, _ := os.Getwd()
 	keep, other := p.Merge.Keep, p.Merge.Other
 	v := &TWebSave{cmds: [][]string{{"-merge_entries", other, keep}}, dir: cwd, out: &collectSink{}, asks: true,
-		from: "agent: " + p.Client + ", proposal " + p.ID}
+		from: clientSource(p.Client) + ", proposal " + p.ID}
 	v.outcome = func(codes []int) (bool, string) {
 		into := agentMergedInto(other)
 		ok := into != "" && into == agentMergedInto(keep)
