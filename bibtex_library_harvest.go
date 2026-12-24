@@ -79,6 +79,23 @@ func harvestContentFingerprint(e TBibTeXEntry) string {
 	return bibContentFingerprint(e)
 }
 
+// IDsField is biblatex's field of an entry's alternative keys (a Zotero item's Better
+// BibTeX citation key, zotero_sync).
+const IDsField = "ids"
+
+// harvestIDs are the alternative keys of the entries being harvested, by their keys: from
+// their ids fields, which are taken out of their fields (v30.467).
+var harvestIDs = map[string][]string{}
+
+// collectHarvestKeys keeps a harvested entry's key, and its alternative keys (ids), as
+// aliases of the entry it became.
+func collectHarvestKeys(l *TBibTeXLibrary, e TBibTeXEntry, key string) {
+	maybeCollectKeyAlias(l, e.Key, key)
+	for _, id := range harvestIDs[e.Key] {
+		maybeCollectKeyAlias(l, id, key)
+	}
+}
+
 // harvestSkipStatus checks the sync state for e and returns whether it should be
 // skipped, and if it was already resolved, returns the canonical key for re-run work.
 // Returns (skip, resolvedCanon): skip=true means skip the entry; resolvedCanon is
@@ -101,10 +118,19 @@ func harvestSkipStatus(e TBibTeXEntry, syncState *TSyncState, l *TBibTeXLibrary)
 		return harvestContentFingerprint(e) == fp, ""
 	default:
 		canon := l.MapEntryKey(status)
-		if l.EntryExists(canon) {
-			return true, canon
+		if !l.EntryExists(canon) {
+			return false, ""
 		}
-		return false, ""
+		// Harvested before: skipped while its content is as it was then; changed in the
+		// source since, it is harvested again, into its entry (v30.467; Erik, 2026-12-24).
+		fp := harvestContentFingerprint(e)
+		switch seen := syncState.SeenFingerprint(e.Key); {
+		case seen == "":
+			syncState.SetSeenFingerprint(e.Key, fp) // harvested before this was kept: from now on
+		case seen != fp:
+			return false, ""
+		}
+		return true, canon
 	}
 }
 
@@ -263,15 +289,17 @@ func reorderHarvestCrossrefsFirst(entries []TBibTeXEntry) []TBibTeXEntry {
 // MapEntryKey returns the key unchanged when not in KeyToKey, so EntryExists guards
 // against false positives from key-alias-only keys.
 func (l *TBibTeXLibrary) harvestKeyMatch(e TBibTeXEntry) string {
-	if e.Key == "" || harvestIgnoreKeys.Contains(strings.ToLower(e.Key)) {
-		return ""
-	}
-	if canon := l.MapEntryKey(e.Key); l.EntryExists(canon) {
-		return canon
-	}
-	if hint := l.AliasToKey.GetValue(e.Key); hint != "" {
-		if canon := l.MapEntryKey(hint); l.EntryExists(canon) {
+	for _, key := range append([]string{e.Key}, harvestIDs[e.Key]...) { // its key, then its ids
+		if key == "" || harvestIgnoreKeys.Contains(strings.ToLower(key)) {
+			continue
+		}
+		if canon := l.MapEntryKey(key); l.EntryExists(canon) {
 			return canon
+		}
+		if hint := l.AliasToKey.GetValue(key); hint != "" {
+			if canon := l.MapEntryKey(hint); l.EntryExists(canon) {
+				return canon
+			}
 		}
 	}
 	return ""
@@ -764,6 +792,9 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 	recordStatus := func(status string) {
 		if syncState != nil && e.Key != "" {
 			syncState.SetStatus(e.Key, status)
+			if !strings.Contains(status, ":") { // harvested into the entry status names: its content as harvested
+				syncState.SetSeenFingerprint(e.Key, harvestContentFingerprint(e))
+			}
 		}
 	}
 	fixEntry := func(key string) {
@@ -868,7 +899,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 		finalKey := mergeAndCheck(keyMatch)
 		l.fixMiscJournalField(finalKey, e.Fields)
 		l.fixHowPublishedURLField(finalKey)
-		maybeCollectKeyAlias(l, e.Key, finalKey)
+		collectHarvestKeys(l, e, finalKey)
 		l.maybeHarvestPDF(e, finalKey)
 		l.maybeHarvestGroups(e, finalKey, syncState)
 		transferHarvestKey(e.Key, finalKey)
@@ -892,7 +923,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 			if matched := l.MapEntryKey(canon); l.EntryExists(matched) {
 				l.showLibraryEntry("DBLP key match in library", matched)
 				finalKey := mergeAndCheck(matched)
-				maybeCollectKeyAlias(l, e.Key, finalKey)
+				collectHarvestKeys(l, e, finalKey)
 				l.maybeHarvestPDF(e, finalKey)
 				l.maybeHarvestGroups(e, finalKey, syncState)
 				transferHarvestKey(e.Key, finalKey)
@@ -917,7 +948,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 		}
 		if pick > 0 {
 			finalKey := mergeAndCheck(titleMatches[pick-1])
-			maybeCollectKeyAlias(l, e.Key, finalKey)
+			collectHarvestKeys(l, e, finalKey)
 			l.maybeHarvestPDF(e, finalKey)
 			l.maybeHarvestGroups(e, finalKey, syncState)
 			transferHarvestKey(e.Key, finalKey)
@@ -949,7 +980,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 			doAllChecks(finalKey)
 			fixEntry(finalKey)
 			finalKey = l.MapEntryKey(finalKey)
-			maybeCollectKeyAlias(l, e.Key, finalKey)
+			collectHarvestKeys(l, e, finalKey)
 			l.maybeHarvestPDF(e, finalKey)
 			transferHarvestKey(e.Key, finalKey)
 			recordStatus(finalKey)
@@ -983,7 +1014,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 				doAllChecks(finalKey)
 				finalKey = l.MapEntryKey(finalKey)
 				fixEntry(finalKey)
-				maybeCollectKeyAlias(l, e.Key, finalKey)
+				collectHarvestKeys(l, e, finalKey)
 				l.maybeHarvestPDF(e, finalKey)
 				transferHarvestKey(e.Key, finalKey)
 				recordStatus(finalKey)
@@ -1010,7 +1041,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 			l.showLibraryEntry("Merging into", canon)
 			finalKey := mergeAndCheck(canon)
 			done("merged into", finalKey, "chosen")
-			maybeCollectKeyAlias(l, e.Key, finalKey)
+			collectHarvestKeys(l, e, finalKey)
 			l.maybeHarvestPDF(e, finalKey)
 			l.maybeHarvestGroups(e, finalKey, syncState)
 			transferHarvestKey(e.Key, finalKey)
@@ -1033,7 +1064,7 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 		doAllChecks(newKey)
 		finalKey := l.MapEntryKey(newKey)
 		fixEntry(finalKey)
-		maybeCollectKeyAlias(l, e.Key, finalKey)
+		collectHarvestKeys(l, e, finalKey)
 		l.maybeHarvestPDF(e, finalKey)
 		transferHarvestKey(e.Key, finalKey)
 		recordStatus(finalKey)
@@ -1057,6 +1088,16 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 // (WarningQuestion returns "q" with no TTY): without this split, everything after
 // that point in file order would never even be attempted.
 func (l *TBibTeXLibrary) runHarvestLoop(entries []TBibTeXEntry, syncState *TSyncState) {
+	for _, e := range entries { // ids: more keys of the entry, not a field (harvestIDs)
+		if ids := strings.TrimSpace(e.Fields[IDsField]); ids != "" && e.Key != "" {
+			for _, id := range strings.Split(ids, ",") {
+				if id = strings.TrimSpace(id); id != "" && id != e.Key {
+					harvestIDs[e.Key] = append(harvestIDs[e.Key], id)
+				}
+			}
+		}
+		delete(e.Fields, IDsField)
+	}
 	var pending []TBibTeXEntry
 	for _, e := range entries {
 		// Pre-normalise non-interactively before display and fingerprinting so the
@@ -1072,7 +1113,7 @@ func (l *TBibTeXLibrary) runHarvestLoop(entries []TBibTeXEntry, syncState *TSync
 				l.maybeHarvestPDF(e, resolvedCanon)
 				l.maybeHarvestGroups(e, resolvedCanon, syncState)
 				if e.Key != "" {
-					maybeCollectKeyAlias(l, e.Key, resolvedCanon)
+					collectHarvestKeys(l, e, resolvedCanon)
 					transferHarvestKey(e.Key, resolvedCanon)
 				}
 			} else if e.Key != "" && syncState != nil {

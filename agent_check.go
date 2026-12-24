@@ -24,12 +24,14 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
 // agentNotTools are the calls that are no MCP tool (nor on Lukani): only a plugin or a
 // terminal makes them (-agent).
-var agentNotTools = map[string]bool{"check": true, "harvest": true, "offer_pdf": true}
+var agentNotTools = map[string]bool{"check": true, "harvest": true, "offer_pdf": true, "sync_bib": true}
 
 const (
 	agentCheckFreeWait = 10 * time.Minute // at most this long until the service is free
@@ -55,18 +57,42 @@ func agentCheck(s *TService, ro *sql.DB, a TAgentArgs) (any, error) {
 	return out, nil
 }
 
+// agentSyncBib is the call "sync_bib" {folder, name}: a plugin's sync of a bib file in any
+// mode, harvest and sync too (v30.468; Erik, 2026-12-24: Zotero's and reposiTUm's
+// subscriptions are bib-file syncs, the plugin writing the file), as an actions job with its
+// questions in the Dialogue tab, as a sync from the folder runs; it waits until it ends. An
+// agent may not (the call "sync": pull and follow only).
+func agentSyncBib(s *TService, _ *sql.DB, a TAgentArgs) (any, error) {
+	if clientPlugin(a.client) == "" {
+		return nil, fmt.Errorf("sync_bib: only a plugin of the settings may (an agent: the call sync)")
+	}
+	name := strings.TrimSuffix(strings.TrimSpace(a.Name), BibFileExtension)
+	if a.Folder == "" || name == "" || !FileExists(filepath.Join(a.Folder, name+BibFileExtension)) {
+		return nil, fmt.Errorf("sync_bib: no bib file %s in %s", name+BibFileExtension, a.Folder)
+	}
+	id, code, stopped, err := agentRunAndWait(s, "Sync "+name+BibFileExtension+" ("+clientLabel(a.client)+")", []string{"-sync", name}, a.client, a.Folder)
+	if err != nil {
+		return nil, fmt.Errorf("sync_bib: %w", err)
+	}
+	out := map[string]any{"job": id, "exit": code}
+	if stopped {
+		out["stopped"] = true
+	}
+	return out, nil
+}
+
 // agentRunAndWait runs a command as an actions job, with its questions in the Dialogue tab,
 // once the service is free (waiting at most agentCheckFreeWait), and waits until it ends:
 // its job's id and exit code, and whether the person stopped it (an interrupted job can end
 // with 0: what it did so far is saved).
-func agentRunAndWait(s *TService, title string, args []string, client string) (string, int, bool, error) {
+func agentRunAndWait(s *TService, title string, args []string, client string, dir ...string) (string, int, bool, error) {
 	if s == nil {
 		return "", 0, false, fmt.Errorf("the service does not run")
 	}
 	ended := make(chan int, 1)
 	started := time.Now()
 	for {
-		err := s.runActionsJobFor(title, [][]string{args}, false, func(code int, _ *TJob) { ended <- code })
+		err := s.runActionsJobFor(title, [][]string{args}, false, func(code int, _ *TJob) { ended <- code }, dir...)
 		if err == nil {
 			break
 		}

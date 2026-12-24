@@ -329,7 +329,8 @@ func doAddEntry(args []string) {
 }
 
 // doAddEntryFromDblp adds e's DBLP record as -add_dblp_entry does (with its crossref
-// parent); e's other fields fill in what the record lacks.
+// parent); e's other fields fill in what the record lacks, normalised as any value from
+// outside.
 func doAddEntryFromDblp(e TEntryNew) {
 	Library.ReadKeyNonDoublesFile()
 	key := Library.LookupDBLPKey(e.DBLP)
@@ -353,7 +354,10 @@ func doAddEntryFromDblp(e TEntryNew) {
 			}
 			continue
 		}
-		Library.SetEntryFieldValue(key, f, v)
+		// Normalised and mapped as any value from outside (the caller's, not DBLP's: DBLP's
+		// record is normalised when read); stored raw before 30.469 (Erik, 2026-12-24: "a
+		// SERIOUS bug").
+		Library.ProcessRawEntryFieldValue(key, f, v)
 		if e.Source != "" {
 			if stored := Library.EntryFieldValueity(key, f); stored != "" {
 				Library.setLineage(key, f, stored, e.Source, false)

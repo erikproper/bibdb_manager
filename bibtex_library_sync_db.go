@@ -351,6 +351,10 @@ CREATE TABLE IF NOT EXISTS sync_harvest (
     entry_type  TEXT NOT NULL DEFAULT '',
     fingerprint TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS sync_harvest_seen (
+    source_key  TEXT NOT NULL PRIMARY KEY,
+    fingerprint TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sync_harvest_fields (
     source_key TEXT NOT NULL,
     field      TEXT NOT NULL,
@@ -625,6 +629,30 @@ func (s *TSyncState) SetStatus(sourceKey, status string) {
 			return
 		}
 		s.statuses[sourceKey] = status
+	}
+	s.dirty = true
+}
+
+// SeenFingerprint is the content of a harvested entry when it was last harvested into the
+// library (v30.467: changed since, it is harvested again); "" when not known.
+func (s *TSyncState) SeenFingerprint(sourceKey string) string {
+	if s == nil {
+		return ""
+	}
+	var fp string
+	s.db.QueryRow(`SELECT fingerprint FROM sync_harvest_seen WHERE source_key = ?`, sourceKey).Scan(&fp) //nolint:errcheck // none: ""
+	return fp
+}
+
+// SetSeenFingerprint keeps the content of a harvested entry as harvested into the library.
+func (s *TSyncState) SetSeenFingerprint(sourceKey, fp string) {
+	if s == nil || sourceKey == "" {
+		return
+	}
+	if _, err := s.db.Exec(`INSERT INTO sync_harvest_seen (source_key, fingerprint) VALUES (?, ?)
+		ON CONFLICT(source_key) DO UPDATE SET fingerprint = excluded.fingerprint`, sourceKey, fp); err != nil {
+		dbInteraction.Warning("sync: SetSeenFingerprint failed: %s", err)
+		return
 	}
 	s.dirty = true
 }

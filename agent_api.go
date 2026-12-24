@@ -62,16 +62,16 @@ type TAgentArgs struct {
 	Group     string `json:"group,omitempty"`
 	// search: the entries with this value in the field (a plugin field, keywords: entry_values),
 	// instead of a query; a plugin finds its to-do lists so (ARCHITECTURE §14.11).
-	Field string `json:"field,omitempty"`
-	Value string `json:"value,omitempty"`
-	Offset    int    `json:"offset,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
-	Name      string `json:"name,omitempty"`
-	From      int    `json:"from,omitempty"`      // pdf_text: first page (1-based)
-	To        int    `json:"to,omitempty"`        // pdf_text: last page
-	OCR       bool   `json:"ocr,omitempty"`       // pdf_text: OCR the pages without readable text
-	File      string `json:"file,omitempty"`      // propose_pdf: the PDF, on this machine
-	FileName  string `json:"file_name,omitempty"` // propose_pdf: what the PDF was called, when File is a copy (from Lukani)
+	Field    string `json:"field,omitempty"`
+	Value    string `json:"value,omitempty"`
+	Offset   int    `json:"offset,omitempty"`
+	Limit    int    `json:"limit,omitempty"`
+	Name     string `json:"name,omitempty"`
+	From     int    `json:"from,omitempty"`      // pdf_text: first page (1-based)
+	To       int    `json:"to,omitempty"`        // pdf_text: last page
+	OCR      bool   `json:"ocr,omitempty"`       // pdf_text: OCR the pages without readable text
+	File     string `json:"file,omitempty"`      // propose_pdf: the PDF, on this machine
+	FileName string `json:"file_name,omitempty"` // propose_pdf: what the PDF was called, when File is a copy (from Lukani)
 
 	ID        string            `json:"id,omitempty"` // proposal: which one
 	Reason    string            `json:"reason,omitempty"`
@@ -158,6 +158,7 @@ var agentCalls = map[string]func(s *TService, ro *sql.DB, a TAgentArgs) (any, er
 	"add_entry":           agentAddEntry,
 	"check":               agentCheck,
 	"harvest":             agentHarvest,
+	"sync_bib":            agentSyncBib,
 	"offer_pdf":           agentOfferPDF,
 	"dblp":                agentDblp,
 	"wait":                agentWait,
