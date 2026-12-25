@@ -40,11 +40,14 @@ type TSourceEntry struct {
 // TSourceEntries are a run's entries of a source: the plugin's file (text, owned, entries);
 // the manager adds the source, as lineage shows it, and its .sync store.
 type TSourceEntries struct {
-	Source  string         `json:"source,omitempty"` // "plugin Zotero"
-	State   string         `json:"state,omitempty"`  // the .sync store's path, without .sync
-	Text    bool           `json:"text"`             // the values are plain text (not LaTeX)
-	Owned   []string       `json:"owned,omitempty"`  // the source's own fields (sourceOwnedFields)
-	Entries []TSourceEntry `json:"entries"`
+	Source string   `json:"source,omitempty"` // "plugin Zotero"
+	State  string   `json:"state,omitempty"`  // the .sync store's path, without .sync
+	Text   bool     `json:"text"`             // the values are plain text (not LaTeX)
+	Owned  []string `json:"owned,omitempty"`  // the source's own fields (sourceOwnedFields)
+	// Additive: the owned fields' values are only added, never removed (reposiTUm: a handle of
+	// an item that is not, or no more, in the person's list is reported, not removed).
+	Additive bool           `json:"additive,omitempty"`
+	Entries  []TSourceEntry `json:"entries"`
 }
 
 // literalSourceFields are the fields whose values are not LaTeX, also from a source that
@@ -183,8 +186,8 @@ func doHarvestEntries(path string) {
 		}
 		status := syncState.GetStatus(kept)
 		switch {
-		case status == "":
-			complete = false
+		case status == "", strings.HasPrefix(status, "skip-content:"):
+			complete = false // skipped for now: where it goes is not known yet, its entry keeps its values
 		case !strings.Contains(status, ":"):
 			key := Library.MapEntryKey(status)
 			linked[key] = append(linked[key], sk)
@@ -192,7 +195,7 @@ func doHarvestEntries(path string) {
 	}
 	reportSourceDoubles(in.Source, linked)
 	if len(in.Owned) > 0 && !Library.QuitWasRequested() {
-		setSourceOwnedFields(in, linked, ownedValues, complete)
+		setSourceOwnedFields(in, linked, ownedValues, complete && !in.Additive)
 	}
 }
 
@@ -215,7 +218,7 @@ func reportSourceDoubles(source string, linked map[string][]string) {
 
 // setSourceOwnedFields sets the source's own fields of the entries its entries resolved to:
 // the union of their values, never challenged. After a complete run (every source entry
-// resolved, ignored or skipped) the value is replaced, and an entry no source entry links to
+// resolved or ignored; none skipped for now) the value is replaced, and an entry no source entry links to
 // any more loses it; after an incomplete one, values are only added.
 func setSourceOwnedFields(in TSourceEntries, linked map[string][]string, ownedValues map[string]map[string][]string, complete bool) {
 	for _, field := range in.Owned {
