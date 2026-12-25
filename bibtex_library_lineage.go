@@ -84,14 +84,27 @@ func init() {
 	dblpKnownFields.Add("series", "number")
 }
 
+// challengeKeySources are the sources of entries that challenge as a whole: a harvest's
+// temporary entries, by key ("harvest Foo.bib", "plugin Zotero"; v30.470: they showed
+// "no known source").
+var challengeKeySources = map[string]string{}
+
+// authoritativeSource tells whether a challenge's source decides alone where it is
+// known to be right (accepting its value for some fields, filling or clearing a field
+// without asking): DBLP. A harvest's source is named for lineage only (v30.470).
+func authoritativeSource(source string) bool {
+	return source == "dblp"
+}
+
 // sourceFromChallengeKey derives the source identifier from a challenge key.
-// Keys prefixed "DBLP:" originate from the DBLP file store; all others are
-// treated as unknown (library-internal merges, manual edits, etc.).
+// Keys prefixed "DBLP:" originate from the DBLP file store; a harvest's entries
+// are registered (challengeKeySources); all others are treated as unknown
+// (library-internal merges, manual edits, etc.).
 func sourceFromChallengeKey(challengeKey string) string {
 	if strings.HasPrefix(challengeKey, "DBLP:") {
 		return "dblp"
 	}
-	return ""
+	return challengeKeySources[challengeKey]
 }
 
 // lineageSourceDisplay returns a short human-readable summary of a lineage source

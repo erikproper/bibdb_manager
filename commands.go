@@ -724,6 +724,18 @@ func init() {
 			},
 		},
 		{
+			name:     "harvest_entries",
+			kind:     commandWrite,
+			selected: func() bool { return cmdHarvestEntries },
+			run: func(args []string) {
+				if len(args) != 1 {
+					messageln("Usage: -harvest_entries <json file>")
+					endRun(1)
+				}
+				doHarvestEntries(args[0])
+			},
+		},
+		{
 			name:     "add_entry",
 			kind:     commandWrite,
 			selected: func() bool { return cmdAddEntry },

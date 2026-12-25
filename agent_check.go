@@ -31,7 +31,7 @@ import (
 
 // agentNotTools are the calls that are no MCP tool (nor on Lukani): only a plugin or a
 // terminal makes them (-agent).
-var agentNotTools = map[string]bool{"check": true, "harvest": true, "offer_pdf": true, "sync_bib": true}
+var agentNotTools = map[string]bool{"check": true, "harvest": true, "offer_pdf": true, "sync_bib": true, "harvest_entries": true}
 
 const (
 	agentCheckFreeWait = 10 * time.Minute // at most this long until the service is free

@@ -473,6 +473,9 @@ func syncLangID(defaults []string, value string) string {
 	return lang
 }
 
+// unicodeDashes are Unicode's hyphens and dashes in a page range, as "-".
+var unicodeDashes = strings.NewReplacer("\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\u2014", "-", "\u2212", "-")
+
 func NormalisePagesValue(l *TBibTeXLibrary, pages string) string {
 	var trimDashes = regexp.MustCompile(`-+`)
 
@@ -481,6 +484,8 @@ func NormalisePagesValue(l *TBibTeXLibrary, pages string) string {
 	trimedPageRanges = strings.TrimSpace(pages)
 	// There should be no spaces in page ranges.
 	trimedPageRanges = strings.ReplaceAll(trimedPageRanges, " ", "")
+	// Unicode's dashes are dashes (v30.473: Zotero's "79–98" stayed as it was).
+	trimedPageRanges = unicodeDashes.Replace(trimedPageRanges)
 	// We use "--" between start and end page. However, during the Normalisation, we first reduce this to only one "-" to that way Normalise ---, -- and - to a single -.
 	trimedPageRanges = trimDashes.ReplaceAllString(trimedPageRanges, "-")
 

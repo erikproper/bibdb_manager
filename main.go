@@ -56,7 +56,7 @@ var (
 	Reporting TInteraction
 )
 
-const AppVersion = "30.469"
+const AppVersion = "30.473"
 
 // Run-state flags consumed by the write tail in main.
 var (
@@ -4373,6 +4373,7 @@ var (
 	cmdCheckURLs                bool
 	cmdEditEntry                bool
 	cmdAddEntry                 bool
+	cmdHarvestEntries           bool
 	cmdLinkDblp                 bool
 	cmdCutPDF                   bool
 	cmdRelate                   bool
@@ -4529,6 +4530,7 @@ func main() {
 	flag.BoolVar(&cmdRelate, "relate", false, "record that two entries are versions of one work: -relate <key1> <key2> <kind> (key1 is a <kind> of key2: preprint, extended, journal_version, presentation, thesis, version; none drops it)")
 	flag.BoolVar(&cmdCutPDF, "cut_pdf", false, "cut an entry's PDF from its volume's (crossref) PDF: -cut_pdf <key> <first>-<last> (PDF pages); never over an existing PDF")
 	flag.BoolVar(&cmdLinkDblp, "link_dblp", false, "internal (agent proposals): link a DBLP key to an entry, merging it with the DBLP record: -link_dblp <key> <dblp key>")
+	flag.BoolVar(&cmdHarvestEntries, "harvest_entries", false, "internal (plugins): harvest a source's entries: -harvest_entries <json file {source, state, text, owned, entries}>")
 	flag.BoolVar(&cmdAddEntry, "add_entry", false, "internal (agent proposals): add a new entry: -add_entry <json {type, alias, fields, source}>; says its key")
 	flag.BoolVar(&cmdEditEntry, "edit_entry", false, "internal (web UI): apply an entry's changes in one go: -edit_entry <key> <json {set, join, leave}>")
 	flag.BoolVar(&cmdCheckShortURLs, "check_short_urls", false, "check that each short link (shorturl) leads to its url; a url that is a short link gets the full URL")

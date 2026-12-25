@@ -85,6 +85,7 @@ type (
 		harvestNameAliases         bool
 		harvestCapturePDFFields    bool            // when true: file/local-url pass through for harvest PDF copy
 		harvestSourceDir           string          // directory of the source bib file; used for relative PDF paths
+		harvestSource              string          // the harvest's source, as lineage shows it ("harvest Foo.bib"): its values' source
 		harvestSyncGroups          TStringSet      // groups to sync to main DB during harvest (from config)
 		subsetLocalGroups          TStringSetMap   // local groups loaded for current subset write pass
 		jabrefGroupingBlock        string          // verbatim @Comment{jabref-meta: grouping:...} from source bib

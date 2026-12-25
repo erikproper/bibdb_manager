@@ -74,9 +74,64 @@ func writeDefaultHarvestIgnoreKeys(path string) {
 // --- Delta log types and I/O ---
 
 // harvestContentFingerprint returns an MD5 of all non-empty field=value pairs, sorted.
-// Used for skip-content tracking in the .sync DB.
+// Used for skip-content tracking in the .sync DB. Of the cleaned source entry, before
+// normalising (harvestSourceFingerprints, prepareHarvestEntries): a change of a normaliser
+// does not make every source entry harvested again.
 func harvestContentFingerprint(e TBibTeXEntry) string {
+	if fp, ok := harvestSourceFingerprints[e.Key]; ok && e.Key != "" {
+		return fp
+	}
 	return bibContentFingerprint(e)
+}
+
+// harvestSourceFingerprints are the fingerprints of a harvest's source entries, by key, as
+// prepareHarvestEntries takes them.
+var harvestSourceFingerprints = map[string]string{}
+
+// prepareHarvestEntries is the step between a source's adapter and the harvest
+// (ARCHITECTURE §14.12a; Erik, 2026-12-24): the entry's more keys (ids), the source's
+// quirks, its fingerprint (of the cleaned source entry), then the field normaliser; then
+// the source's own doubles and the order. Nothing after it sees a raw value: not the
+// deduplication, not the matching, not a question. Before v30.471 the fields were
+// normalised only when an entry was stored (addHarvestEntry).
+func (l *TBibTeXLibrary) prepareHarvestEntries(entries []TBibTeXEntry) []TBibTeXEntry {
+	for _, e := range entries {
+		if ids := strings.TrimSpace(e.Fields[IDsField]); ids != "" && e.Key != "" { // not a field (harvestIDs)
+			for _, id := range strings.Split(ids, ",") {
+				if id = strings.TrimSpace(id); id != "" && id != e.Key {
+					harvestIDs[e.Key] = append(harvestIDs[e.Key], id)
+				}
+			}
+		}
+		delete(e.Fields, IDsField)
+		applyNoteAccessedFix(e.Fields)
+		applyMiscJournalFix(e.Fields)
+		applyHowPublishedURLFix(e.Fields)
+		if e.Key != "" {
+			harvestSourceFingerprints[e.Key] = bibContentFingerprint(e)
+		}
+		l.normaliseHarvestFields(e.Fields)
+	}
+	entries = l.preDeduplicateHarvestEntries(entries)
+	return reorderHarvestCrossrefsFirst(entries)
+}
+
+// normaliseHarvestFields normalises and maps a source entry's values in place, as storing
+// them does (ProcessRawEntryFieldValue); not its type, its crossref (a key of the source)
+// and its PDF fields.
+func (l *TBibTeXLibrary) normaliseHarvestFields(fields map[string]string) {
+	for field, value := range fields {
+		switch {
+		case field == EntryTypeField, field == "crossref", field == LocalURLField, field == JabrefFileField,
+			strings.HasPrefix(field, "bdsk-"):
+			continue
+		}
+		if v := l.MapFieldValue(field, l.NormaliseFieldValue(field, value)); v != "" {
+			fields[field] = v
+		} else {
+			delete(fields, field)
+		}
+	}
 }
 
 // IDsField is biblatex's field of an entry's alternative keys (a Zotero item's Better
@@ -173,6 +228,7 @@ func (l *TBibTeXLibrary) parseHarvestBib(path string) ([]TBibTeXEntry, bool) {
 	l.capturedHarvestEntries = &entries
 	l.harvestCapturePDFFields = true
 	l.harvestSourceDir = filepath.Dir(path)
+	l.harvestSource = "harvest " + filepath.Base(path)
 	l.ParseRawBibFile(path)
 	l.harvestCapturePDFFields = false
 	// harvestSourceDir is kept set so maybeHarvestPDF can resolve relative paths
@@ -213,6 +269,11 @@ func (l *TBibTeXLibrary) harvestContentEqual(a, b TBibTeXEntry) bool {
 // entries share the same normalised title index and are content-wise equal, the
 // later one is eliminated and a progress message is emitted. The earlier entry
 // (lower source-file position) is always kept. No user interaction occurs.
+// harvestSourceDoubles are the source entries skipped as doubles of another of the source
+// (preDeduplicateHarvestEntries), with the one kept: they go where it goes
+// (doHarvestEntries: their owned fields, the doubles reported).
+var harvestSourceDoubles = map[string]string{}
+
 func (l *TBibTeXLibrary) preDeduplicateHarvestEntries(entries []TBibTeXEntry) []TBibTeXEntry {
 	byTitle := map[string][]int{}
 	for i, e := range entries {
@@ -237,6 +298,9 @@ func (l *TBibTeXLibrary) preDeduplicateHarvestEntries(entries []TBibTeXEntry) []
 				if l.harvestContentEqual(entries[ai], entries[bi]) {
 					l.Progress("Source file duplicate: skipping %s (same as %s)", entries[bi].Key, entries[ai].Key)
 					eliminated[bi] = true
+					if entries[bi].Key != "" && entries[ai].Key != "" {
+						harvestSourceDoubles[entries[bi].Key] = entries[ai].Key
+					}
 				}
 			}
 		}
@@ -623,6 +687,9 @@ func (l *TBibTeXLibrary) maybeHarvestGroups(e TBibTeXEntry, canonicalKey string,
 // the new canonical key.
 func addHarvestEntry(l *TBibTeXLibrary, e TBibTeXEntry) string {
 	key := l.NewKey()
+	if l.harvestSource != "" { // its values challenge with their source (v30.470)
+		challengeKeySources[key] = l.harvestSource
+	}
 	l.SetEntryType(key, e.Fields[EntryTypeField])
 	for field, value := range e.Fields {
 		if field == EntryTypeField || value == "" {
@@ -1088,23 +1155,8 @@ func (l *TBibTeXLibrary) runHarvestEntry(e TBibTeXEntry, syncState *TSyncState) 
 // (WarningQuestion returns "q" with no TTY): without this split, everything after
 // that point in file order would never even be attempted.
 func (l *TBibTeXLibrary) runHarvestLoop(entries []TBibTeXEntry, syncState *TSyncState) {
-	for _, e := range entries { // ids: more keys of the entry, not a field (harvestIDs)
-		if ids := strings.TrimSpace(e.Fields[IDsField]); ids != "" && e.Key != "" {
-			for _, id := range strings.Split(ids, ",") {
-				if id = strings.TrimSpace(id); id != "" && id != e.Key {
-					harvestIDs[e.Key] = append(harvestIDs[e.Key], id)
-				}
-			}
-		}
-		delete(e.Fields, IDsField)
-	}
 	var pending []TBibTeXEntry
-	for _, e := range entries {
-		// Pre-normalise non-interactively before display and fingerprinting so the
-		// candidate entry compares cleanly against the current library content.
-		applyNoteAccessedFix(e.Fields)
-		applyMiscJournalFix(e.Fields)
-		applyHowPublishedURLFix(e.Fields)
+	for _, e := range entries { // prepared (prepareHarvestEntries): cleaned and normalised
 		skip, resolvedCanon := harvestSkipStatus(e, syncState, l)
 		if skip {
 			if resolvedCanon != "" {
@@ -1225,8 +1277,7 @@ func doHarvest(sourcePath string) {
 	announceStep("Harvest of " + name)
 	Library.Progress(ProgressHarvestParsed, len(entries), plural, name)
 
-	entries = Library.preDeduplicateHarvestEntries(entries)
-	entries = reorderHarvestCrossrefsFirst(entries)
+	entries = Library.prepareHarvestEntries(entries)
 	Library.runHarvestLoop(entries, nil)
 }
 
@@ -1279,8 +1330,7 @@ func runHarvestSync(cfg TBibGetConfig, baseDir string) {
 		return
 	}
 
-	entries = Library.preDeduplicateHarvestEntries(entries)
-	entries = reorderHarvestCrossrefsFirst(entries)
+	entries = Library.prepareHarvestEntries(entries)
 
 	skipped, autoResolvable := 0, 0
 	for _, e := range entries {

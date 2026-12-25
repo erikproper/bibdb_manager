@@ -269,7 +269,7 @@ func (l *TBibTeXLibrary) ResolveFieldValue(key, challengeKey, field, challengeRa
 		// For title/booktitle in library-to-library merges (no external source), brace structure
 		// is semantically significant — fall through to the user challenge rather than silently
 		// accepting either form.
-		if (field == TitleField || field == "booktitle") && challengeSource == "" {
+		if (field == TitleField || field == "booktitle") && !authoritativeSource(challengeSource) {
 			// fall through
 		} else {
 			// Semantically equal but textually different: keep our text, mark as intentionally diverged.
@@ -282,7 +282,7 @@ func (l *TBibTeXLibrary) ResolveFieldValue(key, challengeKey, field, challengeRa
 	}
 
 	// Semantically different: auto-accept known-authoritative fields, otherwise ask.
-	if challengeSource != "" && dblpAutoAcceptFields.Contains(field) {
+	if authoritativeSource(challengeSource) && dblpAutoAcceptFields.Contains(field) {
 		l.setLineage(key, field, challengeRaw, challengeSource, false)
 		l.setSourceFieldSignature(key, field, challengeSource, challenge)
 		return challengeRaw
@@ -1026,7 +1026,7 @@ func (l *TBibTeXLibrary) MaybeResolveFieldValue(key, challengeKey, field, challe
 			return ""
 		}
 		challengeSource := sourceFromChallengeKey(challengeKey)
-		if challengeSource != "" {
+		if authoritativeSource(challengeSource) {
 			// Known-authoritative external source filling an empty field: accept silently.
 			l.setLineage(key, field, challenge, challengeSource, false)
 			l.setSourceFieldSignature(key, field, challengeSource, challenge)
@@ -1039,7 +1039,7 @@ func (l *TBibTeXLibrary) MaybeResolveFieldValue(key, challengeKey, field, challe
 	if challenge == "" {
 		// A known-authoritative source asserting empty is allowed to clear the field.
 		challengeSource := sourceFromChallengeKey(challengeKey)
-		if challengeSource != "" && dblpKnownFields.Contains(field) {
+		if authoritativeSource(challengeSource) && dblpKnownFields.Contains(field) {
 			// Value="" here is meaningful and load-bearing, not a no-op: it's how a
 			// source's confirmed-empty verdict is distinguished from "never resolved"
 			// (e.g. by MergeEntries' empty-target priority check).
