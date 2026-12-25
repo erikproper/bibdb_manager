@@ -26,3 +26,17 @@ func TestChallengeKeySource(t *testing.T) {
 		t.Errorf("display: %q", got)
 	}
 }
+
+// TestLineageFromSignatures: a value without a lineage record of its own has the source
+// that last delivered it, the one of highest priority (v30.477).
+func TestLineageFromSignatures(t *testing.T) {
+	l := &TBibTeXLibrary{SourceSignatures: map[string]map[string]map[string]string{
+		"K": {"booktitle": {"dblp": "Foo {EDOC} 2025", "plugin Zotero": "Foo {EDOC} 2025", "orcid": "Other"}},
+	}}
+	if got := l.lineageFromSignatures("K", "booktitle", "Foo {EDOC} 2025").Source; got != "dblp" {
+		t.Errorf("got %q, want dblp", got)
+	}
+	if got := l.lineageFromSignatures("K", "booktitle", "Something else").Source; got != "" {
+		t.Errorf("no source delivered it: got %q", got)
+	}
+}

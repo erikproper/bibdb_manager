@@ -65,3 +65,25 @@ func TestTextUnicodeDashes(t *testing.T) {
 		}
 	}
 }
+
+// TestCoveredValue: a run replaces or removes only the values it covers (v30.476).
+func TestCoveredValue(t *testing.T) {
+	covers := map[string][]string{"zotero_collections": {"RIDI", "My Library/Lead"}, "zotero_items": {"groups/1/items"}}
+	for _, c := range []struct {
+		field, v string
+		want     bool
+	}{
+		{"zotero_collections", "RIDI", true},
+		{"zotero_collections", "RIDI/RIDI paper", true},
+		{"zotero_collections", "RIDIX/A", false},
+		{"zotero_collections", "My Library/Lead", true},
+		{"zotero_collections", "My Library/Other", false},
+		{"zotero_items", "groups/1/items/ABC", true},
+		{"zotero_items", "library/items/ABC", false},
+		{"other", "anything", true},
+	} {
+		if got := coveredValue(covers, c.field, c.v); got != c.want {
+			t.Errorf("%s %q: got %v", c.field, c.v, got)
+		}
+	}
+}

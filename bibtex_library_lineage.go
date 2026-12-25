@@ -134,13 +134,39 @@ func lineagePriorityOf(source string) int {
 // rather than trusted as if it still described the current value.
 func (l *TBibTeXLibrary) getLineage(key, field string) TLineageRecord {
 	var rec TLineageRecord
+	found := false
 	if fm, ok := l.LineageMap[key]; ok {
-		rec = fm[field]
+		rec, found = fm[field]
 	}
-	if rec.Value != l.EntryFieldValueity(key, field) {
+	current := l.EntryFieldValueity(key, field)
+	if found && rec.Value == current {
+		return rec
+	}
+	return l.lineageFromSignatures(key, field, current)
+}
+
+// lineageFromSignatures is the lineage of a value that has no record of its own (set before
+// lineage was kept, or by a path that kept none): the source that last delivered this very
+// value, the one of highest priority when several did (Erik, 2026-12-25: a booktitle that is
+// DBLP's showed "no known source"). None when no source delivered it.
+func (l *TBibTeXLibrary) lineageFromSignatures(key, field, current string) TLineageRecord {
+	if current == "" {
 		return TLineageRecord{}
 	}
-	return rec
+	norm := l.MapFieldValue(field, l.NormaliseFieldValue(field, current))
+	best := ""
+	for source, sig := range l.SourceSignatures[key][field] {
+		if source == "" || (sig != current && sig != norm) {
+			continue
+		}
+		if best == "" || lineagePriorityOf(source) > lineagePriorityOf(best) || (lineagePriorityOf(source) == lineagePriorityOf(best) && source < best) {
+			best = source
+		}
+	}
+	if best == "" {
+		return TLineageRecord{}
+	}
+	return TLineageRecord{Value: current, Source: best}
 }
 
 // fieldRemovedByHand reports whether field of entry key is empty because someone

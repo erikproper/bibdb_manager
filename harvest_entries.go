@@ -46,8 +46,13 @@ type TSourceEntries struct {
 	Owned  []string `json:"owned,omitempty"`  // the source's own fields (sourceOwnedFields)
 	// Additive: the owned fields' values are only added, never removed (reposiTUm: a handle of
 	// an item that is not, or no more, in the person's list is reported, not removed).
-	Additive bool           `json:"additive,omitempty"`
-	Entries  []TSourceEntry `json:"entries"`
+	Additive bool `json:"additive,omitempty"`
+	// Covers: per owned field, the values the run is about (and those below them, "RIDI"
+	// for "RIDI/RIDI paper"): only those are replaced or removed; others an entry has stay
+	// (Zotero: the libraries and collections harvested, not those with lead or not
+	// subscribed to). Without it for a field, the run covers all its values.
+	Covers  map[string][]string `json:"covers,omitempty"`
+	Entries []TSourceEntry      `json:"entries"`
 }
 
 // literalSourceFields are the fields whose values are not LaTeX, also from a source that
@@ -218,18 +223,21 @@ func reportSourceDoubles(source string, linked map[string][]string) {
 
 // setSourceOwnedFields sets the source's own fields of the entries its entries resolved to:
 // the union of their values, never challenged. After a complete run (every source entry
-// resolved or ignored; none skipped for now) the value is replaced, and an entry no source entry links to
-// any more loses it; after an incomplete one, values are only added.
+// resolved or ignored; none skipped for now) the values it covers are replaced, and an entry
+// no source entry links to any more loses those; after an incomplete one, values are only added.
 func setSourceOwnedFields(in TSourceEntries, linked map[string][]string, ownedValues map[string]map[string][]string, complete bool) {
 	for _, field := range in.Owned {
+		covered := func(v string) bool { return coveredValue(in.Covers, field, v) }
 		for key, sourceKeys := range linked {
 			values := TStringSetNew()
 			for _, sk := range sourceKeys {
 				values.Add(ownedValues[sk][field]...)
 			}
 			current := Library.EntryFieldValueity(key, field)
-			if !complete {
-				values.Add(splitOwned(current)...)
+			for _, v := range splitOwned(current) {
+				if !complete || !covered(v) { // a value of what the run does not cover stays
+					values.Add(v)
+				}
 			}
 			if value := joinOwned(values); value != current {
 				setSourceOwnedField(in.Source, key, field, value)
@@ -239,11 +247,37 @@ func setSourceOwnedFields(in TSourceEntries, linked map[string][]string, ownedVa
 			continue
 		}
 		for _, key := range entriesWithField(field) {
-			if _, still := linked[key]; !still {
-				setSourceOwnedField(in.Source, key, field, "")
+			if _, still := linked[key]; still {
+				continue
+			}
+			current := Library.EntryFieldValueity(key, field)
+			values := TStringSetNew()
+			for _, v := range splitOwned(current) {
+				if !covered(v) {
+					values.Add(v)
+				}
+			}
+			if value := joinOwned(values); value != current {
+				setSourceOwnedField(in.Source, key, field, value)
 			}
 		}
 	}
+}
+
+// coveredValue tells whether a run covers an owned field's value (its Covers: the value is
+// one of them, or below one: "RIDI" covers "RIDI/RIDI paper"); without Covers for the
+// field, a run covers all its values.
+func coveredValue(covers map[string][]string, field, v string) bool {
+	prefixes, given := covers[field]
+	if !given {
+		return true
+	}
+	for _, p := range prefixes {
+		if p = strings.TrimSuffix(p, "/"); v == p || strings.HasPrefix(v, p+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // setSourceOwnedField writes an owned field's value of an entry, with its source.
