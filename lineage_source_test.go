@@ -40,3 +40,17 @@ func TestLineageFromSignatures(t *testing.T) {
 		t.Errorf("no source delivered it: got %q", got)
 	}
 }
+
+// TestLineageSourcelessRecord: a record without a source, of a value a source delivered
+// otherwise, is that source's, edited (v30.478: DBLP's "Gemany" kept as "Germany").
+func TestLineageSourcelessRecord(t *testing.T) {
+	l := &TBibTeXLibrary{SourceSignatures: map[string]map[string]map[string]string{
+		"K": {"booktitle": {"dblp": "In Gemany"}},
+	}}
+	if got := l.deliveringSource("K", "booktitle"); got != "dblp" {
+		t.Errorf("got %q, want dblp", got)
+	}
+	if got := l.deliveringSource("K", "title"); got != "" {
+		t.Errorf("none delivered a title: got %q", got)
+	}
+}

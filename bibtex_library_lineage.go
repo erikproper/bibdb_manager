@@ -139,10 +139,39 @@ func (l *TBibTeXLibrary) getLineage(key, field string) TLineageRecord {
 		rec, found = fm[field]
 	}
 	current := l.EntryFieldValueity(key, field)
-	if found && rec.Value == current {
+	if found && rec.Value == current && rec.Source != "" {
 		return rec
 	}
-	return l.lineageFromSignatures(key, field, current)
+	// No record, or one without a source (a decision in a merge of library entries): the
+	// source that last delivered this very value, when one did (Erik, 2026-12-25: DBLP's
+	// booktitle showed "no known source, edited").
+	if fromSource := l.lineageFromSignatures(key, field, current); fromSource.Source != "" {
+		return fromSource
+	}
+	if found && rec.Value == current {
+		// Decided against what a source delivered (DBLP's "Gemany" kept as "Germany"): that
+		// source's value, edited.
+		if source := l.deliveringSource(key, field); source != "" {
+			return TLineageRecord{Value: current, Source: source, Edited: true}
+		}
+		return rec
+	}
+	return TLineageRecord{}
+}
+
+// deliveringSource is the source of highest priority that delivered a value of the field
+// of the entry; "" when none did.
+func (l *TBibTeXLibrary) deliveringSource(key, field string) string {
+	best := ""
+	for source := range l.SourceSignatures[key][field] {
+		if source == "" {
+			continue
+		}
+		if best == "" || lineagePriorityOf(source) > lineagePriorityOf(best) || (lineagePriorityOf(source) == lineagePriorityOf(best) && source < best) {
+			best = source
+		}
+	}
+	return best
 }
 
 // lineageFromSignatures is the lineage of a value that has no record of its own (set before
