@@ -473,6 +473,11 @@ func syncLangID(defaults []string, value string) string {
 	return lang
 }
 
+// unicodeTextDashes are Unicode's hyphens and dashes in a text, as LaTeX writes them
+// (Zotero's report number "CS–94–02"; Erik, 2026-12-25): a field's own normaliser takes
+// them from there (a number's "CS--94--02" is "CS-94-02").
+var unicodeTextDashes = strings.NewReplacer("\u2010", "-", "\u2011", "-", "\u2012", "--", "\u2013", "--", "\u2014", "---")
+
 // unicodeDashes are Unicode's hyphens and dashes in a page range, as "-".
 var unicodeDashes = strings.NewReplacer("\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\u2014", "-", "\u2212", "-")
 
@@ -561,6 +566,9 @@ func NormalisePagesValue(l *TBibTeXLibrary, pages string) string {
 // FLIP ORDER of key and field!!
 func (l *TBibTeXLibrary) NormaliseFieldValue(field, value string) string {
 	value = replaceUnicodeEscapes(value)
+	if !literalSourceFields[field] && field != "urloriginal" && field != ShortURLField {
+		value = unicodeTextDashes.Replace(value)
+	}
 
 	valueNormaliser, hasNormaliser := fieldNormalisers[field]
 

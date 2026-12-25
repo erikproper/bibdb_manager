@@ -51,3 +51,17 @@ func TestPagesUnicodeDashes(t *testing.T) {
 		}
 	}
 }
+
+func TestTextUnicodeDashes(t *testing.T) {
+	l := &TBibTeXLibrary{}
+	for _, c := range []struct{ field, in, want string }{
+		{"number", "CS–94–02", "CS-94-02"},
+		{"number", "3–4", "3--4"},
+		{"note", "version 1–2 — draft", "version 1--2 --- draft"},
+		{"url", "https://example.org/a–b", "https://example.org/a–b"},
+	} {
+		if got := l.NormaliseFieldValue(c.field, c.in); got != c.want {
+			t.Errorf("%s %q: got %q, want %q", c.field, c.in, got, c.want)
+		}
+	}
+}
