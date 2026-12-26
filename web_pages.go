@@ -1916,6 +1916,12 @@ class SearchView {
     for (const [name] of this.fixed) {
       const th = document.createElement("th");
       th.className = "op";
+      if (name === "copy") { // not sorted on: a button per entry
+        th.title = this.sel ? "Copy a selected entry's local key (as in the .keys file) to the clipboard" : "Copy an entry's key (its preferred alias) to the clipboard";
+        th.innerHTML = '<span style="opacity:.4">' + COPYICON + "</span>";
+        tr.appendChild(th);
+        continue;
+      }
       if (name === "merge") { // not sorted on: the tray is the browser's
         th.title = "Tick the entries to merge (the tray at the bottom); with two or more, Merge in the tray or an entry's pop-up";
         th.textContent = "merge";
@@ -1969,7 +1975,7 @@ class SearchView {
     this.el.defmail.checked = this.mailing;
     this.grouping = !!load("movetogroup", false);
     this.el.defgroup.checked = this.grouping; this.lastGroupTick = -1;
-    this.fixed = [...(this.sel ? [["sel", 56]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : []), ...(this.mailing ? [["mail", 50]] : []), ...(this.grouping ? [["togroup", 70]] : [])];
+    this.fixed = [["copy", 26], ...(this.sel ? [["sel", 40]] : this.grp ? [["member", 56]] : []), ["pdf", 42], ...(this.merging ? [["merge", 50]] : []), ...(this.mailing ? [["mail", 50]] : []), ...(this.grouping ? [["togroup", 70]] : [])];
     this.opW = this.fixed.reduce((w, f) => w + f[1], 0);
   }
   fitWidth() { this.el.grid.style.width = this.opW + layout.cols.reduce((s, c) => s + width(c), 0) + "px"; }
@@ -2133,9 +2139,9 @@ class SearchView {
     const html = [];
     for (let n = from; n < this.rows.length; n++) {
       const r = this.rows[n];
-      html.push('<tr data-key="' + esc(r.k) + '" data-n="' + n + '">' + (this.sel ? '<td class="op">' + this.tickHTML(r.t) + this.copyHTML(r) + "</td>" : "") +
+      html.push('<tr data-key="' + esc(r.k) + '" data-n="' + n + '">' + '<td class="op">' + (this.sel ? this.copyHTML(r) : r.a ? '<button class="copykey" data-copy="' + esc(r.a) + '" title="Copy ' + esc(r.a) + ' (its preferred alias) to the clipboard">' + COPYICON + "</button>" : "") + "</td>" +
+        (this.sel ? '<td class="op">' + this.tickHTML(r.t) + "</td>" : "") +
         (this.grp ? '<td class="op">' + this.memberHTML(r.m) + "</td>" : "") + '<td class="op">' +
-        (!this.sel && r.a ? '<button class="copykey" data-copy="' + esc(r.a) + '" title="Copy ' + esc(r.a) + ' (its preferred alias) to the clipboard">' + COPYICON + "</button>" : "") +
         (r.pdf ? '<button class="rowpdf" data-pdf="' + esc(r.k) + '" title="Open the PDF">' + PDFICON + "</button><span></span>"
                : r.get ? '<button class="rowpdf faded" data-getpdf="' + esc(r.k) + '" title="No PDF yet: download it (from its url or eprint)">' + PDFICON + "</button><span></span>"
                : r.link ? fieldIconHTML(r.link) : "") + "</td>" +
